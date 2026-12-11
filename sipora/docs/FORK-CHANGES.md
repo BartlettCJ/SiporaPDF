@@ -13,6 +13,7 @@
 - `src/tools/test_util.cpp` verifies archive budget boundaries without allocating expanded payloads.
 - `src/EngineImages.cpp` renders placeholders for unreadable pages and releases page references on allocation failures.
 - `src/utils/GuessFileType.cpp` and `src/utils/GuessFileType.h` identify Office Open XML packages by their main parts. `src/EngineCreate.cpp` checks for Office packages before dispatching `.xps` and `.oxps` files.
+- `src/AppSettings.cpp`, `src/SumatraPDF.cpp` and `src/DisplayModel.cpp` keep the screen DPI positive when settings contain a negative override.
 
 ## Spread overview and fast scrolling
 

@@ -254,6 +254,8 @@ bool LoadSettings() {
         setMin(s.dx, 0);
         setMin(s.dy, 0);
     }
+    // Zero selects the system DPI.
+    setMin(gprefs->customScreenDPI, 0);
     setMin(gprefs->tabWidth, 60);
     setMin(gprefs->sidebarDx, 0);
     setMin(gprefs->tocDy, 0);

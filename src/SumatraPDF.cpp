@@ -1148,7 +1148,7 @@ static void ReplaceDocumentInCurrentTab(LoadArgs* args, DocController* ctrl, Fil
     if (win->ctrl) {
         if (dm) {
             int dpi = gGlobalPrefs->customScreenDPI;
-            if (dpi == 0) {
+            if (dpi <= 0) {
                 dpi = DpiGetForHwnd(win->hwndFrame);
             }
             dm->SetInitialViewSettings(displayMode, ss.page, win->GetViewPortSize(), dpi);
