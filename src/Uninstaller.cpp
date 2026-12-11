@@ -67,6 +67,9 @@ static void UninstallerThread() {
         }
         if (ok) {
             ok = DeleteOwnedInstallFile(path::JoinTemp(dir, SIPORA_INSTALL_MARKER));
+        } else {
+            // Keep the Windows Apps command usable for a retry after partial registry cleanup.
+            file::Copy(exe, GetSelfExePathTemp(), true);
         }
         if (ok) {
             // Windows removes the folder only if it is empty.
@@ -128,7 +131,7 @@ static bool UninstallerOnWmCommand(WPARAM wp) {
 #define kInstallerWindowClassName L"SUMATRA_PDF_INSTALLER_FRAME"
 
 static void CreateUninstallerWindow() {
-    TempStr title = str::FormatTemp("SiporaPDF %s Uninstaller", SIPORA_VERSION);
+    TempStr title = str::DupTemp("SiporaPDF Uninstaller");
     int x = CW_USEDEFAULT;
     int y = CW_USEDEFAULT;
     int dx = GetInstallerWinDx();

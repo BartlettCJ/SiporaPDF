@@ -51,7 +51,7 @@ static void TestSiporaIdentity() {
     utassert(str::Eq(SiporaProgIdTemp(".pdf"), "SiporaPDF.pdf"));
     utassert(str::Eq(SiporaProgIdTemp(".epub"), "SiporaPDF.epub"));
     TempStr version = str::FormatTemp(SIPORA_BUILD_INFO_FORMAT, "x64", "0123456789012345678901234567890123456789", "1.27.0");
-    utassert(str::Eq(version, "SiporaPDF 1.0.0 (Windows x64)\r\n"
+    utassert(str::Eq(version, "SiporaPDF " SIPORA_RELEASE_VERSION " (Windows x64)\r\n"
                              "Build 0123456789012345678901234567890123456789\r\n"
                              "Upstream SumatraPDF 3.6.1 + 3.6 maintenance fixes (ee062cec54)\r\n"
                              "MuPDF 1.27.0\r\n"));

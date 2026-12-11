@@ -1,7 +1,10 @@
 <Project xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
   <PropertyGroup>
-    <SiporaConfig>$([System.IO.File]::ReadAllText('$(MSBuildThisFileDirectory)..\src\SiporaConfig.h'))</SiporaConfig>
-    <SiporaVersion>$([System.Text.RegularExpressions.Regex]::Match('$(SiporaConfig)', 'SIPORA_VERSION "([0-9.]+)"').Groups[1].Value)</SiporaVersion>
+    <SiporaVersionHeader>$([System.IO.File]::ReadAllText('$(MSBuildThisFileDirectory)..\src\SiporaVersion.h'))</SiporaVersionHeader>
+    <SiporaMajor>$([System.Text.RegularExpressions.Regex]::Match('$(SiporaVersionHeader)', 'SIPORA_VERSION_MAJOR ([0-9]+)').Groups[1].Value)</SiporaMajor>
+    <SiporaMinor>$([System.Text.RegularExpressions.Regex]::Match('$(SiporaVersionHeader)', 'SIPORA_VERSION_MINOR ([0-9]+)').Groups[1].Value)</SiporaMinor>
+    <SiporaMinorPadded>$([System.Int32]::Parse('$(SiporaMinor)').ToString('000'))</SiporaMinorPadded>
+    <SiporaVersion>v$(SiporaMajor).$(SiporaMinorPadded)</SiporaVersion>
     <SiporaInstallerArch Condition="'$(Platform)' == 'Win32'">32</SiporaInstallerArch>
     <SiporaInstallerArch Condition="'$(Platform)' == 'ARM64'">arm64</SiporaInstallerArch>
     <SiporaInstallerArch Condition="'$(SiporaInstallerArch)' == ''">64</SiporaInstallerArch>

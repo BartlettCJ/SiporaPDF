@@ -3,7 +3,7 @@
 
 #include "utils/BaseUtil.h"
 #include "utils/BuildConfig.h"
-#include "mupdf/fitz/version.h"
+#include "../mupdf/include/mupdf/fitz/version.h"
 
 #if __has_include("SiporaBuildConfig.h")
 #include "SiporaBuildConfig.h"
@@ -38,7 +38,7 @@ const char* builtOn = QM(BUILT_ON);
 const char* builtOn = nullptr;
 #endif
 
-const char* currentVersion = SIPORA_VERSION;
+const char* currentVersion = SIPORA_RELEASE_VERSION;
 
 #if defined(PRE_RELEASE_VER)
 const char* preReleaseVersion = QM(PRE_RELEASE_VER);

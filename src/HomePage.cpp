@@ -97,7 +97,7 @@ static AboutLayoutInfoEl gAboutLayoutInfo[] = {
 static Vec<StaticLink*> gStaticLinks;
 
 static TempStr GetAppVersionTemp() {
-    char* s = str::DupTemp("v" SIPORA_VERSION);
+    char* s = str::DupTemp(SIPORA_RELEASE_VERSION);
     if (IsProcess64()) {
         s = str::JoinTemp(s, " 64-bit");
     }

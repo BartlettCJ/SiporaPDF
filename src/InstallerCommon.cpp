@@ -482,7 +482,7 @@ static void DrawSumatraLetters(Graphics& g, Font* f, Font* fVer, float y) {
     float x2 = 15;
     float y2 = -34;
 
-    const WCHAR* ver_s = L"v" TEXT(SIPORA_VERSION);
+    const WCHAR* ver_s = ToWStrTemp(SIPORA_RELEASE_VERSION);
     if (kDrawTextShadow) {
         SolidBrush b1(Color(0, 0, 0));
         g.DrawString(ver_s, -1, fVer, Gdiplus::PointF(x2 - 2, y2 - 1), &b1);

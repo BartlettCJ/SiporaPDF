@@ -71,14 +71,7 @@ bool WriteUninstallerRegistryInfo(HKEY hkey, bool allUsers, const char* installD
     // path to installed executable (or "$path,0" to force the first icon)
     ok &= LoggedWriteRegStr(hkey, regPathUninst, "DisplayIcon", installedExePath);
     ok &= LoggedWriteRegStr(hkey, regPathUninst, "DisplayName", kAppName);
-    // version format: "1.2"
-    ok &= LoggedWriteRegStr(hkey, regPathUninst, "DisplayVersion", SIPORA_VERSION);
-    // Windows XP doesn't allow to view the version number at a glance,
-    // so include it in the DisplayName
-    if (!IsWindowsVistaOrGreater()) {
-        char* key = str::JoinTemp(kAppName, " ", SIPORA_VERSION);
-        ok &= LoggedWriteRegStr(hkey, regPathUninst, "DisplayName", key);
-    }
+    ok &= LoggedWriteRegStr(hkey, regPathUninst, "DisplayVersion", SIPORA_RELEASE_VERSION);
     // non-recursive because we don't want to count space used for thumbnails
     // which is in installDir for local install
     DWORD size = GetDirSize(installDir, false) / 1024;

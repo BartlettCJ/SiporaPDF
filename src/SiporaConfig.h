@@ -3,11 +3,10 @@
 // Shared by C++ and the Windows resource compiler.
 #define kAppName "SiporaPDF"
 #define SIPORA_EXE_NAME kAppName ".exe"
-#define SIPORA_VERSION "1.0.0"
-#define SIPORA_VERSION_RESOURCE 1,0,0,0
+#include "SiporaVersion.h"
 #define SIPORA_PUBLISHER "SiporaPDF project"
 #define SIPORA_UPSTREAM "SumatraPDF 3.6.1 + 3.6 maintenance fixes (ee062cec54)"
-#define SIPORA_BUILD_INFO_FORMAT kAppName " " SIPORA_VERSION " (Windows %s)\r\nBuild %s\r\nUpstream " SIPORA_UPSTREAM "\r\nMuPDF %s\r\n"
+#define SIPORA_BUILD_INFO_FORMAT kAppName " " SIPORA_RELEASE_VERSION " (Windows %s)\r\nBuild %s\r\nUpstream " SIPORA_UPSTREAM "\r\nMuPDF %s\r\n"
 
 #define SIPORA_REPOSITORY_URL "https://github.com/BartlettCJ/SiporaPDF"
 #define SIPORA_ISSUES_URL SIPORA_REPOSITORY_URL "/issues"

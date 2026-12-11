@@ -790,7 +790,7 @@ static bool CreateInstallerWnd(Flags* cli) {
         }
     }
 
-    TempStr title = str::FormatTemp(_TRA("SiporaPDF %s Installer"), SIPORA_VERSION);
+    TempStr title = str::DupTemp("SiporaPDF Installer");
     DWORD exStyle = 0;
     if (trans::IsCurrLangRtl()) {
         exStyle = WS_EX_LAYOUTRTL;
