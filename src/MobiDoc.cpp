@@ -574,6 +574,7 @@ bool MobiDoc::ParseHeader() {
         str::Free(v);
     }
     textEncoding = mobiHdr.textEncoding;
+    isKf8 = mobiHdr.mobiFormatVersion == 8;
 
     if (recordCount > mobiHdr.imageFirstRec) {
         imageFirstRec = mobiHdr.imageFirstRec;
@@ -806,6 +807,105 @@ ByteSlice* MobiDoc::GetCoverImage() {
     return &images[imageNo];
 }
 
+// KF8 uses base-32 resource indices in image URIs.
+static size_t KindleEmbedIndex(const char* src, size_t len) {
+    constexpr char prefix[] = "kindle:embed:";
+    constexpr size_t prefixLen = sizeof(prefix) - 1;
+    if (len <= prefixLen || !str::EqNI(src, prefix, prefixLen)) {
+        return 0;
+    }
+    size_t index = 0;
+    for (size_t i = prefixLen; i < len && src[i] != '?'; ++i) {
+        char c = src[i];
+        unsigned digit;
+        if (c >= '0' && c <= '9') {
+            digit = c - '0';
+        } else if (c >= 'A' && c <= 'V') {
+            digit = c - 'A' + 10;
+        } else if (c >= 'a' && c <= 'v') {
+            digit = c - 'a' + 10;
+        } else {
+            return 0;
+        }
+        // A Palm database can contain at most 65535 records.
+        if (index > (65535u - digit) / 32) {
+            return 0;
+        }
+        index = index * 32 + digit;
+    }
+    return index;
+}
+
+ByteSlice* MobiDoc::GetKf8Image(const char* src, size_t len) const {
+    return isKf8 ? GetImage(KindleEmbedIndex(src, len)) : nullptr;
+}
+
+bool MobiDoc::MaybeUseKf8ImagePages() {
+    if (!isKf8 || imagesCount < 2 || compressionType == COMPRESSION_UNSUPPORTED_DRM) {
+        return false;
+    }
+
+    Vec<size_t> pages;
+    ByteSlice* cover = GetCoverImage();
+    if (!doc->IsEmpty()) {
+        bool viewport = false;
+        HtmlPullParser parser(doc->AsByteSlice());
+        HtmlToken* tag;
+        while ((tag = parser.Next()) && !tag->IsError()) {
+            if (tag->IsEndTag() || !tag->IsTag()) {
+                continue;
+            }
+            if (tag->tag == Tag_Meta) {
+                AttrInfo* name = tag->GetAttrByName("name");
+                viewport |= name && name->ValIs("viewport");
+            } else if (tag->tag == Tag_Img) {
+                if (tag->GetAttrByName("recindex")) {
+                    return false;
+                }
+                AttrInfo* src = tag->GetAttrByName("src");
+                size_t index = src ? KindleEmbedIndex(src->val, src->valLen) : 0;
+                ByteSlice* image = GetImage(index);
+                if (image && image != cover) {
+                    pages.Append(index);
+                }
+            }
+        }
+        if (!viewport) {
+            return false;
+        }
+    } else {
+        // Some image-only KF8 files have no usable text section. Their page
+        // images are in record order, alongside smaller thumbnails.
+        size_t largest = 0;
+        for (size_t i = 0; i < imagesCount; ++i) {
+            largest = std::max(largest, images[i].size());
+        }
+        for (size_t i = 0; i < imagesCount; ++i) {
+            const ByteSlice& image = images[i];
+            if (&image != cover && !image.empty() && image.size() >= largest / 8) {
+                Kind kind = GuessFileTypeFromContent(image);
+                if (kind == kindFileJpeg || kind == kindFilePng || kind == kindFileGif) {
+                    pages.Append(i + 1);
+                }
+            }
+        }
+    }
+    if (pages.size() < (cover ? 1u : 2u)) {
+        return false;
+    }
+
+    doc->Reset();
+    doc->Append("<html><body>");
+    for (size_t i = 0; i < pages.size(); ++i) {
+        if (i > 0) {
+            doc->Append("<mbp:pagebreak/>");
+        }
+        doc->AppendFmt("<img recindex=\"%u\"/>", (unsigned)pages[i]);
+    }
+    doc->Append("</body></html>");
+    return true;
+}
+
 // each record can have extra data at the end, which we must discard
 // returns kInvalidSize on error
 static size_t GetRealRecordSize(const u8* recData, size_t recLen, size_t trailersCount, bool multibyte) {
@@ -916,7 +1016,8 @@ bool MobiDoc::LoadForPdbReader(PdbReader* pdbReader) {
     // is detected.
     // Figure out if this is a bug in my decoding.
     if (nFailed > docRecCount / 2) {
-        return false;
+        doc->Reset();
+        return MaybeUseKf8ImagePages();
     }
 
     // replace unexpected \0 with spaces
@@ -933,6 +1034,7 @@ bool MobiDoc::LoadForPdbReader(PdbReader* pdbReader) {
             doc->Append(docUtf8);
         }
     }
+    MaybeUseKf8ImagePages();
     return true;
 }
 

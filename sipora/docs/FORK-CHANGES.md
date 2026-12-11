@@ -111,3 +111,4 @@
 - `src/EngineEbook.cpp` synchronizes page element caching and checks page and image lookups.
 - `src/EngineMupdf.cpp` releases the PalmDOC conversion object after copying its HTML.
 - `mupdf/source/html/{html-layout.c,html-imp.h,html-doc.c,epub-doc.c}` count pages by drawn content, excluding trailing margins.
+- `src/MobiDoc.cpp`, `src/MobiDoc.h` and `src/EbookFormatter.cpp` resolve KF8 image resources and display standalone fixed-layout image books using the legacy MOBI paginator.
