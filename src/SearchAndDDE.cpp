@@ -29,6 +29,7 @@
 #include "resource.h"
 #include "Commands.h"
 #include "AppTools.h"
+#include "SiporaEditorArgs.h"
 #include "SearchAndDDE.h"
 #include "Selection.h"
 #include "Toolbar.h"
@@ -554,7 +555,7 @@ bool OnInverseSearch(MainWindow* win, int x, int y) {
     int line = 0;
     int col = 0;
     int err = dm->pdfSync->DocToSource(pageNo, pt, srcfilepath, &line, &col);
-    if (err != PDFSYNCERR_SUCCESS) {
+    if (err != PDFSYNCERR_SUCCESS || !IsValidEditorPath(srcfilepath)) {
         NotificationCreateArgs args;
         args.hwndParent = win->hwndCanvas;
         args.msg = _TRA("No synchronization info at this position");

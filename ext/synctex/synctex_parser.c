@@ -562,7 +562,7 @@ typedef struct {
 /*	This functions opens the file at the "output" given location.
  *  It manages the problem of quoted filenames that appear with pdftex and filenames containing the space character.
  *  In TeXLive 2008, the synctex file created with pdftex did contain unexpected quotes.
- *	This function will remove them if possible.
+ *  Read those files under their original names.
  *  All the reference arguments will take a value on return. They must be non NULL.
  *	- returns: an open structure which status is
  *      SYNCTEX_STATUS_OK on success,
@@ -572,7 +572,6 @@ typedef struct {
  */
 static synctex_open_s __synctex_open_v2(const char * output, synctex_io_mode_t io_mode, synctex_bool_t add_quotes) {
     synctex_open_s open = {SYNCTEX_STATUS_ERROR, NULL, NULL, io_mode};
-    char * quoteless_synctex_name = NULL;
     const char * mode = _synctex_get_io_mode_name(open.io_mode);
     size_t size = strlen(output)+strlen(synctex_suffix)+strlen(synctex_suffix_gz)+1;
     if (NULL == (open.synctex = (char *)malloc(size))) {
@@ -586,7 +585,6 @@ static synctex_open_s __synctex_open_v2(const char * output, synctex_io_mode_t i
     return_on_error:
         free(open.synctex);
         open.synctex = NULL;
-        free(quoteless_synctex_name);/* We MUST have quoteless_synctex_name<>synctex_name */
         return open;
     }
     /*  remove the last path extension if any */
@@ -601,18 +599,13 @@ static synctex_open_s __synctex_open_v2(const char * output, synctex_io_mode_t i
             /*	There was an error or quoting does not make sense: */
             goto return_on_error;
         }
-        quoteless_synctex_name = open.synctex;
+        free(open.synctex);
         open.synctex = quoted;
     }
     /*	Now add to open.synctex the first path extension. */
     if (open.synctex != strcat(open.synctex,synctex_suffix)){
         _synctex_error("!  __synctex_open_v2: Concatenation problem (can't add suffix '%s')\n",synctex_suffix);
         goto return_on_error;
-    }
-    /*	Add to quoteless_synctex_name as well, if relevant. */
-    if (quoteless_synctex_name && (quoteless_synctex_name != strcat(quoteless_synctex_name,synctex_suffix))){
-        free(quoteless_synctex_name);
-        quoteless_synctex_name = NULL;
     }
     if (NULL == (open.file = gzopen(open.synctex,mode))) {
         /*  Could not open this file */
@@ -628,11 +621,6 @@ static synctex_open_s __synctex_open_v2(const char * output, synctex_io_mode_t i
         }
         open.io_mode |= synctex_io_gz_mask;
         mode = _synctex_get_io_mode_name(open.io_mode); /* the file is a compressed and is a binary file, this caused errors on Windows */
-        /*	Add the suffix to the quoteless_synctex_name as well. */
-        if (quoteless_synctex_name && (quoteless_synctex_name != strcat(quoteless_synctex_name,synctex_suffix_gz))){
-            free(quoteless_synctex_name);
-            quoteless_synctex_name = NULL;
-        }
         if (NULL == (open.file = gzopen(open.synctex,mode))) {
             /*  Could not open this file */
             if (errno != ENOENT) {
@@ -640,38 +628,6 @@ static synctex_open_s __synctex_open_v2(const char * output, synctex_io_mode_t i
                 _synctex_error("Could not open %s, error %i\n",open.synctex,errno);
             }
             goto return_on_error;
-        }
-    }
-    /*	At this point, the file is properly open.
-     *  If we are in the add_quotes mode, we change the file name by removing the quotes. */
-    if (quoteless_synctex_name) {
-        gzclose(open.file);
-        if (rename(open.synctex,quoteless_synctex_name)) {
-            _synctex_error("Could not rename %s to %s, error %i\n",open.synctex,quoteless_synctex_name,errno);
-            /*	We could not rename, reopen the file with the quoted name. */
-            if (NULL == (open.file = gzopen(open.synctex,mode))) {
-                /*  No luck, could not re open this file, something has happened meanwhile */
-                if (errno != ENOENT) {
-                    /*  The file does not exist any more, it has certainly be removed somehow
-                     *  this is a lower level error, I can't do anything. */
-                    _synctex_error("Could not open again %s, error %i\n",open.synctex,errno);
-                }
-                goto return_on_error;
-            }
-        } else {
-            /*  The file has been successfully renamed */
-            if (NULL == (open.file = gzopen(quoteless_synctex_name,mode))) {
-                /*  Could not open this file */
-                if (errno != ENOENT) {
-                    /*  The file does exist, this is a lower level error, I can't do anything. */
-                    _synctex_error("Could not open renamed %s, error %i\n",quoteless_synctex_name,errno);
-                }
-                goto return_on_error;
-            }
-            /*  The quote free file name should replace the old one:*/
-            free(open.synctex);
-            open.synctex = quoteless_synctex_name;
-            quoteless_synctex_name = NULL;
         }
     }
     /*  The operation is successful, return the arguments by value.    */
@@ -4404,14 +4360,59 @@ static synctex_status_t _synctex_scan_preamble(synctex_scanner_p scanner) {
     return SYNCTEX_STATUS_OK;
 }
 
+/* Parse SyncTeX decimals without changing the application locale. */
+static double _synctex_strtod_c(const char * s, char ** endptr) {
+    const char * p = s;
+    double value = 0, scale = 1;
+    int negative = 0, digits = 0;
+    while (*p == ' ' || *p == '\t') {
+        ++p;
+    }
+    if (*p == '+' || *p == '-') {
+        negative = *p == '-';
+        ++p;
+    }
+    for (; *p >= '0' && *p <= '9'; ++p, ++digits) {
+        value = value * 10 + (*p - '0');
+    }
+    if (*p == '.') {
+        for (++p; *p >= '0' && *p <= '9'; ++p, ++digits) {
+            scale /= 10;
+            value += (*p - '0') * scale;
+        }
+    }
+    if (!digits) {
+        *endptr = (char *)s;
+        return 0;
+    }
+    if (*p == 'e' || *p == 'E') {
+        const char * q = p + 1;
+        int expNegative = 0, exp = 0, expDigits = 0;
+        if (*q == '+' || *q == '-') {
+            expNegative = *q == '-';
+            ++q;
+        }
+        for (; *q >= '0' && *q <= '9'; ++q, ++expDigits) {
+            if (exp < 400) {
+                exp = exp * 10 + (*q - '0');
+            }
+        }
+        if (expDigits) {
+            for (; exp > 0; --exp) {
+                value = expNegative ? value / 10 : value * 10;
+            }
+            p = q;
+        }
+    }
+    *endptr = (char *)p;
+    return negative ? -value : value;
+}
+
 /*  parse a float with a dimension */
 static synctex_fs_s _synctex_scan_float_and_dimension(synctex_scanner_p scanner) {
     synctex_fs_s fs = {0,0};
     synctex_zs_s zs = {0,0};
     char * endptr = NULL;
-#ifdef HAVE_SETLOCALE
-    char * loc = setlocale(LC_NUMERIC, NULL);
-#endif
     if (NULL == scanner) {
         return (synctex_fs_s){0,SYNCTEX_STATUS_BAD_ARGUMENT};
     }
@@ -4420,13 +4421,7 @@ static synctex_fs_s _synctex_scan_float_and_dimension(synctex_scanner_p scanner)
         _synctex_error("Problem with float.");
         return (synctex_fs_s){0,zs.status};
     }
-#ifdef HAVE_SETLOCALE
-    setlocale(LC_NUMERIC, "C");
-#endif
-    fs.value = strtod(SYNCTEX_CUR,&endptr);
-#ifdef HAVE_SETLOCALE
-    setlocale(LC_NUMERIC, loc);
-#endif
+    fs.value = _synctex_strtod_c(SYNCTEX_CUR,&endptr);
     if (endptr == SYNCTEX_CUR) {
         _synctex_error("A float was expected.");
         return (synctex_fs_s){0,SYNCTEX_STATUS_ERROR};
@@ -4489,9 +4484,6 @@ static synctex_status_t _synctex_scan_post_scriptum(synctex_scanner_p scanner) {
     synctex_status_t status = 0;
     synctex_fs_s fs = {0,0};
     char * endptr = NULL;
-#ifdef HAVE_SETLOCALE
-    char * loc = setlocale(LC_NUMERIC, NULL);
-#endif
     if (NULL == scanner) {
         return SYNCTEX_STATUS_BAD_ARGUMENT;
     }
@@ -4521,13 +4513,7 @@ next_line:
     /*  Scanning the information */
     status = _synctex_match_string(scanner,"Magnification:");
     if (status == SYNCTEX_STATUS_OK ) {
-#ifdef HAVE_SETLOCALE
-        setlocale(LC_NUMERIC, "C");
-#endif
-        scanner->unit = strtod(SYNCTEX_CUR,&endptr);
-#ifdef HAVE_SETLOCALE
-        setlocale(LC_NUMERIC, loc);
-#endif
+        scanner->unit = _synctex_strtod_c(SYNCTEX_CUR,&endptr);
         if (endptr == SYNCTEX_CUR) {
             _synctex_error("bad magnification in the post scriptum, a float was expected.");
             return SYNCTEX_STATUS_ERROR;

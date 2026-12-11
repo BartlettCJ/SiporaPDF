@@ -1,5 +1,11 @@
 # SiporaPDF changes to upstream files
 
+## Shared security and stability fixes
+
+- `src/AppTools.cpp`, `src/PdfSync.cpp` and `src/SearchAndDDE.cpp` validate inverse-search paths and preserve editor template quoting.
+- `ext/synctex/synctex_parser.c` parses decimal values independently of the application locale and preserves quoted metadata filenames.
+- `src/SumatraUnitTests.cpp` covers editor argument expansion and path validation.
+
 ## Spread overview and fast scrolling
 
 - `cmd/gen-settings.ts` and `src/Settings.h` define and serialize the Shift+wheel multiplier.
