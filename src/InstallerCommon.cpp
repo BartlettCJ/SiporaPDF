@@ -180,7 +180,11 @@ static bool HasInstallMarker(const char* dir, bool allUsers) {
 
 bool IsOwnedInstallDirectory(const char* dir, bool allUsers) {
     TempStr registered = GetRegisteredInstallDirTemp(allUsers);
-    return CheckInstallDirectory(dir, false) && str::EqI(registered, dir) && HasInstallMarker(dir, allUsers);
+    if (!CheckInstallDirectory(dir, false) || !str::EqI(registered, dir) || !HasInstallMarker(dir, allUsers)) {
+        return false;
+    }
+    TempStr exe = path::JoinTemp(dir, kExeName);
+    return file::Exists(exe) && IsSafeInstallFile(exe);
 }
 
 bool IsEmptyInstallDirectory(const char* dir) {
