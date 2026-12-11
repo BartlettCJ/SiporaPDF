@@ -1,6 +1,6 @@
 # Advanced options / settings
 
-SumatraPDF has many [advanced settings](https://www.sumatrapdfreader.org/settings/settings) to customize look and behavior.
+SiporaPDF has advanced settings to customize its appearance and behavior.
 
 To open advanced settings file:
 
@@ -9,16 +9,14 @@ To open advanced settings file:
 
 This opens a settings text file in default .txt editor. Make changes and save the file.
 
-To reset to default settings, delete settings file. SumatraPDF will re-create it with default values.
+To reset to default settings, close SiporaPDF and remove the [active settings file](How-we-store-settings.md). SiporaPDF will recreate it with defaults.
 
-Most settings take effect immediately after saving the settings file. Some settings (e.g. `UseTabs`) require closing and re-starting SumatraPDF.
-
-Documentation for all settings is at [https://www.sumatrapdfreader.org/settings/settings](https://www.sumatrapdfreader.org/settings/settings)
+Most settings take effect immediately after saving the settings file. Some settings (e.g. `UseTabs`) require restarting SiporaPDF.
 
 Here are some things you can customize:
 
 - [keyboard shortcuts](Customizing-keyboard-shortcuts.md)
-- width of tab with `Tab Width`
+- width of tab with `TabWidth`
 - window background color with `FixedPageUI.BackgroundColor`
 - color used to highlight text with `FixedPageUI.SelectionColor`
 - hide scrollbars with `FixedPageUI.HideScrollbars`
@@ -27,14 +25,11 @@ Advanced settings file also stores the history and state of opened files so that
 
 ## Settings
 
-Below is an explanation of what the different settings mean and what their default values are.
+The example below describes settings inherited from SumatraPDF. The active settings file shows the current values for your SiporaPDF build and profile.
 
 If you add or remove lines with square brackets, **make sure to always add/remove square brackets in pairs**! Else you risk losing all the data following them.
 
 ```
-; if true, we check once a day if an update is available
-CheckForUpdates = true
-
 ; actual resolution of the main screen in DPI (if this value isn't positive, the
 ; system's UI setting is used) (introduced in version 2.5)
 CustomScreenDPI = 0
@@ -50,7 +45,7 @@ DefaultZoom = fit page
 ; Options
 EnableTeXEnhancements = false
 
-; if true, Esc key closes SumatraPDF
+; if true, Esc key closes SiporaPDF
 EscToExit = false
 
 ; if true, we show the full path to a file in the title bar (introduced in
@@ -89,7 +84,7 @@ RememberStatePerDocument = true
 ; if true and SessionData isn't empty, that session will be restored at startup
 RestoreSession = true
 
-; if true, we'll always open files using existing SumatraPDF process
+; if true, open files using an existing SiporaPDF process
 ReuseInstance = true
 
 ; if false, the menu bar will be hidden for all newly opened windows (use F9 to
@@ -295,7 +290,7 @@ Annotations [
     DefaultAuthor = 
 ]
 
-; list of additional external viewers for various file types. See docs for more information (https://www.sumatrapdfreader.org/docs/Customize-external-viewers)
+; list of additional external viewers for various file types
 ExternalViewers [
   [
     ; command line with which to call the external viewer, may contain %p for
@@ -343,7 +338,7 @@ PrinterDefaults [
 ]
 
 ; list of handlers for selected text, shown in context menu when text selection
-; is active. See docs for more information (https://www.sumatrapdfreader.org/docs/Customize-search-translation-services)
+; is active
 SelectionHandlers [
   [
     ; url to invoke for the selection. ${selection} will be replaced with
@@ -550,8 +545,6 @@ SessionData [
 ; version 3.0)
 ReopenOnce =
 
-; data required to determine when SumatraPDF last checked for updates
-TimeOfLastUpdateCheck = 0 0
 
 ; value required to determine recency for the OpenCount value in FileStates
 OpenCountWeek = 0

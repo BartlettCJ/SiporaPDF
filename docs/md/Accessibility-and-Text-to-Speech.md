@@ -1,23 +1,17 @@
 # Accessibility and Text-to-Speech
 
-**This page is outdated. Accessibility support is not complete and therefore disabled.**
-
-SumatraPDF prerelease supports experimental UIA accessibility API, which allows for example screen readers to read out loud the selected text in document.
-
-## Accessibility in SumatraPDF plugin
-
-Accessibility features are considered experimental and accessibility is not enabled at the moment in the SumatraPDF plugin.
+SiporaPDF Release builds disable document accessibility through Windows UI Automation. Debug builds retain the experimental support inherited from SumatraPDF. The instructions below apply to that experimental support.
 
 ## Usage
 
 ### Microsoft Narrator
 
 - Start Microsoft Narrator
-- Start SumatraPDF
-- Open document in SumatraPDF
+- Start SiporaPDF
+- Open a document in SiporaPDF
 - Select text. Microsoft Narrator will now read out the selected text.
 
-Known issue: Sometimes Narrator does not read the selection. This seems to be a focus related problem and selecting another window and then back the SumatraPDF window may fix the problem.
+If Narrator does not read the selection, switch to another window and return to SiporaPDF.
 
 ## Supported configurations
 
@@ -31,11 +25,11 @@ PDF, XPS, DjVu
 
 ### Unsupported Clients
 
-- [NVDA](https://community.nvda-project.org/)
+- NVDA
 
 # Technical Documentation
 
-This section is documentation for SumatraPDF and other developers.
+These are the UI Automation elements exposed by the viewer.
 
 ## UIAutomation element structure when a document is loaded
 

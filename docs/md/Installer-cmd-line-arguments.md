@@ -1,29 +1,11 @@
-# Installer cmd-line arguments
+# Installer command-line arguments
 
-To get list of options run the installer with `-help`.
+The portable viewer runs directly from the extracted release ZIP. See [Command-line arguments](Command-line-arguments.md). The current source build leaves installer and uninstaller execution disabled.
 
-Available options:
+A DLL-based build containing an installer payload can extract it with `-x`. Add `-d <directory>` to specify the destination. For example:
 
-- `-install` : this triggers installation
-- `-s`, `-silent` : silent installation, doesn't show UI
-- `-d <directory>` e.g. `Sumatra-install.exe -install -d "c:\Sumatra PDF"`
-    set directory where program is installed. The default is `%LOCALAPPDATA%\SumatraPDF` or `%PROGRAMFILES%\SumatraPDF` with `-all-users`
-- `-x` : don't install, extract the files
-    extracts files to current directory or directory provided with `-d` option
-- `-with-filter` : install search filter
-- `-with-preview` : install shell preview for PDF files
-- `-uninstall` : uninstalls SumatraPDF
+```bat
+SiporaPDF-install.exe -x -d "C:\Apps\SiporaPDF"
+```
 
-**Ver 3.2+**
-
-- `-log`
-writes installation log to `%LOCALAPPDATA%\sumatra-install-log.txt`. At the end of installation will open the log file in notepad.
-
-**Ver 3.4+**
-
-- `-all-users` : installs system-wide, for all users
-installs to `%PROGRAMFILES%\SumatraPDF` and writes to `HKLM` registry
-
-**Ver 3.6+**
-
-- `-fast-install` : automatically starts installation with default options, starts the app when installation is finished
+On 64-bit Windows, use the x64 package for this release. Keep the viewer and its extracted DLLs from the same build together. See [Failed to load libmupdf.dll](Failed-to-load-libmupdf.md) if the rendering library cannot be loaded.

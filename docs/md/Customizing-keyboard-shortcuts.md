@@ -36,7 +36,7 @@ Shortcuts [
 
 Explanation:
 
-- by default SumatraPDF has `Ctrl + O` shortcut for `CmdOpen` (open a file) command. This changes the shortcut to `Alt + o`
+- by default SiporaPDF has `Ctrl + O` for `CmdOpen` (open a file). This adds `Alt + o` for the same command
 - by default `q` closes the document. By binding it to `CmdNone` we can disable a built-in shortcut
 - **ver 3.6+:** `CmdCreateAnnotHighlight` takes a color argument (`#00ff00` is green) and boolean `openedit` argument. We re-assign `a` to create a highlight annotation with green color (different from default yellow) and to open annotations edit window (`openedit` boolean argument)
 - **ver 3.6+:** `Name` is optional. If given, the command will show up in command palette (`Ctrl + K`)
@@ -50,17 +50,17 @@ Explanation:
   - `numpad0` - `numpad9` : `0` to `9` but on a numerical keyboard
   - `Delete`, `Backspace`, `Insert`, `Home`, `End`, `Escape`
   - `Left`, `Right`, `Up`, `Down` for arrow keys
-  - full list of [special keys](https://github.com/sumatrapdfreader/sumatrapdf/blob/master/src/Accelerators.cpp#L14)
+  - see `src/Accelerators.cpp` in the [matching source](Source-code-downloads.md) for the complete list
 - without modifiers, case does matter i.e. `a` and `A` are different
 - with modifiers, use `Shift` to select upper-case i.e. `Alt + a` is the same as `Alt + A` , use `Alt + Shift + A` to select the upper-case `A`
 
 ## Commands
 
-You can see a [full list of commands](Commands.md) ([or in the source code](https://github.com/sumatrapdfreader/sumatrapdf/blob/master/src/Commands.h#L9))
+See the local [command reference](Commands.md).
 
 ## Notes
 
-The changes are applied right after you save settings file so that you can test changes without restarting SumatraPDF.
+Changes are applied after saving the settings file. You can test them without restarting SiporaPDF. Check the [built-in keyboard shortcuts](Keyboard-shortcuts.md) before assigning a key that is already in use.
 
 If a custom `Shortcut` doesn't work it could be caused by invalid command name or invalid command arguments.
 

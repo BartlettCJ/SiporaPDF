@@ -1,19 +1,15 @@
 # Command Palette
 
-**Available in version 3.4 or later.**
+Available commands depend on the SiporaPDF build and the current document.
 
 ## Commands
 
-Use `Ctrl + K` to invoke command palette:
+Open the Command Palette with `Ctrl + K`:
 
-![Command Palette](img/command-palette-commands.png)
-
-Command palette is fast and convenient way to:
-
-- access all SumatraPDF functionality via commands : default view and `>`
+- run SiporaPDF commands in the default view or with `>`
 - `#` : open previously opened files
 - `@` : switch to another tab
-- `:` : combined view (replicates behavior before ver 3.6)
+- `:` : combined view (as in SumatraPDF before 3.6)
 
 How to use it:
 
@@ -33,19 +29,15 @@ Type `@` to switch between opened tabs:
 
 ## File History
 
-Type `#` to open a file from history of opened files:
-
-![Command Palette](img/command-palette-file-history.png)
+Type `#` to open a file from history of opened files.
 
 ## Combined view
 
-Type `:` for a combined view (replicates 3.4 and 3.5 behavior):
-
-![Command Palette](img/command-palette-all.png)
+Type `:` for the combined view used in SumatraPDF 3.4 and 3.5.
 
 ## Replicate 3.4 and 3.5 behavior
 
-In 3.6 we've changed default command palette view from combined (`:`) to just commands (`>`).
+SumatraPDF 3.6 changed the default Command Palette view from combined (`:`) to commands (`>`). SiporaPDF uses the same default.
 
 You can replicate pre-3.6 behavior by adding to [advanced settings](./Advanced-options-settings.md):
 
@@ -53,7 +45,7 @@ You can replicate pre-3.6 behavior by adding to [advanced settings](./Advanced-o
 Shortcuts [
   [
     Key = Ctrl + K
-    Command = CmdCommandPalette :
+    Cmd = CmdCommandPalette :
   ]
 ]
 ```

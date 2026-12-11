@@ -1,8 +1,8 @@
 # DDE Commands
 
-You can control SumatraPDF with [DDE commands.](https://docs.microsoft.com/en-us/windows/win32/dataxchg/dynamic-data-exchange) 
+You can control SiporaPDF with [DDE commands](https://learn.microsoft.com/en-us/windows/win32/dataxchg/dynamic-data-exchange).
 
-They are mostly used to use SumatraPDF as a [preview tool from e.g. LaTeX editors](LaTeX-integration.md) that generate PDF files.
+LaTeX editors can use them to [preview generated PDFs](LaTeX-integration.md) in SiporaPDF.
 
 ## Format of DDE commands
 
@@ -12,9 +12,9 @@ Multiple DDE commands: `[Command1(parameter1, parameter2, ..., )][Command2(...)]
 
 ## Sending DDE commands
 
-You can either use windows api by sending DDE commands to server `SUMATRA` and topic `control`. See [this code](https://github.com/sumatrapdfreader/sumatrapdf/blob/master/src/utils/WinUtil.cpp#L2437) for example of sending DDE command.
+Send DDE commands through the Windows API to server `SUMATRA` and topic `control`. SiporaPDF retains those identifiers for compatibility. If both viewers are open, close SumatraPDF before addressing SiporaPDF through DDE.
 
-Or you can use `-dde` command-line argument to `SumatraPDF.exe` e.g. `SumatraPDF.exe -dde "[SetView(\"c:\\file.pdf\",\"continuous\",-3)]"`.
+Or use the `-dde` command-line argument, for example `SiporaPDF.exe -dde "[SetView(\"c:\\file.pdf\",\"continuous\",-3)]"`.
 
 Notice escaping of DDE command string: `"` and `\` with `\`.
 
@@ -39,10 +39,10 @@ Notice escaping of DDE command string: `"` and `\` with `\`.
 
 - format: `[ForwardSearch(["<pdffilepath>",]"<sourcefilepath>",<line>,<column>[,<newwindow>,<setfocus>])]`
 - arguments:
-    - `pdffilepath` : path to the PDF document (if this path is omitted and the document isn't already open, SumatraPDF won't open it for you)
+    - `pdffilepath` : path to the PDF document (if omitted, open the document in SiporaPDF first)
     - `column` : this parameter is for future use (just always pass 0)
     - `newwindow` : 1 to open the document in a new window (even if the file is already opened)
-    - `focus` : 1 to set focus to SumatraPDF's window.
+    - `focus` : 1 to set focus to the SiporaPDF window.
 - examples
     - `[ForwardSearch("c:\file.pdf","c:\folder\source.tex",298,0)]`
     - `[ForwardSearch("c:\folder\source.tex",298,0,0,1)]`

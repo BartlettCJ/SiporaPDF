@@ -1,26 +1,26 @@
 # LaTeX integration
 
-You can use [DDE commands](DDE-Commands.md) from TeX and LaTeX editors to use Sumatra as a previewer.
+You can use [DDE commands](DDE-Commands.md) from TeX and LaTeX editors to use SiporaPDF as a previewer.
 
 ## notepad++
 
-Launch SumatraPDF from notepad++ enabling forward and backward search:
+Launch SiporaPDF from Notepad++ with forward and inverse search:
 
 ```
-"C:\Program files\SumatraPDF\SumatraPDF.exe" -forward-search "$(FULL_CURRENT_PATH)" $(CURRENT_LINE) -inverse-search "\"C:/Program Files/Notepad++/notepad++.exe\" \"%f\" -n%l" "$(CURRENT_DIRECTORY)"/"$(NAME_PART)".pdf
+"C:\Apps\SiporaPDF\SiporaPDF.exe" -forward-search "$(FULL_CURRENT_PATH)" $(CURRENT_LINE) -inverse-search "\"C:/Program Files/Notepad++/notepad++.exe\" \"%f\" -n%l" "$(CURRENT_DIRECTORY)"/"$(NAME_PART)".pdf
 ```
 
 ## TexStudio
 
-Launch SumatraPDF from TeXStudio enabling forward and backward search:
+Launch SiporaPDF from TeXstudio with forward and inverse search:
 
 ```
-"C:/Program Files/SumatraPDF/SumatraPDF.exe" -forward-search "?c:am.tex" @ -inverse-search "\"C:/Program Files (x86)/TeXstudio/texstudio.exe\" \"%%f\" -line %%l" "?am.pdf"
+"C:/Apps/SiporaPDF/SiporaPDF.exe" -forward-search "?c:am.tex" @ -inverse-search "\"C:/Program Files (x86)/TeXstudio/texstudio.exe\" \"%%f\" -line %%l" "?am.pdf"
 ```
 
 ## TeXnicCenter
 
-**Detailed instructions**: [https://tex.stackexchange.com/questions/453670/adobe-reader-makes-texniccenter-crash-alternative-sumatra/453731#453731](https://tex.stackexchange.com/questions/453670/adobe-reader-makes-texniccenter-crash-alternative-sumatra/453731#453731)
+[TeXnicCenter and SumatraPDF example on TeX Stack Exchange](https://tex.stackexchange.com/questions/453670/adobe-reader-makes-texniccenter-crash-alternative-sumatra/453731#453731)
 
 **Short instructions:**
 
@@ -29,11 +29,11 @@ Configure viewer in [output profiles](https://texniccenter.sourceforge.net/confi
 - press `Alt + F7` (`Build` > `Define Output Profiles`)
 - for any one of the PDF Profiles e.g. `LaTeX` > `PDF`
 - for Executable path it should have something like:
-  - `C:\Program Files\SumatraPDF\SumatraPDF.exe -inverse-search "\"C:\Program Files (x86)\TeXnicCenter\TeXnicCenter.exe\" /ddecmd \"[goto('%f','%l')]\""`
-  - `SumatraPDF.exe` path might be different on your computer
+  - `C:\Apps\SiporaPDF\SiporaPDF.exe -inverse-search "\"C:\Program Files (x86)\TeXnicCenter\TeXnicCenter.exe\" /ddecmd \"[goto('%f','%l')]\""`
+  - Use the actual path to your `SiporaPDF.exe`.
 - go back to the editor and using any simple .TeX press `Ctrl + Shift + F5` (Build and view)
-- SumatraPDF should have fired up with the compiled PDF
-- in SumatraPDF go To `Settings` > `Advanced Options`
+- SiporaPDF should open the compiled PDF
+- In SiporaPDF, go to **Settings > Advanced options**
 - make the following modifications and save the settings file:
 
 ```
@@ -76,12 +76,11 @@ language):
 ```
 def ForwardSearch()
   var filename_root = expand('%:p:r')
-  system($'SumatraPDF.exe -forward-search {filename_root}.tex {line(".")} {filename_root}.pdf')
+  system($'SiporaPDF.exe -forward-search {filename_root}.tex {line(".")} {filename_root}.pdf')
 enddef
 ```
 
-Feel free to replace `SumatraPDF.exe` with the correct executable filename,
-e.g. `SumatraPDFv3-4-5.exe`.
+Replace `SiporaPDF.exe` with the actual executable path if needed.
 
 Next, you should map this function to some key, for example you could use the
 following.
@@ -104,7 +103,7 @@ def g:BackwardSearch(line: number, filename: string)
 enddef
 ```
 
-Next, open `SumatraPDF` and go to _Settings/Options_. Replace the line in the
+Next, open SiporaPDF and go to _Settings/Options_. Replace the line in the
 _Set inverse-search command-line_ box, with the following:
 
 ```
@@ -116,7 +115,6 @@ backwards search should be now enabled.
 
 ## WinEdt and Emacs
 
-<!-- See instructions at [https://william.famille-blum.org/blog/static.php?page=static081010-000413](https://william.famille-blum.org/blog/static.php?page=static081010-000413) -->
 
 Emacs:
-[https://www.emacswiki.org/emacs/AUCTeX#toc25](https://www.emacswiki.org/emacs/AUCTeX#toc25)
+[EmacsWiki’s AUCTeX guide](https://www.emacswiki.org/emacs/AUCTeX#toc25)

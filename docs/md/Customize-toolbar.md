@@ -49,8 +49,6 @@ See [customizing shortcuts](Customizing-keyboard-shortcuts.md) for more complete
 
 ## Using icons
 
-Ideally we would allow SVG icons but that's not easy to implement.
-
-Instead, you can use Unicode symbols supported by Windows' Segoe UI font: http://zuga.net/articles/unicode-all-characters-supported-by-the-font-segoe-ui/
+You can use Unicode symbols supported by Windows’ Segoe UI font in `ToolbarText`.
 
 To find a symbol you can search for example for `arrow` and then copy & paste the symbol (e.g. `→`) into settings file.

@@ -2,7 +2,7 @@
 
 **Available in version 3.4 or later.**
 
-You can send selected text to Google / Bing search engine or Google / DeepL translation web service:
+You can send selected text to Google or Bing for search, or to Google or DeepL for translation. Choosing one of these actions opens the browser and passes the selected text to that service.
 
 - select text using mouse
 - right-click for context menu
@@ -25,9 +25,9 @@ You can also use command palette (`Ctrl + K`):
 
 ## Adding more services
 
-You can add more web services using [advanced settings](https://www.sumatrapdfreader.org/settings/settings.html).
+You can add more web services using [advanced settings](Advanced-options-settings.md).
 
-To configure an external reader:
+To configure another service:
 
 - use `Settings / Advanced Settings...` menu to open configuration file
 - modify `SelectionHandlers` section

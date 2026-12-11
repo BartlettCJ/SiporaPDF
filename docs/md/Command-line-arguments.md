@@ -2,7 +2,7 @@
 
 For command-line arguments for the installer see [this page](Installer-cmd-line-arguments.md).
 
-You can launch Sumatra with additional command-line options: `SumatraPDF.exe [argument ...] [filepath ...]`.
+You can launch SiporaPDF with additional command-line options: `SiporaPDF.exe [argument ...] [filepath ...]`.
 
 All arguments start with dash (-). Some arguments are followed by additional parameter.
 
@@ -13,8 +13,8 @@ Anything that is not recognized as a known option is interpreted as a file path 
 - `-presentation` : start in presentation view
 - `-fullscreen` : start in full screen view
 - `-new-window` : when opening a file, always open it in a new window, as opposed to in a tab (**ver 3.2+**)
-- `-appdata <directory>` : set custom directory where we'll store `SumatraPDF-settings.txt` file and thumbnail cache
-- `-restrict` : runs in restricted mode where you can disable features that require access to file system, registry and the internet. Useful for kiosk-like usage. Read more detailed documentation.
+- `-appdata <directory>` : select the [profile directory](How-we-store-settings.md), including `SumatraPDFUltra-settings.txt` and the thumbnail cache.
+- `-restrict` : start with the [restricted-use policy](Configure-for-restricted-use.md) for kiosk-like use.
 
 ## Navigation options
 
@@ -34,16 +34,16 @@ Anything that is not recognized as a known option is interpreted as a file path 
 
 - `-zoom <zoom-level>` : Sets the zoom level for the first indicated file. Alternatives are "fit page", "fit width", "fit content" or any percentage value. Combine with -reuse-instance if the document is already open.
 - `-scroll <x,y>` : Scrolls to the given coordinates for the first indicated file. Combine with `-reuse-instance` if the document is already open.
-- `search <term>` : Start a search for a given term when opening a document e.g. `SumatraPDF.exe -search "foo" bar.pdf`. **Ver 3.4+**
+- `-search <term>` : start a search in a document, e.g. `SiporaPDF.exe -search "foo" bar.pdf`.
 
 ## Send DDE commands
 
-- `-dde cmd` : send [DDE commands](DDE-Commands.md) to currently running instance e.g. `-dde '[Open("C:\Users\kjk\foo.pdf")]'`. Make sure to properly quote arguments. File paths must be absolute. **Ver 3.5+**.
+- `-dde <command>` : send [DDE commands](DDE-Commands.md) to the current instance, e.g. `-dde '[Open("C:\Docs\example.pdf")]'`. Use absolute file paths and quote arguments for your shell.
 
 ## Printing options
 
-- `-print-to-default` : prints all files indicated on this command line to the system default printer. After printing, SumatraPDF exits immediately (check the error code for failure).
-- `-print-to <printer-name>` : prints all files indicated on this command line to the named printer. After printing, SumatraPDF exits immediately (check the error code for failure). E.g. `-print-to "Microsoft XPS Document Writer"` prints all indicated files to the XPS virtual printer.
+- `-print-to-default` : prints all files indicated on this command line to the system default printer. After printing, SiporaPDF exits immediately (check the error code for failure).
+- `-print-to <printer-name>` : prints all files indicated on this command line to the named printer. After printing, SiporaPDF exits immediately (check the error code for failure). E.g. `-print-to "Microsoft XPS Document Writer"` prints all indicated files to the XPS virtual printer.
 - `-print-settings <settings-list>`
     - used in combination with `-print-to` and `-print-to-default`. Allows to tweak some of the printing related settings without using the Print dialog. The settings-list is a comma separated list of page ranges and advanced options such as
         - `even` or `odd`.
@@ -57,12 +57,12 @@ Anything that is not recognized as a known option is interpreted as a file path 
     - `-print-settings "3x"` : prints the document 3 times
 - `-silent` : used in combination with `-print-to` and `-print-to-default`. Silences any error messages related to command line printing.
 - `-print-dialog` : displays the Print dialog for all the files indicated on this command line.
-- `-exit-when-done` : used in combination with `-print-dialog` (and `-stress-test`). Exits SumatraPDF after the Print dialog has been dismissed and the document printed.
+- `-exit-when-done` : used in combination with `-print-dialog` (and `-stress-test`). Exits SiporaPDF after the Print dialog has been dismissed and the document printed.
 
 ## Options related to forward/inverse search (for LaTeX editors)
 
 - `-forward-search "<sourcepath>" <line> "<pdfpath>"`: performs a forward search from a LaTeX source file to a loaded PDF document (using PdfSync or SyncTeX). This is an alternative to the ForwardSearch DDE command. E.g. `-forward-search "/path/to/main.tex" 123 "/path/to/main.pdf"` highlights all text related to line 123 in main.tex.
-- `-reuse-instance` : tells an already open SumatraPDF to load the indicated files. If there are several running instances, behavior is undefined. Only needed when communicating with SumatraPDF through DDE (use the ReuseInstance setting instead otherwise).
+- `-reuse-instance` : tells an already open SiporaPDF to load the indicated files. If there are several running instances, behavior is undefined. Only needed when communicating with SiporaPDF through DDE (use the ReuseInstance setting instead otherwise).
 - `-inverse-search <command-line>` : sets the command line to be used for performing an inverse search from a PDF document (usually back to a LaTeX source file). The inverse search command line can also be set from the Setting dialog. Use the variable %f for the current filename and %l for the current line.
 [Deprecated]: This setting is exposed in the Options dialog after the first PDF document with corresponding .synctex or .pdfsync file has been loaded. Alternatively, use the corresponding advanced setting instead.
 - `-fwdsearch-offset <offset> -fwdsearch-width <width> -fwdsearch-color <hexcolor> -fwdsearch-permanent <flag>` : allows to customize the forward search highlight. Set the offset to a positive number to change the highlight style to a rectangle at the left of the page (instead of rectangles over the whole text). The flag for `-fwdsearch-permanent` can be 0 (make the highlight fade away, default) or 1.
@@ -70,7 +70,7 @@ Anything that is not recognized as a known option is interpreted as a file path 
 
 ## Developer options
 
-- `-console` : Opens a console window alongside SumatraPDF for accessing (MuPDF) debug output.
+- `-console` : Opens a console window alongside SiporaPDF for accessing (MuPDF) debug output.
 - `-stress-test <path> [file-filter] [range] [cycle-count]`
     : Renders all pages of the indicated file/directory for stability and performance testing. E.g.:
 
@@ -88,10 +88,10 @@ Anything that is not recognized as a known option is interpreted as a file path 
 
 The following options just set values in the settings file and may be removed in any future version:
 
-- `-bg-color <hexcolor>` : changes the yellow background color to a different color. See e.g. [html-color-codes.info](https://html-color-codes.info/) for a way to generate the hexcode for a color. E.g. `-bg-color #999999` changes the color to gray. [Deprecated]: Use [MainWindowBackground](https://www.sumatrapdfreader.org/settings/settings.html#MainWindowBackground) setting instead.
-- `-esc-to-exit` : enables the Escape key to quit SumatraPDF. Deprecated: Use the [EscToExit](https://www.sumatrapdfreader.org/settings.html#EscToExit) setting instead.
+- `-bg-color <hexcolor>` : changes the yellow background color to a different color. For example, `-bg-color #999999` sets gray. Use `MainWindowBackground` in [advanced settings](Advanced-options-settings.md#settings) instead.
+- `-esc-to-exit` : lets Escape close SiporaPDF. Use `EscToExit` in [advanced settings](Advanced-options-settings.md#settings) instead.
 - `-set-color-range <text-hexcolor> <background-hexcolor>` : Uses the given two colors for foreground and background and maps all other colors used in a document in between these two. E.g. `-set-color-range #dddddd #333333` displays soft white text on a dark gray background. [Deprecated]: Use the TextColor and BackgroundColor settings for FixedPageUI instead.
-- `-lang <language-code>` : sets the UI language. See [/scripts/trans_langs.py] (https://github.com/sumatrapdfreader/sumatrapdf/blob/master/scripts/trans_langs.py) for the list of available language codes. E.g. `-lang de`. [Deprecated]: Use the `UiLanguage` setting instead.
-- `-manga-mode <mode>` : enables or disables "Manga mode" for reading (mainly Japanese) comic books from right to left. Mode must be "true" or 1 for enabling and "false" or 0 for disabling this feature. Deprecated: Use the [CbxMangaMode](https://www.sumatrapdfreader.org/settings.html#ComicBookUI_CbxMangaMode) setting for ComicBookUI instead.
+- `-lang <language-code>` : set the interface language, e.g. `-lang de`. Use `UiLanguage` in [advanced settings](Advanced-options-settings.md#settings) instead.
+- `-manga-mode <mode>` : set right-to-left comic book reading with `true` or `1`, or turn it off with `false` or `0`. Use `ComicBookUI.CbxMangaMode` in [advanced settings](Advanced-options-settings.md#settings) instead.
 - `-invert-colors`
 

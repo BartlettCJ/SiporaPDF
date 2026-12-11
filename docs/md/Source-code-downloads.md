@@ -1,5 +1,5 @@
 # Source code downloads
 
-You can download source code of every release as .zip or .tar.gz from [https://github.com/sumatrapdfreader/sumatrapdf/releases](https://github.com/sumatrapdfreader/sumatrapdf/releases)
+Use the source archive or revision listed with your SiporaPDF release. Match the release of the executable you are using before [building the viewer](Build-system.md).
 
-Full source history is available in [git repository](https://github.com/sumatrapdfreader/sumatrapdf)
+SiporaPDF uses the SumatraPDF 3.6.1 release and later fixes from its 3.6 maintenance branch. The [SumatraPDF source repository (SumatraPDF website)](https://github.com/sumatrapdfreader/sumatrapdf) contains the upstream history.

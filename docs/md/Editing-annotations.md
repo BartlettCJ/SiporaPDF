@@ -6,19 +6,13 @@ You can add / edit annotations in PDF files.
 
 ## Highlight text with `a`
 
-Most common annotation is highlighting of text: select text and press `a`. This creates a highlight annotation in yellow color:
-
-![Unsaved Annotation Changes](img/annot-unsaved-changes.png)
-
-Here I highlighted word `USAGE` and pressed `a`.
+Select text and press `a` to highlight it in yellow.
 
 ## Saving annotations back to PDF file
 
 Notice in toolbar (upper right) we show: You have unsaved annotations.
 
-When you close the document (or exit the app) and have unsaved annotations, SumatraPDF will ask if you want to save them:
-
-![Unsaved Annotations Dialog](img/unsaved-annotations-dialog.png)
+When you close a document with unsaved annotations, SiporaPDF asks whether to save them.
 
 If you close the dialog or choose `Discard`, annotations will be lost.
 
@@ -60,13 +54,7 @@ You can also create annotation object at your mouse location:
 
 ## Annotation editor
 
-All those commands will open annotation editor:
-
-![Annotation Editor](img/annotation-editor.png)
-
-Here we have a text annotation in the editor.
-
-You can delete annotations, change color, text and other attributes.
+In the annotation editor, you can delete annotations or change their color, text and other attributes.
 
 ## Select annotation from page in editor
 
@@ -84,14 +72,6 @@ To move an annotation on the page, left click with mouse and drag to new locatio
 
 To change default color for highlight annotation (created with keyboard shortcut `a`), use `Settings \ Advanced Options...` menu and change `Annotations` \ `HighlightColor` value. Default is yellow `#ffff00`).
 
-## Missing features
+## Reporting annotation problems
 
-This is a first version of annotation editing. We don't yet support all annotation types and can't do everything that other PDF editing apps can do.
-
-The future will be driven by your feedback. If there are features missing or there are better ways of doing things, let me know in [Discussions](https://github.com/sumatrapdfreader/sumatrapdf/discussions)
-
-When providing feedback:
-
-- tell us what
-- tell us why. Context is important for prioritizing features. Is new feature / idea something that you absolutely need or is it just a nice improvement
-- you might be familiar how other PDF editors work. When referencing feature or UI ideas coming from other apps, tell us which app it is. Screenshots are better than words when describing UI ideas.
+See [Reporting a problem](How-to-submit-bug-reports.md) if an annotation behaves unexpectedly.
