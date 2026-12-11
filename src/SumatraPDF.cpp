@@ -1733,7 +1733,9 @@ void ShowErrorLoadingNotification(MainWindow* win, const char* path, bool noSave
     nargs.hwndParent = win->hwndCanvas;
     nargs.msg = str::FormatTemp(_TRA("Error loading %s"), path);
     if (gGlobalPrefs->chmUI.useFixedPageUI && GuessFileType(path, true) == kindFileChm) {
-        nargs.msg = str::FormatTemp("%s\nCHM renderer setting: ChmUI.UseFixedPageUI", nargs.msg);
+        TempStr fileName = path::GetBaseNameTemp(path);
+        TempStr error = str::FormatTemp(_TRA("Error loading %s"), fileName);
+        nargs.msg = str::FormatTemp("%s (ChmUI.UseFixedPageUI)", error);
     }
     nargs.warning = true;
     nargs.timeoutMs = 1000 * 5;
