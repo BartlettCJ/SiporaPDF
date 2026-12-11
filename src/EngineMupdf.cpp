@@ -20,6 +20,7 @@ extern "C" {
 #include "utils/WinUtil.h"
 #include "utils/ZipUtil.h"
 #include "utils/Timer.h"
+#include "utils/ThreadUtil.h"
 
 #include "wingui/UIModels.h"
 
@@ -1445,19 +1446,18 @@ void BuildPageLabelRec(fz_context* ctx, pdf_obj* node, int pageCount, Vec<PageLa
     }
     int n = pdf_array_len(ctx, obj);
     for (int i = 0; i < n; i += 2) {
-        pdf_obj* info = pdf_array_get(ctx, obj, i + 1);
-        PageLabelInfo pli;
-        pli.startAt = pdf_to_int(ctx, pdf_array_get(ctx, obj, i)) + 1;
-        if (pli.startAt < 1) {
+        i64 pageIndex = pdf_to_int64(ctx, pdf_array_get(ctx, obj, i));
+        if (pageIndex < 0 || pageIndex >= pageCount) {
             continue;
         }
+        pdf_obj* info = pdf_array_get(ctx, obj, i + 1);
+        PageLabelInfo pli;
+        pli.startAt = (int)pageIndex + 1;
 
         pli.type = pdf_to_name(ctx, pdf_dict_gets(ctx, info, "S"));
         pli.prefix = pdf_dict_gets(ctx, info, "P");
-        pli.countFrom = pdf_to_int(ctx, pdf_dict_gets(ctx, info, "St"));
-        if (pli.countFrom < 1) {
-            pli.countFrom = 1;
-        }
+        i64 startNumber = pdf_to_int64(ctx, pdf_dict_gets(ctx, info, "St"));
+        pli.countFrom = (int)std::clamp<i64>(startNumber, 1, INT_MAX);
         data.Append(pli);
     }
 }
@@ -1518,17 +1518,18 @@ static StrVec* BuildPageLabelVec(fz_context* ctx, pdf_obj* root, int pageCount) 
 
     for (size_t i = 0; i < n; i++) {
         pli = data.at(i);
-        if (pli.startAt > pageCount) {
-            break;
-        }
-        int secLen = pageCount + 1 - pli.startAt;
-        if (i < n - 1 && data.at(i + 1).startAt <= pageCount) {
+        int secLen = (pageCount - pli.startAt) + 1;
+        if (i < n - 1) {
             secLen = data.at(i + 1).startAt - pli.startAt;
         }
+        if (secLen == 0) {
+            continue;
+        }
+        int firstNumber = std::min(pli.countFrom, INT_MAX - (secLen - 1));
         TempStr prefix = PdfToUtf8Temp(ctx, data.at(i).prefix);
         for (int j = 0; j < secLen; j++) {
-            int idx = pli.startAt + j - 1;
-            TempStr label = FormatPageLabelTemp(pli.type, pli.countFrom + j, prefix);
+            int idx = (pli.startAt - 1) + j;
+            TempStr label = FormatPageLabelTemp(pli.type, firstNumber + j, prefix);
             labels->SetAt(idx, label);
         }
     }
@@ -1596,45 +1597,28 @@ struct ContextThreadID {
     DWORD threadID = 0;
 };
 
-static Vec<ContextThreadID>* gPerThreadContexts;
-static CRITICAL_SECTION gPerThreadContextsCs;
-static AtomicInt gEngineCount = 0;
-
-static void InitializeEngineMupdf() {
-    auto n = AtomicIntInc(&gEngineCount);
-    if (n != 1) return;
-    ReportIf(gPerThreadContexts);
-    InitializeCriticalSection(&gPerThreadContextsCs);
-    gPerThreadContexts = new Vec<ContextThreadID>();
-}
-
-static void DeInitializeEngineMupdf() {
-    auto n = AtomicIntDec(&gEngineCount);
-    if (n > 0) return;
-    ReportIf(n < 0);
-    DeleteCriticalSection(&gPerThreadContextsCs);
-    delete gPerThreadContexts;
-    gPerThreadContexts = nullptr;
-}
+// Engines may be created while the last engine on another thread is being destroyed.
+static Vec<ContextThreadID> gPerThreadContexts;
+static Mutex gPerThreadContextsMutex;
 
 fz_context* GetOrClonePerThreadContext(EngineMupdf* engine, fz_context* ctx) {
     DWORD threadID = GetCurrentThreadId();
     {
-        ScopedCritSec cs(&gPerThreadContextsCs);
-        for (auto& el : *gPerThreadContexts) {
+        ScopedCritSec cs(&gPerThreadContextsMutex.cs);
+        for (auto& el : gPerThreadContexts) {
             if (el.engine == engine && el.threadID == threadID) {
                 return el.ctx;
             }
         }
     }
-    // clone context without holding gPerThreadContextsCs to avoid deadlock
+    // Clone outside the registry lock to avoid deadlock
     // with threads that hold fz_locks (e.g. ctxAccess) and then call Ctx()
     // safe because only current thread can create a context for its own threadID
     auto newCtx = fz_clone_context(ctx);
     {
-        ScopedCritSec cs(&gPerThreadContextsCs);
+        ScopedCritSec cs(&gPerThreadContextsMutex.cs);
         ContextThreadID el{engine, newCtx, threadID};
-        gPerThreadContexts->Append(el);
+        gPerThreadContexts.Append(el);
     }
     return newCtx;
 }
@@ -1643,13 +1627,13 @@ void ReleasePerThreadContext(EngineMupdf* engine) {
     DWORD threadID = GetCurrentThreadId();
     fz_context* ctxToDrop = nullptr;
     {
-        ScopedCritSec cs(&gPerThreadContextsCs);
-        auto n = gPerThreadContexts->Size();
+        ScopedCritSec cs(&gPerThreadContextsMutex.cs);
+        auto n = gPerThreadContexts.Size();
         for (int i = 0; i < n; i++) {
-            auto& el = gPerThreadContexts->at(i);
+            auto& el = gPerThreadContexts.at(i);
             if (el.engine == engine && el.threadID == threadID) {
                 ctxToDrop = el.ctx;
-                gPerThreadContexts->RemoveAtFast(i);
+                gPerThreadContexts.RemoveAtFast(i);
                 break;
             }
         }
@@ -1663,12 +1647,12 @@ void ReleasePerThreadContext(EngineMupdf* engine) {
 static void ReleaseAllPerThreadContexts(EngineMupdf* engine) {
     Vec<fz_context*> ctxsToDrop;
     {
-        ScopedCritSec cs(&gPerThreadContextsCs);
-        for (int i = (int)gPerThreadContexts->Size() - 1; i >= 0; i--) {
-            auto& el = gPerThreadContexts->at(i);
+        ScopedCritSec cs(&gPerThreadContextsMutex.cs);
+        for (int i = (int)gPerThreadContexts.Size() - 1; i >= 0; i--) {
+            auto& el = gPerThreadContexts.at(i);
             if (el.engine == engine) {
                 ctxsToDrop.Append(el.ctx);
-                gPerThreadContexts->RemoveAtFast(i);
+                gPerThreadContexts.RemoveAtFast(i);
             }
         }
     }
@@ -1678,7 +1662,6 @@ static void ReleaseAllPerThreadContexts(EngineMupdf* engine) {
 }
 
 EngineMupdf::EngineMupdf() {
-    InitializeEngineMupdf();
     kind = kindEngineMupdf;
     defaultExt = str::Dup(".pdf");
     fileDPI = 72.0f;
@@ -1757,7 +1740,6 @@ EngineMupdf::~EngineMupdf() {
     LeaveCriticalSection(&pagesAccess);
     DeleteCriticalSection(&pagesAccess);
 
-    DeInitializeEngineMupdf();
 }
 
 class PasswordCloner : public PasswordUI {
@@ -2012,24 +1994,23 @@ bool EngineMupdf::Load(const char* path, PasswordUI* pwdUI) {
 
     // load a stream from inside a pdf document
     pdfdoc = pdf_specifics(ctx, _doc);
-    if (pdfdoc) {
-        if (!pdf_obj_num_is_stream(ctx, pdfdoc, streamNo)) {
-            return false;
-        }
+    // LoadFromStream already dropped the caller's reference to file.
+    if (!pdfdoc || !pdf_obj_num_is_stream(ctx, pdfdoc, streamNo)) {
+        return false;
+    }
 
-        fz_buffer* buffer = nullptr;
-        fz_var(buffer);
-        fz_try(ctx) {
-            buffer = pdf_load_stream_number(ctx, pdfdoc, streamNo);
-            file = fz_open_buffer(ctx, buffer);
-        }
-        fz_always(ctx) {
-            fz_drop_buffer(ctx, buffer);
-        }
-        fz_catch(ctx) {
-            fz_report_error(ctx);
-            return false;
-        }
+    fz_buffer* buffer = nullptr;
+    fz_var(buffer);
+    fz_try(ctx) {
+        buffer = pdf_load_stream_number(ctx, pdfdoc, streamNo);
+        file = fz_open_buffer(ctx, buffer);
+    }
+    fz_always(ctx) {
+        fz_drop_buffer(ctx, buffer);
+    }
+    fz_catch(ctx) {
+        fz_report_error(ctx);
+        return false;
     }
 
     fz_drop_document(ctx, _doc);

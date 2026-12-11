@@ -1,5 +1,17 @@
 # SiporaPDF changes to upstream files
 
+## Shared security and stability fixes
+
+- `src/AppTools.cpp`, `src/PdfSync.cpp` and `src/SearchAndDDE.cpp` validate inverse-search paths and preserve editor template quoting.
+- `ext/synctex/synctex_parser.c` parses decimal values independently of the application locale and preserves quoted metadata filenames.
+- `src/SumatraUnitTests.cpp` covers editor argument expansion and path validation.
+- `src/SearchAndDDE.cpp` refuses external viewer, editor and configured launch actions from DDE and copy-data commands after resolving aliases. `src/utils/WinUtil.cpp` bounds DDE string decoding to the supplied block.
+- `src/ExternalViewers.cpp` checks disk permission and tab availability before launching a configured program. `src/CommandPalette.cpp` and `src/Menu.cpp` apply command permissions before document-dependent visibility rules.
+- `src/EngineMupdf.cpp` bounds page-label arithmetic, requires a PDF outer document for embedded streams and keeps the per-thread context registry alive across engine lifetimes.
+- `src/SearchAndDDE.cpp` and `src/MainWindow.h` clear the find worker's progress callback before completion and coordinate cancellation with document switching.
+- `src/Print.cpp`, `src/MainWindow.h` and `src/SumatraPDF.cpp` keep print abort cookies alive until rendering returns, clean up failed worker starts and reset the dialog's remembered copy count.
+- `src/utils/ThreadUtil.cpp` releases callback storage when Windows cannot create the worker thread.
+
 ## Spread overview and fast scrolling
 
 - `cmd/gen-settings.ts` and `src/Settings.h` define and serialize the Shift+wheel multiplier.

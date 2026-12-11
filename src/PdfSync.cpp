@@ -12,6 +12,7 @@
 #include "DocController.h"
 #include "EngineBase.h"
 #include "PdfSync.h"
+#include "SiporaEditorArgs.h"
 
 #include "utils/Log.h"
 
@@ -260,8 +261,9 @@ int Pdfsync::RebuildIndexIfNeeded() {
                 AutoFreeStr filename(strconv::AnsiToUtf8(line + 1));
                 // if the filename contains quotes then remove them
                 // TODO: this should never happen!?
-                if (filename[0] == '"' && filename[str::Leni(filename) - 1] == '"') {
-                    size_t n = str::Len(filename) - 2;
+                size_t len = str::Len(filename);
+                if (len >= 2 && filename[0] == '"' && filename[len - 1] == '"') {
+                    size_t n = len - 2;
                     filename = str::Dup(filename + 1, n);
                 }
                 // undecorate the filepath: replace * by space and / by \ (backslash)
@@ -644,7 +646,7 @@ int SyncTex::DocToSource(int pageNo, Point pt, AutoFreeStr& filename, int* line,
     }
 
     const char* name = synctex_scanner_get_name(this->scanner, synctex_node_tag(node));
-    if (!name) {
+    if (!IsValidEditorPath(name, true)) {
         return PDFSYNCERR_UNKNOWN_SOURCEFILE;
     }
 

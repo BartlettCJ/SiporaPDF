@@ -5,6 +5,7 @@ struct DoubleBuffer;
 struct LinkHandler;
 struct StressTest;
 class SumatraUIAutomationProvider;
+class PrintThreadData;
 struct FrameRateWnd;
 struct LabelWithCloseWnd;
 struct Splitter;
@@ -202,10 +203,10 @@ struct MainWindow {
     UINT_PTR delayedRepaintTimer = 0;
 
     HANDLE printThread = nullptr;
-    bool printCanceled = false;
+    PrintThreadData* printJob = nullptr;
 
     HANDLE findThread = nullptr;
-    bool findCancelled = false;
+    AtomicBool findCancelled = 0;
     bool findMatchCase = false;
 
     ILinkHandler* linkHandler = nullptr;

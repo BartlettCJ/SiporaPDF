@@ -33,33 +33,62 @@
 #include "utils/Log.h"
 
 class AbortCookieManager {
-    CRITICAL_SECTION cookieAccess;
+    Mutex cookieAccess;
+    AbortCookie* cookie = nullptr;
+    bool aborted = false;
 
   public:
-    AbortCookie* cookie = nullptr;
-
-    AbortCookieManager() { InitializeCriticalSection(&cookieAccess); }
-    ~AbortCookieManager() {
-        Clear();
-        DeleteCriticalSection(&cookieAccess);
-    }
+    AbortCookieManager() = default;
+    AbortCookieManager(const AbortCookieManager&) = delete;
+    AbortCookieManager& operator=(const AbortCookieManager&) = delete;
+    ~AbortCookieManager() { Clear(); }
 
     void Abort() {
-        ScopedCritSec scope(&cookieAccess);
+        ScopedCritSec scope(&cookieAccess.cs);
+        aborted = true;
         if (cookie) {
             cookie->Abort();
         }
-        Clear();
+    }
+
+    bool IsAborted() {
+        ScopedCritSec scope(&cookieAccess.cs);
+        return aborted;
+    }
+
+    bool PrepareRender(RenderPageArgs& args) {
+        ScopedCritSec scope(&cookieAccess.cs);
+        if (aborted) {
+            return false;
+        }
+        args.cookie_out = &cookie;
+        args.abortAccess = &cookieAccess.cs;
+        args.abortRequested = &aborted;
+        return true;
     }
 
     void Clear() {
-        ScopedCritSec scope(&cookieAccess);
-        if (cookie) {
-            delete cookie;
+        AbortCookie* finished;
+        {
+            ScopedCritSec scope(&cookieAccess.cs);
+            finished = cookie;
             cookie = nullptr;
         }
+        delete finished;
     }
 };
+
+static RenderedBitmap* RenderPrintPage(EngineBase& engine, RenderPageArgs& args, AbortCookieManager* abortCookie) {
+    if (!abortCookie) {
+        return engine.RenderPage(args);
+    }
+    if (!abortCookie->PrepareRender(args)) {
+        return nullptr;
+    }
+    auto bmp = engine.RenderPage(args);
+    abortCookie->Clear();
+    return bmp;
+}
 
 struct PrintData {
     Printer* printer = nullptr;
@@ -357,6 +386,10 @@ static bool PrintToDevice(const PrintData& pd) {
         return false;
     }
 
+    if (WasCanceled(progressCb)) {
+        return false;
+    }
+
     // for PDF Printer, this shows a file dialog to pick file name for destination PDF
     res = StartDoc(hdc, &di);
     if (res <= 0) {
@@ -424,14 +457,8 @@ static bool PrintToDevice(const PrintData& pd) {
                 do {
                     RenderPageArgs args(pd.sel.at(i).pageNo, zoom / shrink, pd.rotation, clipRegion,
                                         RenderTarget::Print);
-                    if (abortCookie) {
-                        args.cookie_out = &abortCookie->cookie;
-                    }
-                    RenderedBitmap* bmp = engine.RenderPage(args);
-                    if (abortCookie) {
-                        abortCookie->Clear();
-                    }
-                    if (bmp && bmp->IsValid()) {
+                    RenderedBitmap* bmp = RenderPrintPage(engine, args, abortCookie);
+                    if (bmp && bmp->IsValid() && !WasCanceled(progressCb)) {
                         Size size = bmp->GetSize();
                         Rect rc(offset.x, offset.y, size.dx * shrink, size.dy * shrink);
                         ok = bmp->Blit(hdc, rc);
@@ -442,8 +469,8 @@ static bool PrintToDevice(const PrintData& pd) {
             }
             // TODO: abort if !ok?
 
-            res = EndPage(hdc);
             bool wasCanceled = WasCanceled(progressCb);
+            res = wasCanceled ? 0 : EndPage(hdc);
             if (res <= 0 || wasCanceled) {
                 logf("PrintToDevice: EndPage() failed with %d or wasCanceled: %d\n", res, (int)wasCanceled);
                 AbortDoc(hdc);
@@ -537,14 +564,8 @@ static bool PrintToDevice(const PrintData& pd) {
             short shrink = 1;
             do {
                 RenderPageArgs args(pageNo, zoom / shrink, rotation, nullptr, RenderTarget::Print);
-                if (abortCookie) {
-                    args.cookie_out = &abortCookie->cookie;
-                }
-                RenderedBitmap* bmp = engine.RenderPage(args);
-                if (abortCookie) {
-                    abortCookie->Clear();
-                }
-                if (bmp && bmp->IsValid()) {
+                RenderedBitmap* bmp = RenderPrintPage(engine, args, abortCookie);
+                if (bmp && bmp->IsValid() && !WasCanceled(progressCb)) {
                     auto size = bmp->GetSize();
                     Rect rc(offset.x, offset.y, size.dx * shrink, size.dy * shrink);
                     ok = bmp->Blit(hdc, rc);
@@ -554,8 +575,8 @@ static bool PrintToDevice(const PrintData& pd) {
             } while (!ok && shrink < 32 && !WasCanceled(progressCb));
             // TODO: abort if !ok?
 
-            res = EndPage(hdc);
             bool wasCanceled = WasCanceled(progressCb);
+            res = wasCanceled ? 0 : EndPage(hdc);
             if (res <= 0 || wasCanceled) {
                 logf("PrintToDevice: EndPage() failed with %d or wasCanceled: %d\n", res, (int)wasCanceled);
                 AbortDoc(hdc);
@@ -575,26 +596,18 @@ static bool PrintToDevice(const PrintData& pd) {
 }
 
 struct UpdatePrintProgressData {
-    NotificationWnd* wnd;
+    PrintThreadData* job;
     int current;
     int total;
 };
 
-static void UpdatePrintProgress(UpdatePrintProgressData* d) {
-    int perc = CalcPerc(d->current, d->total);
-    TempStr msg = str::FormatTemp(_TRA("Printing page %d of %d..."), d->current, d->total);
-    UpdateNotificationProgress(d->wnd, msg, perc);
-    delete d;
-}
-
-class PrintThreadData;
+static void UpdatePrintProgress(UpdatePrintProgressData* d);
 void RemovePrintNotif(PrintThreadData* self, NotificationWnd*);
 
 class PrintThreadData {
   public:
     NotificationWnd* wnd = nullptr;
     AbortCookieManager cookie;
-    bool isCanceled = false;
     MainWindow* win = nullptr;
 
     PrintData* data = nullptr;
@@ -602,12 +615,12 @@ class PrintThreadData {
 
     // called when printing has been canceled
     void RemovePrintNotification() {
-        isCanceled = true;
         cookie.Abort();
-        if (this->wnd && IsMainWindowValid(win)) {
-            RemoveNotification(this->wnd);
+        auto* notification = wnd;
+        wnd = nullptr;
+        if (notification && IsMainWindowValid(win)) {
+            RemoveNotification(notification);
         }
-        this->wnd = nullptr;
     }
 
     PrintThreadData(MainWindow* win, PrintData* data) {
@@ -627,40 +640,43 @@ class PrintThreadData {
     PrintThreadData& operator=(PrintThreadData const&) = delete;
 
     ~PrintThreadData() {
-        CloseHandle(thread);
+        SafeCloseHandle(&thread);
         delete data;
         RemovePrintNotification();
     }
 
     void UpdateProgress(int current, int total) {
         auto data = new UpdatePrintProgressData;
-        data->wnd = wnd;
+        data->job = this;
         data->current = current;
         data->total = total;
         auto fn = MkFunc0<UpdatePrintProgressData>(UpdatePrintProgress, data);
         uitask::Post(fn, nullptr);
     }
 
-    bool WasCanceled() { return isCanceled || !IsMainWindowValid(win) || win->printCanceled; }
+    bool WasCanceled() { return cookie.IsAborted(); }
 };
+
+static void UpdatePrintProgress(UpdatePrintProgressData* d) {
+    AutoDelete delData(d);
+    if (!IsMainWindowValid(d->job->win) || d->job->win->printJob != d->job || !d->job->wnd) {
+        return;
+    }
+    TempStr msg = str::FormatTemp(_TRA("Printing page %d of %d..."), d->current, d->total);
+    UpdateNotificationProgress(d->job->wnd, msg, CalcPerc(d->current, d->total));
+}
 
 void RemovePrintNotif(PrintThreadData* self, NotificationWnd*) {
     self->RemovePrintNotification();
 }
 
-struct DeletePrinterThreadData {
-    MainWindow* win;
-    HANDLE thread;
-    PrintThreadData* threadData;
-};
-
-static void DeletePrinterThread(DeletePrinterThreadData* d) {
-    auto win = d->win;
-    if (IsMainWindowValid(win) && d->thread == win->printThread) {
+static void DeletePrinterThread(PrintThreadData* job) {
+    auto win = job->win;
+    if (IsMainWindowValid(win) && job->thread == win->printThread) {
         win->printThread = nullptr;
+        win->printJob = nullptr;
     }
-    delete d->threadData;
-    delete d;
+    delete job;
 }
 
 static void UpdatePrintProgress(PrintThreadData* ftd, ProgressUpdateData* data) {
@@ -673,26 +689,12 @@ static void UpdatePrintProgress(PrintThreadData* ftd, ProgressUpdateData* data) 
 }
 
 static void PrintThread(PrintThreadData* ptd) {
-    MainWindow* win = ptd->win;
-    // wait for PrintToDeviceOnThread to return so that we
-    // close the correct handle to the current printing thread
-    while (!win->printThread) {
-        Sleep(1);
-    }
-
-    HANDLE thread = ptd->thread = win->printThread;
-
     PrintData* pd = ptd->data;
     pd->progressCb = MkFunc1<PrintThreadData, ProgressUpdateData*>(UpdatePrintProgress, ptd);
-    ;
     pd->abortCookie = &ptd->cookie;
     PrintToDevice(*pd);
 
-    auto data = new DeletePrinterThreadData;
-    data->win = win;
-    data->thread = thread;
-    data->threadData = ptd;
-    auto fn = MkFunc0<DeletePrinterThreadData>(DeletePrinterThread, data);
+    auto fn = MkFunc0(DeletePrinterThread, ptd);
     uitask::Post(fn, "PrintDeleteThread");
     DestroyTempAllocator();
 }
@@ -700,17 +702,25 @@ static void PrintThread(PrintThreadData* ptd) {
 static void PrintToDeviceOnThread(MainWindow* win, PrintData* data) {
     AbortPrinting(win);
     PrintThreadData* threadData = new PrintThreadData(win, data);
-    win->printThread = nullptr;
     auto fn = MkFunc0(PrintThread, threadData);
     win->printThread = StartThread(fn, "PrintThread");
+    if (!win->printThread) {
+        logf("PrintToDeviceOnThread: couldn't start the print thread\n");
+        delete threadData;
+        ShowTemporaryNotification(win->hwndCanvas, _TRA("Printing problem."));
+        return;
+    }
+    threadData->thread = win->printThread; // only read by the completion task on this UI thread
+    win->printJob = threadData;
 }
 
 void AbortPrinting(MainWindow* win) {
     if (win->printThread) {
-        win->printCanceled = true;
+        win->printJob->cookie.Abort();
         WaitForSingleObject(win->printThread, INFINITE);
+        win->printThread = nullptr;
+        win->printJob = nullptr;
     }
-    win->printCanceled = false;
 }
 
 static HGLOBAL GlobalMemDup(const void* data, size_t len) {
@@ -844,6 +854,13 @@ void PrintCurrentFile(MainWindow* win, bool waitForCompletion) {
     if (defaultDevMode) {
         DEVMODE* p = defaultDevMode.Get();
         pdex.hDevMode = GlobalMemDup(p, p->dmSize + p->dmDriverExtra);
+        // With PD_USEDEVMODECOPIESANDCOLLATE the dialog ignores pdex.nCopies.
+        auto* mode = (DEVMODEW*)GlobalLock(pdex.hDevMode);
+        if (mode) {
+            mode->dmCopies = 1;
+            mode->dmFields |= DM_COPIES;
+            GlobalUnlock(pdex.hDevMode);
+        }
     }
 
     HRESULT res = PrintDlgExW(&pdex);

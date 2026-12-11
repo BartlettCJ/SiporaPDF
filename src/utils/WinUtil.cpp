@@ -3145,16 +3145,25 @@ void AddPathToRecentDocs(const char* path) {
 }
 
 TempStr HGLOBALToStrTemp(HGLOBAL h, bool isUnicode) {
+    size_t size = GlobalSize(h);
     void* mem = GlobalLock(h);
     if (!mem) {
         return nullptr;
     }
 
-    TempStr res;
+    TempStr res = nullptr;
     if (isUnicode) {
-        res = ToUtf8Temp((WCHAR*)mem);
+        auto start = (const WCHAR*)mem;
+        auto end = wmemchr(start, 0, size / sizeof(WCHAR));
+        if (end) {
+            res = ToUtf8Temp(start, end - start);
+        }
     } else {
-        res = str::DupTemp((char*)mem);
+        auto start = (const char*)mem;
+        auto end = (const char*)memchr(start, 0, size);
+        if (end) {
+            res = str::DupTemp(start, end - start);
+        }
     }
     GlobalUnlock(h);
     return res;

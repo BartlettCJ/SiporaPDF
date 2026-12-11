@@ -425,6 +425,9 @@ bool PathMatchFilter(const char* path, const char* filter) {
 
 // TODO: find a better file for this?
 bool RunWithExe(WindowTab* tab, const char* cmdLine, const char* filter) {
+    if (!tab || !CanAccessDisk() || str::IsEmpty(cmdLine)) {
+        return false;
+    }
     const char* path = tab->filePath;
     if (!PathMatchFilter(path, filter)) {
         return false;

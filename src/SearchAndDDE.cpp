@@ -29,6 +29,7 @@
 #include "resource.h"
 #include "Commands.h"
 #include "AppTools.h"
+#include "SiporaEditorArgs.h"
 #include "SearchAndDDE.h"
 #include "Selection.h"
 #include "Toolbar.h"
@@ -195,32 +196,21 @@ void ClearSearchResult(MainWindow* win) {
     ScheduleRepaint(win, 0);
 }
 
+struct FindThreadData;
+
 struct UpdateFindStatusData {
     MainWindow* win;
+    FindThreadData* search;
     int current;
     int total;
 };
 
-static void UpdateFindStatus(UpdateFindStatusData* d) {
-    AutoDelete delData(d);
+static void UpdateFindStatus(UpdateFindStatusData* d);
 
-    auto win = d->win;
-    if (!IsMainWindowValid(win) || win->findCancelled) {
-        return;
-    }
-    auto wnd = GetNotificationForGroup(win->hwndCanvas, kNotifFindProgress);
-    if (!wnd) {
-        logf("UpdateFindStatus: no wnd, setting win->findCancelled to true\n");
-        win->findCancelled = true;
-        return;
-    }
-    TempStr msg = str::FormatTemp(_TRA("Searching %d of %d..."), d->current, d->total);
-    int perc = CalcPerc(d->current, d->total);
-    if (!UpdateNotificationProgress(wnd, msg, perc)) {
-        // the search has been canceled by closing the notification
-        logf("UpdateFindStatus: UpdateNotificationProgress() returned false, setting win->findCancelled to true\n");
-        win->findCancelled = true;
-    }
+static void SetFindButtonsEnabled(MainWindow* win, bool enabled) {
+    SetToolbarButtonEnableState(win, CmdFindPrev, enabled);
+    SetToolbarButtonEnableState(win, CmdFindNext, enabled);
+    SetToolbarButtonEnableState(win, CmdFindToggleMatchCase, enabled);
 }
 
 struct FindThreadData {
@@ -236,7 +226,7 @@ struct FindThreadData {
         this->text = ToWStr(text);
         this->wasModified = wasModified;
     }
-    ~FindThreadData() { CloseHandle(thread); }
+    ~FindThreadData() { SafeCloseHandle(&thread); }
 
     void ShowUI(bool showProgress) {
         const LPARAM disable = (LPARAM)MAKELONG(0, 0);
@@ -252,15 +242,11 @@ struct FindThreadData {
             ShowNotification(args);
         }
 
-        SetToolbarButtonEnableState(win, CmdFindPrev, false);
-        SetToolbarButtonEnableState(win, CmdFindNext, false);
-        SetToolbarButtonEnableState(win, CmdFindToggleMatchCase, false);
+        SetFindButtonsEnabled(win, false);
     }
 
     void HideUI(bool success, bool loopedAround) const {
-        SetToolbarButtonEnableState(win, CmdFindPrev, true);
-        SetToolbarButtonEnableState(win, CmdFindNext, true);
-        SetToolbarButtonEnableState(win, CmdFindToggleMatchCase, true);
+        SetFindButtonsEnabled(win, true);
 
         auto wnd = GetNotificationForGroup(win->hwndCanvas, kNotifFindProgress);
 
@@ -283,25 +269,32 @@ struct FindThreadData {
         }
     }
 
-    bool WasCanceled() {
-        bool winValid = IsMainWindowValid(win);
-        auto res = !winValid || win->findCancelled;
-        if (res) {
-            logf("FindThreadData: WasCanceled() returns true, isMainWindowValid: %d, win->findCancelled: %d\n",
-                 (int)winValid, (int)win->findCancelled);
-        }
-        return res;
-    }
+    bool WasCanceled() { return AtomicBoolGet(&win->findCancelled); }
 
     void UpdateProgress(int current, int total) {
         auto data = new UpdateFindStatusData;
         data->win = this->win;
+        data->search = this;
         data->current = current;
         data->total = total;
         auto fn = MkFunc0<UpdateFindStatusData>(UpdateFindStatus, data);
         uitask::Post(fn, nullptr);
     }
 };
+
+static void UpdateFindStatus(UpdateFindStatusData* d) {
+    AutoDelete delData(d);
+    auto* win = d->win;
+    // A worker posts all progress messages before its completion can free the search data.
+    if (!IsMainWindowValid(win) || win->findThread != d->search->thread || d->search->WasCanceled()) {
+        return;
+    }
+    auto wnd = GetNotificationForGroup(win->hwndCanvas, kNotifFindProgress);
+    TempStr msg = str::FormatTemp(_TRA("Searching %d of %d..."), d->current, d->total);
+    if (!wnd || !UpdateNotificationProgress(wnd, msg, CalcPerc(d->current, d->total))) {
+        AtomicBoolSet(&win->findCancelled, true);
+    }
+}
 
 struct FindEndTaskData {
     MainWindow* win = nullptr;
@@ -380,7 +373,7 @@ static void FindThread(FindThreadData* ftd) {
     }
 
     bool loopedAround = false;
-    if (!win->findCancelled && !rect) {
+    if (!ftd->WasCanceled() && !rect) {
         // With no further findings, start over (unless this was a new search from the beginning)
         int startPage = (TextSearch::Direction::Forward == ftd->direction) ? 1 : ctrl->PageCount();
         if (!ftd->wasModified || ctrl->CurrentPageNo() != startPage) {
@@ -389,12 +382,8 @@ static void FindThread(FindThreadData* ftd) {
         }
     }
 
-    // wait for FindTextOnThread to return so that
-    // FindEndTask closes the correct handle to
-    // the current find thread
-    while (!win->findThread) {
-        Sleep(1);
-    }
+    // Only the worker uses this callback, which borrows its search data.
+    textSearch->progressCb = {};
 
     auto data = new FindEndTaskData;
     data->win = win;
@@ -402,12 +391,13 @@ static void FindThread(FindThreadData* ftd) {
     data->textSel = nullptr;
     data->loopedAround = false;
 
-    if (!win->findCancelled && rect) {
+    bool canceled = ftd->WasCanceled();
+    if (!canceled && rect) {
         data->textSel = rect;
         data->wasModifiedCanceled = ftd->wasModified;
         data->loopedAround = loopedAround;
     } else {
-        data->wasModifiedCanceled = win->findCancelled;
+        data->wasModifiedCanceled = canceled;
     }
     auto fn = MkFunc0<FindEndTaskData>(FindEndTask, data);
     uitask::Post(fn, "TaskFindEnd");
@@ -419,11 +409,12 @@ bool AbortFinding(MainWindow* win, bool hideMessage) {
     bool res = false;
     if (win->findThread) {
         res = true;
-        logf("AboftFinding: setting win->findCancelled to true\n");
-        win->findCancelled = true;
+        AtomicBoolSet(&win->findCancelled, true);
         WaitForSingleObject(win->findThread, INFINITE);
+        win->findThread = nullptr;
+        SetFindButtonsEnabled(win, true);
     }
-    win->findCancelled = false;
+    AtomicBoolSet(&win->findCancelled, false);
 
     if (hideMessage) {
         bool didRemove = RemoveNotificationsForGroup(win->hwndCanvas, kNotifFindProgress);
@@ -446,10 +437,15 @@ void FindTextOnThread(MainWindow* win, TextSearch::Direction direction, const ch
     }
     FindThreadData* ftd = new FindThreadData(win, direction, text, wasModified);
     ftd->ShowUI(showProgress);
-    win->findThread = nullptr;
     auto fn = MkFunc0(FindThread, ftd);
     win->findThread = StartThread(fn, "FindThread");
-    ftd->thread = win->findThread; // safe because only accesssed on ui thread
+    if (!win->findThread) {
+        logf("FindTextOnThread: couldn't start the find thread\n");
+        ftd->HideUI(false, false);
+        delete ftd;
+        return;
+    }
+    ftd->thread = win->findThread; // only read by tasks on this UI thread
 }
 
 // TODO: for https://github.com/sumatrapdfreader/sumatrapdf/issues/2655
@@ -554,7 +550,7 @@ bool OnInverseSearch(MainWindow* win, int x, int y) {
     int line = 0;
     int col = 0;
     int err = dm->pdfSync->DocToSource(pageNo, pt, srcfilepath, &line, &col);
-    if (err != PDFSYNCERR_SUCCESS) {
+    if (err != PDFSYNCERR_SUCCESS || !IsValidEditorPath(srcfilepath)) {
         NotificationCreateArgs args;
         args.hwndParent = win->hwndCanvas;
         args.msg = _TRA("No synchronization info at this position");
@@ -1126,6 +1122,15 @@ static const char* HandleCmdCommand(HWND hwnd, const char* cmd, bool* ack) {
     if (cmdId < 0) {
         return nullptr;
     }
+    auto* custom = FindCustomCommand(cmdId);
+    int action = custom ? custom->origId : cmdId;
+    // DDE and WM_COPYDATA share this dispatcher. Neither is a user gesture.
+    if (action == CmdExec || action == CmdSelectionHandler || action == CmdViewWithExternalViewer ||
+        action == CmdInvokeInverseSearch ||
+        (action > CmdOpenWithKnownExternalViewerFirst && action <= CmdOpenWithKnownExternalViewerLast)) {
+        logf("HandleCmdCommand: refusing external launch over IPC\n");
+        return next;
+    }
     MainWindow* win = FindMainWindowByHwnd(hwnd);
     if (!win) {
         logfa("HandleCmdCommand: not executing DDE becaues MainWindow for hwnd 0x%p not found\n", hwnd);
@@ -1289,7 +1294,8 @@ LRESULT OnCopyData(HWND hwnd, WPARAM wp, LPARAM lp) {
     }
 
     const WCHAR* cmdW = (const WCHAR*)cds->lpData;
-    if (cmdW[cds->cbData / sizeof(WCHAR) - 1]) {
+    size_t len = cds->cbData / sizeof(WCHAR) - 1;
+    if (wmemchr(cmdW, 0, len + 1) != cmdW + len) {
         return FALSE;
     }
 

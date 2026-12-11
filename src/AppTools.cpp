@@ -18,6 +18,7 @@
 #include "Translations.h"
 #include "Version.h"
 #include "AppTools.h"
+#include "SiporaEditorArgs.h"
 
 #include "utils/Log.h"
 
@@ -345,32 +346,10 @@ void DetectTextEditors(Vec<TextEditor*>& res) {
 // Replace in 'pattern' the macros %f %l %c by 'filename', 'line' and 'col'
 // the caller must free() the result
 char* BuildOpenFileCmd(const char* pattern, const char* path, int line, int col) {
-    const char* perc;
-    str::Str cmdline(256);
-
-    logf("BuildOpenFileCmd: path: '%s', pattern: '%s'\n", path, pattern);
-    const char* s = pattern;
-    while ((perc = str::FindChar(s, '%')) != nullptr) {
-        cmdline.Append(s, perc - s);
-        s = perc + 2;
-        perc++;
-
-        if (*perc == 'f') {
-            char* fname = path::NormalizeTemp(path);
-            cmdline.Append(fname);
-        } else if (*perc == 'l') {
-            cmdline.AppendFmt("%d", line);
-        } else if (*perc == 'c') {
-            cmdline.AppendFmt("%d", col);
-        } else if (*perc == '%') {
-            cmdline.AppendChar('%');
-        } else {
-            cmdline.Append(perc - 1, 2);
-        }
+    if (!IsValidEditorPath(path)) {
+        return nullptr;
     }
-    cmdline.Append(s);
-
-    return cmdline.StealData();
+    return ExpandEditorArgs(pattern, path::NormalizeTemp(path), line, col);
 }
 
 #define UWM_DELAYED_SET_FOCUS (WM_APP + 1)

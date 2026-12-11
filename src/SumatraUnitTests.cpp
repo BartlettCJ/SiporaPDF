@@ -18,6 +18,7 @@
 #include "GlobalPrefs.h"
 #include "Flags.h"
 #include "Commands.h"
+#include "SiporaEditorArgs.h"
 #include "UltraRetention.h"
 #include "UltraOverview.h"
 
@@ -373,7 +374,27 @@ static void TestUltraOverview() {
     utassert(tooSmall.columns == 1 && tooSmall.zoom == 0.1);
 }
 
+static void TestEditorArgs() {
+    utassert(IsValidEditorPath("chapters/first*chapter.tex", true));
+    utassert(IsValidEditorPath("C:\\Work\\chapter one.tex"));
+    utassert(IsValidEditorPath("\\\\server\\share\\chapter one.tex"));
+    utassert(!IsValidEditorPath("chapter?.tex"));
+    utassert(!IsValidEditorPath("chapter\t.tex"));
+    utassert(!IsValidEditorPath("chapter\".tex"));
+    utassert(!IsValidEditorPath("chapter.tex:stream"));
+    utassert(!IsValidEditorPath("C:\\Work\\"));
+
+    const char* path = "C:\\Work\\chapter one.tex";
+    AutoFreeStr expanded(ExpandEditorArgs("editor -g \"%f\":%l:%c %% %", path, 12, 3));
+    utassert(str::Eq(expanded, "editor -g \"C:\\Work\\chapter one.tex\":12:3 % %"));
+    expanded = ExpandEditorArgs("editor -g %f:%l:%c", path, 12, 3);
+    utassert(str::Eq(expanded, "editor -g \"C:\\Work\\chapter one.tex\":12:3"));
+    expanded = ExpandEditorArgs("editor /ddecmd \"[goto('%f', '%l')]\"", path, 12, 3);
+    utassert(str::Eq(expanded, "editor /ddecmd \"[goto('C:\\Work\\chapter one.tex', '12')]\""));
+}
+
 void SumatraPDF_UnitTests() {
+    TestEditorArgs();
     TestUltraRetention();
     TestUltraOverview();
     parseCommandsTest();
