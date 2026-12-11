@@ -12,6 +12,13 @@
 - `src/Print.cpp`, `src/MainWindow.h` and `src/SumatraPDF.cpp` keep print abort cookies alive until rendering returns, clean up failed worker starts and reset the dialog's remembered copy count.
 - `src/utils/ThreadUtil.cpp` releases callback storage when Windows cannot create the worker thread.
 
+## Setup and Windows launch
+
+- `src/utils/LzmaSimpleArchive.cpp` validates member paths before extraction and publishes entries only after the archive passes validation. `src/tools/test_util.cpp` covers the Windows name rules.
+- `src/Installer.h` and `src/InstallerCommon.cpp` define and create protected staging directories for temporary uninstall workers.
+- `src/Uninstaller.cpp` launches the worker from protected staging, schedules its removal and preserves a retry path when an installed file is locked.
+- `src/utils/WinUtil.cpp` quotes the executable path in the non-elevated launch fallback. `src/ExternalViewers.cpp` resolves configured executable paths and quotes the document argument for viewer commands without a template.
+
 ## Document-format hardening
 
 - `ext/CHMLib/chm_lib.c` checks CHM directory traversal, object ranges, reset tables and decompression cache validity.

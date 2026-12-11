@@ -56,7 +56,12 @@ static void UninstallerThread() {
         NotifyFailed("Another SiporaPDF setup operation is active.");
     } else if (!IsOwnedInstallDirectory(dir, allUsers) || !IsSafeInstallFile(exe) || !IsSafeInstallFile(dll)) {
         NotifyFailed("Could not verify ownership of the SiporaPDF installation.");
-    } else if (!DeleteOwnedInstallFile(dll) || !DeleteOwnedInstallFile(exe)) {
+    } else if (!DeleteOwnedInstallFile(exe)) {
+        NotifyFailed("Could not remove the installed files. Close SiporaPDF and try again.");
+    } else if (!DeleteOwnedInstallFile(dll)) {
+        if (!file::Copy(exe, GetSelfExePathTemp(), true)) {
+            log("Could not restore the installed SiporaPDF executable after a failed uninstall.\n");
+        }
         NotifyFailed("Could not remove the installed files. Close SiporaPDF and try again.");
     } else {
         HKEY hive = allUsers ? HKEY_LOCAL_MACHINE : HKEY_CURRENT_USER;
@@ -69,7 +74,9 @@ static void UninstallerThread() {
             ok = DeleteOwnedInstallFile(path::JoinTemp(dir, SIPORA_INSTALL_MARKER));
         } else {
             // Keep the Windows Apps command usable for a retry after partial registry cleanup.
-            file::Copy(exe, GetSelfExePathTemp(), true);
+            if (!file::Copy(exe, GetSelfExePathTemp(), true)) {
+                log("Could not restore the installed SiporaPDF executable after a failed uninstall.\n");
+            }
         }
         if (ok) {
             // Windows removes the folder only if it is empty.
@@ -293,14 +300,15 @@ static int StartTemporaryUninstaller() {
         }
         return ReportUninstallFailure("Could not start the SiporaPDF uninstaller with administrator access.");
     }
-    TempStr dir = CreateSiporaSetupTempDir();
+    TempStr dir = CreateSiporaUninstallerTempDir();
     if (!dir) {
         return ReportUninstallFailure("Could not create a temporary folder for the SiporaPDF uninstaller.");
     }
     TempStr copy = path::JoinTemp(dir, SIPORA_UNINSTALLER_FILE);
     HANDLE worker = nullptr;
     if (file::Copy(copy, ownPath, true)) {
-        worker = LaunchProcessWithCmdLine(copy, GetUninstallArgsTemp(true));
+        TempStr command = str::FormatTemp("\"%s\" %s", copy, GetUninstallArgsTemp(true));
+        worker = LaunchProcessInDir(command, dir);
     }
     if (worker) {
         CloseHandle(worker);
@@ -311,21 +319,45 @@ static int StartTemporaryUninstaller() {
     return ReportUninstallFailure("Could not start the temporary SiporaPDF uninstaller.");
 }
 
-static void ScheduleTempCopyDeletion() {
-    // Use a fixed relative filename in the unique staging directory. Avoid
-    // inserting a filesystem path into commands interpreted by cmd.exe.
+static bool ScheduleTempCopyDeletion() {
+    TempStr exe = GetSelfExePathTemp();
+    TempStr dir = GetSelfExeDirTemp();
+    if (IsProcessRunningElevated()) {
+        // Request deletion in this order so Windows can remove the empty folder.
+        return MoveFileExW(ToWStrTemp(exe), nullptr, MOVEFILE_DELAY_UNTIL_REBOOT) &&
+               MoveFileExW(ToWStrTemp(dir), nullptr, MOVEFILE_DELAY_UNTIL_REBOOT);
+    }
+
+    // Delayed MoveFileEx requires elevation. A per-user cleanup script uses
+    // only its own directory and the fixed worker filename.
+    static const char script[] =
+        "var fs = new ActiveXObject(\"Scripting.FileSystemObject\");\r\n"
+        "var dir = fs.GetParentFolderName(WScript.ScriptFullName);\r\n"
+        "var exe = fs.BuildPath(dir, \"" SIPORA_UNINSTALLER_FILE "\");\r\n"
+        "for (var retry = 0; retry < 40 && fs.FileExists(exe); retry++) {\r\n"
+        "    try { fs.DeleteFile(exe, true); } catch (err) { WScript.Sleep(250); }\r\n"
+        "}\r\n"
+        "fs.DeleteFile(WScript.ScriptFullName, true);\r\n"
+        "var folder = fs.GetFolder(dir);\r\n"
+        "if (folder.Files.Count == 0 && folder.SubFolders.Count == 0) folder.Delete();\r\n";
     WCHAR sysDir[MAX_PATH]{};
     UINT n = GetSystemDirectoryW(sysDir, dimof(sysDir));
     if (!n || n >= dimof(sysDir)) {
-        return;
+        return false;
     }
-    TempStr cmd = path::JoinTemp(ToUtf8Temp(sysDir), "cmd.exe");
-    TempStr command = str::FormatTemp(
-        "\"%s\" /d /c \"timeout /t 2 /nobreak >nul & del /q " SIPORA_UNINSTALLER_FILE "\"", cmd);
-    HANDLE process = LaunchProcessInDir(command, GetSelfExeDirTemp(), CREATE_NO_WINDOW);
-    if (process) {
-        CloseHandle(process);
+    TempStr system = ToUtf8Temp(sysDir);
+    TempStr host = path::JoinTemp(system, "cscript.exe");
+    TempStr scriptPath = path::JoinTemp(dir, "cleanup.js");
+    if (!file::WriteFile(scriptPath, ByteSlice(script))) {
+        return false;
     }
+    TempStr command = str::FormatTemp("\"%s\" //B //NoLogo //E:JScript \"%s\"", host, scriptPath);
+    AutoCloseHandle process(LaunchProcessInDir(command, system, CREATE_NO_WINDOW));
+    if (!process.IsValid()) {
+        file::Delete(scriptPath);
+        return false;
+    }
+    return true;
 }
 
 int RunUninstaller() {
@@ -338,11 +370,15 @@ int RunUninstaller() {
     TempStr ownDir = GetSelfExeDirTemp();
     TempStr name = path::GetBaseNameTemp(ownPath);
     bool temporary = str::EqI(name, SIPORA_UNINSTALLER_FILE) && gCli->installDir &&
-                     str::StartsWith(path::GetBaseNameTemp(ownDir), SIPORA_SETUP_TEMP_PREFIX) &&
-                     str::EqI(path::GetDirTemp(ownDir), NormalizeSiporaInstallDirTemp(GetTempDirTemp()));
+                     IsSiporaUninstallerTempDir(ownDir);
     if (!temporary && !str::EqI(name, kExeName)) {
         return ReportUninstallFailure("Run the uninstaller from the installed SiporaPDF executable.");
     }
+    defer {
+        if (temporary && !ScheduleTempCopyDeletion()) {
+            log("Could not schedule removal of the temporary SiporaPDF uninstaller.\n");
+        }
+    };
     if (!temporary && !gCli->allUsers && IsOwnedInstallDirectory(ownDir, true)) {
         gCli->allUsers = true;
     }
@@ -376,6 +412,5 @@ int RunUninstaller() {
         RunApp();
         LaunchFileIfExists(logPath);
     }
-    ScheduleTempCopyDeletion();
     return success ? 0 : 1;
 }

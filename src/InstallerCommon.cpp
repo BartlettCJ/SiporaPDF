@@ -243,8 +243,7 @@ bool PrepareInstallDirectory(const char* dir, bool allUsers) {
     return ok;
 }
 
-TempStr CreateSiporaSetupTempDir() {
-    TempStr parent = GetTempDirTemp();
+static TempStr CreateSetupTempDir(const char* parent, const WCHAR* sddl) {
     GUID guid{};
     WCHAR id[40]{};
     if (!parent || FAILED(CoCreateGuid(&guid)) || !StringFromGUID2(guid, id, dimof(id))) {
@@ -252,9 +251,8 @@ TempStr CreateSiporaSetupTempDir() {
     }
     TempStr dir = path::JoinTemp(parent, str::JoinTemp(SIPORA_SETUP_TEMP_PREFIX, ToUtf8Temp(id)));
     SECURITY_ATTRIBUTES security{sizeof(security)};
-    if (IsProcessRunningElevated() &&
-        !ConvertStringSecurityDescriptorToSecurityDescriptorW(
-            L"D:P(A;OICI;FA;;;BA)(A;OICI;FA;;;SY)", SDDL_REVISION_1, &security.lpSecurityDescriptor, nullptr)) {
+    if (sddl && !ConvertStringSecurityDescriptorToSecurityDescriptorW(
+                    sddl, SDDL_REVISION_1, &security.lpSecurityDescriptor, nullptr)) {
         return nullptr;
     }
     BOOL created = CreateDirectoryW(ToWStrTemp(dir), security.lpSecurityDescriptor ? &security : nullptr);
@@ -262,8 +260,56 @@ TempStr CreateSiporaSetupTempDir() {
     return created ? dir : nullptr;
 }
 
+static constexpr const WCHAR* kAdminSetupAcl = L"O:BAD:P(A;OICI;FA;;;BA)(A;OICI;FA;;;SY)";
+
+static TempStr GetUninstallerTempRoot() {
+    // An elevated worker must not run from a location selected by TEMP/TMP.
+    int folder = IsProcessRunningElevated() ? CSIDL_PROGRAM_FILES : CSIDL_LOCAL_APPDATA;
+    return NormalizeSiporaInstallDirTemp(GetSpecialFolderTemp(folder));
+}
+
+TempStr CreateSiporaUninstallerTempDir() {
+    TempStr root = GetUninstallerTempRoot();
+    if (!CheckInstallDirectory(root, false)) {
+        return nullptr;
+    }
+    if (IsProcessRunningElevated()) {
+        return CreateSetupTempDir(root, kAdminSetupAcl);
+    }
+
+    alignas(TOKEN_USER) BYTE data[sizeof(TOKEN_USER) + SECURITY_MAX_SID_SIZE];
+    DWORD size = 0;
+    LPWSTR sid = nullptr;
+    HANDLE h = nullptr;
+    if (!OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &h)) {
+        return nullptr;
+    }
+    AutoCloseHandle token(h);
+    if (!GetTokenInformation(token, TokenUser, data, sizeof(data), &size) ||
+        !ConvertSidToStringSidW(((TOKEN_USER*)data)->User.Sid, &sid)) {
+        return nullptr;
+    }
+    TempStr sddl = str::FormatTemp("O:%sD:P(A;OICI;FA;;;%s)(A;OICI;FA;;;SY)", ToUtf8Temp(sid), ToUtf8Temp(sid));
+    LocalFree(sid);
+    return CreateSetupTempDir(root, ToWStrTemp(sddl));
+}
+
+bool IsSiporaUninstallerTempDir(const char* dir) {
+    if (!CheckInstallDirectory(dir, false) || !str::EqI(path::GetDirTemp(dir), GetUninstallerTempRoot())) {
+        return false;
+    }
+    TempStr name = path::GetBaseNameTemp(dir);
+    if (!str::StartsWith(name, SIPORA_SETUP_TEMP_PREFIX)) {
+        return false;
+    }
+    const char* id = name + sizeof(SIPORA_SETUP_TEMP_PREFIX) - 1;
+    GUID guid{};
+    return str::Len(id) == 38 && SUCCEEDED(CLSIDFromString(ToWStrTemp(id), &guid));
+}
+
 char* GetInstallerLogPath() {
-    TempStr dir = CreateSiporaSetupTempDir();
+    const WCHAR* sddl = IsProcessRunningElevated() ? L"D:P(A;OICI;FA;;;BA)(A;OICI;FA;;;SY)" : nullptr;
+    TempStr dir = CreateSetupTempDir(GetTempDirTemp(), sddl);
     return dir ? path::Join(dir, SIPORA_SETUP_LOG_FILE) : nullptr;
 }
 

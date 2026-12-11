@@ -49,7 +49,8 @@ bool IsOwnedInstallDirectory(const char* dir, bool allUsers);
 bool IsSafeInstallFile(const char* path);
 bool IsEmptyInstallDirectory(const char* dir);
 bool PrepareInstallDirectory(const char* dir, bool allUsers);
-TempStr CreateSiporaSetupTempDir();
+TempStr CreateSiporaUninstallerTempDir();
+bool IsSiporaUninstallerTempDir(const char* dir);
 char* GetInstallerLogPath();
 
 TempStr GetRegPathUninstTemp(const char* appName);

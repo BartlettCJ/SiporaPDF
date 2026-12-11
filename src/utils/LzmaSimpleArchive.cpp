@@ -7,6 +7,7 @@
 #include "ByteOrderDecoder.h"
 #include "LzmaSimpleArchive.h"
 #include "FileUtil.h"
+#include "../SiporaLzsaEntryName.h"
 
 /*
 Implements extracting data from a simple archive format, made up by me.
@@ -142,6 +143,7 @@ Integers are little-endian.
 #define FILE_ENTRY_MIN_SIZE (4 * 4 + 8 + 1)
 
 bool ParseSimpleArchive(const u8* archiveHeader, size_t dataLen, SimpleArchive* archiveOut) {
+    archiveOut->filesCount = 0;
     if (dataLen < HEADER_START_SIZE) {
         return false;
     }
@@ -156,14 +158,13 @@ bool ParseSimpleArchive(const u8* archiveHeader, size_t dataLen, SimpleArchive* 
     }
 
     u32 filesCount = br.UInt32();
-    archiveOut->filesCount = filesCount;
     if (filesCount > dimof(archiveOut->files)) {
         return false;
     }
 
     FileInfo* fi;
     for (u32 i = 0; i < filesCount; i++) {
-        if (br.Offset() + FILE_ENTRY_MIN_SIZE > dataLen) {
+        if (dataLen - br.Offset() < FILE_ENTRY_MIN_SIZE) {
             return false;
         }
 
@@ -171,7 +172,7 @@ bool ParseSimpleArchive(const u8* archiveHeader, size_t dataLen, SimpleArchive* 
         if (fileHeaderSize < FILE_ENTRY_MIN_SIZE || fileHeaderSize > 1024) {
             return false;
         }
-        if (br.Offset() + fileHeaderSize - 4 > dataLen) {
+        if (dataLen - br.Offset() < fileHeaderSize - 4) {
             return false;
         }
 
@@ -182,13 +183,14 @@ bool ParseSimpleArchive(const u8* archiveHeader, size_t dataLen, SimpleArchive* 
         fi->ftModified.dwLowDateTime = br.UInt32();
         fi->ftModified.dwHighDateTime = br.UInt32();
         fi->name = (char*)archiveHeader + br.Offset();
-        br.Skip(fileHeaderSize - FILE_ENTRY_MIN_SIZE);
-        if (br.Char() != '\0') {
+        size_t nameLen = fileHeaderSize - FILE_ENTRY_MIN_SIZE;
+        br.Skip(nameLen);
+        if (br.Char() != '\0' || !IsSafeEntryName(fi->name, nameLen)) {
             return false;
         }
     }
 
-    if (br.Offset() + 4 > dataLen) {
+    if (dataLen - br.Offset() < 4) {
         return false;
     }
 
@@ -201,15 +203,18 @@ bool ParseSimpleArchive(const u8* archiveHeader, size_t dataLen, SimpleArchive* 
 
     for (u32 i = 0; i < filesCount; i++) {
         fi = &archiveOut->files[i];
-        // overflow check
-        if (fi->compressedSize > dataLen || br.Offset() + fi->compressedSize > dataLen) {
+        if (dataLen - br.Offset() < fi->compressedSize) {
             return false;
         }
         fi->compressedData = archiveHeader + br.Offset();
         br.Skip(fi->compressedSize);
     }
 
-    return br.Offset() == dataLen;
+    if (br.Offset() != dataLen) {
+        return false;
+    }
+    archiveOut->filesCount = filesCount;
+    return true;
 }
 
 int GetIdxFromName(SimpleArchive* archive, const char* fileName) {
