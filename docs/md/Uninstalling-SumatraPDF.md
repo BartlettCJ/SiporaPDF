@@ -1,5 +1,7 @@
 # Removing SiporaPDF
 
-Close the portable viewer and remove the executable and files you extracted for it. For builds supplied with a working Windows installer, use **Settings > Apps > Installed apps** and select **Uninstall** for the SiporaPDF entry.
+Close SiporaPDF. For an installed copy, open **Settings > Apps > Installed apps** and select **Uninstall** for SiporaPDF. You can also run `SiporaPDF.exe -uninstall` from the installation folder. Add `-silent` to skip the uninstaller window or `-all-users` to select an all-users installation. Windows may ask for administrator access for that scope.
 
-To remove preferences, thumbnails and reading history as well, locate the [profile used by that copy](How-we-store-settings.md) and remove it after preserving anything you wish to keep. Leave any separate SumatraPDF installation and its profile in place.
+For a portable copy, remove the executable and the files you extracted for it.
+
+The uninstaller preserves profiles and support data. To remove preferences, thumbnails and reading history as well, locate the [profile used by that copy](How-we-store-settings.md) and remove it after preserving anything you wish to keep.

@@ -12,9 +12,9 @@ Multiple DDE commands: `[Command1(parameter1, parameter2, ..., )][Command2(...)]
 
 ## Sending DDE commands
 
-Send DDE commands through the Windows API to server `SUMATRA` and topic `control`. SiporaPDF retains those identifiers for compatibility. If both viewers are open, close SumatraPDF before addressing SiporaPDF through DDE.
+Send DDE commands through the Windows API to server `SIPORAPDF` and topic `SiporaControl`.
 
-Or use the `-dde` command-line argument, for example `SiporaPDF.exe -dde "[SetView(\"c:\\file.pdf\",\"continuous\",-3)]"`.
+Or use the `-dde` command-line argument to reach the running instance with the same executable and profile. For example, `SiporaPDF.exe -dde "[SetView(\"c:\\file.pdf\",\"continuous\",-3)]"`.
 
 Notice escaping of DDE command string: `"` and `\` with `\`.
 
