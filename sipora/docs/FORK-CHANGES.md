@@ -86,3 +86,7 @@
 | vs2022/SumatraPDF-dll.vcxproj | Build the branded installer with the MuPDF DLL payload. |
 | vs2022/SumatraPDF.sln | Remove the release viewers' shell-extension build dependencies. |
 | vs2022/SumatraPDF.vcxproj | Stamp the portable product executable. |
+
+## Vendored decoder security backports
+
+- `ext/jbig2dec/jbig2_image.c` checks the requested height before resizing a bitmap at the same width, following SumatraPDF `ed3163be8f`. `ext/versions.txt` records the guard and matches the version declared by the bundled header.
