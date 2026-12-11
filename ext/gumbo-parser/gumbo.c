@@ -26914,13 +26914,10 @@ static bool handle_after_head(GumboParser* parser, GumboToken* token) {
   }
 }
 
-static void destroy_node(GumboParser* parser, GumboNode* node) {
+static void destroy_node_contents(GumboParser* parser, GumboNode* node) {
   switch (node->type) {
     case GUMBO_NODE_DOCUMENT: {
       GumboDocument* doc = &node->v.document;
-      for (unsigned int i = 0; i < doc->children.length; ++i) {
-        destroy_node(parser, doc->children.data[i]);
-      }
       gumbo_parser_deallocate(parser, (void*) doc->children.data);
       gumbo_parser_deallocate(parser, (void*) doc->name);
       gumbo_parser_deallocate(parser, (void*) doc->public_identifier);
@@ -26932,9 +26929,6 @@ static void destroy_node(GumboParser* parser, GumboNode* node) {
         gumbo_destroy_attribute(parser, node->v.element.attributes.data[i]);
       }
       gumbo_parser_deallocate(parser, node->v.element.attributes.data);
-      for (unsigned int i = 0; i < node->v.element.children.length; ++i) {
-        destroy_node(parser, node->v.element.children.data[i]);
-      }
       gumbo_parser_deallocate(parser, node->v.element.children.data);
       break;
     case GUMBO_NODE_TEXT:
@@ -26945,6 +26939,30 @@ static void destroy_node(GumboParser* parser, GumboNode* node) {
       break;
   }
   gumbo_parser_deallocate(parser, node);
+}
+
+static void destroy_node(GumboParser* parser, GumboNode* root) {
+  GumboNode* node = root;
+  while (node) {
+    GumboVector* children = NULL;
+    if (node->type == GUMBO_NODE_DOCUMENT) {
+      children = &node->v.document.children;
+    } else if (node->type == GUMBO_NODE_ELEMENT ||
+               node->type == GUMBO_NODE_TEMPLATE) {
+      children = &node->v.element.children;
+    }
+    if (children && children->length) {
+      // Unlink the last child before descending. The parent link is the
+      // return path, so teardown needs neither recursion nor allocation.
+      GumboNode* child = children->data[--children->length];
+      child->parent = node;
+      node = child;
+    } else {
+      GumboNode* parent = node == root ? NULL : node->parent;
+      destroy_node_contents(parser, node);
+      node = parent;
+    }
+  }
 }
 
 static bool handle_in_body(GumboParser* parser, GumboToken* token) {
@@ -33443,43 +33461,7 @@ void gumbo_destroy_node_iter(GumboOptions* options, GumboNode* node) {
   GumboParser parser;
   parser._options = options;
 
-  GumboVector stack;
-  gumbo_vector_init(&parser, 10, &stack);
-  gumbo_vector_add(&parser, node, &stack);
-  while (stack.length > 0) {
-    GumboNode* n = (GumboNode*) gumbo_vector_pop(&parser, &stack);
-    switch (n->type) {
-      case GUMBO_NODE_DOCUMENT: {
-        GumboDocument* doc = &n->v.document;
-        for (unsigned int i = 0; i < doc->children.length; ++i) {
-          gumbo_vector_add(&parser, doc->children.data[i], &stack);
-        }
-        gumbo_parser_deallocate(&parser, (void*) doc->children.data);
-        gumbo_parser_deallocate(&parser, (void*) doc->name);
-        gumbo_parser_deallocate(&parser, (void*) doc->public_identifier);
-        gumbo_parser_deallocate(&parser, (void*) doc->system_identifier);
-      } break;
-      case GUMBO_NODE_TEMPLATE:
-      case GUMBO_NODE_ELEMENT:
-        for (unsigned int i = 0; i < n->v.element.attributes.length; ++i) {
-          gumbo_destroy_attribute(&parser, n->v.element.attributes.data[i]);
-        }
-        gumbo_parser_deallocate(&parser, n->v.element.attributes.data);
-        for (unsigned int i = 0; i < n->v.element.children.length; ++i) {
-          gumbo_vector_add(&parser, n->v.element.children.data[i], &stack);
-        }
-        gumbo_parser_deallocate(&parser, n->v.element.children.data);
-        break;
-      case GUMBO_NODE_TEXT:
-      case GUMBO_NODE_CDATA:
-      case GUMBO_NODE_COMMENT:
-      case GUMBO_NODE_WHITESPACE:
-        gumbo_parser_deallocate(&parser, (void*) n->v.text.text);
-        break;
-    }
-    gumbo_parser_deallocate(&parser, n);
-  }
-  gumbo_vector_destroy(&parser, &stack);
+  destroy_node(&parser, node);
 }
 
 void gumbo_destroy_output_iter(const GumboOptions* options, GumboOutput* output) {
