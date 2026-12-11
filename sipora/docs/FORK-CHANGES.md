@@ -1,5 +1,13 @@
 # SiporaPDF changes to upstream files
 
+## Kindle Print Replica
+
+- `src/EngineCreate.cpp` probes for Kindle Print Replica before dispatching by extension. `src/MobiDoc.cpp` reads the Kindle records with the existing PalmDOC decoder and rejects encrypted wrappers. The `src/SiporaPrintReplica.*` adapter validates the wrapper and selects the embedded PDF, following upstream `c191dc5c8c`, `8862ae401a`, `c12daff862` and `c5f9746c61`.
+- `src/EngineAll.h`, `src/EngineMupdf.cpp` and `src/EngineMupdf.h` open and clone the PDF in memory under the Kindle file's path and keep annotation writes off the wrapper.
+- `src/utils/GuessFileType.cpp` adds `.azw4` to the MOBI extensions. `src/SumatraPDF.cpp` adds the Kindle extensions to the Open dialog and saves the extracted PDF through Save As. The installer already registers `.azw4` in `src/RegistryInstaller.cpp`.
+- `premake5.files.lua`, `cmd/build-with-mingw.ts` and the `vs2022` and `vs2026` project and filter files for `SumatraPDF` and `SumatraPDF-dll` include the adapter.
+- `docs/md/Supported-document-formats.md` and `docs/manual.dat` list unencrypted Kindle Print Replica support.
+
 ## Shared security and stability fixes
 
 - `src/AppTools.cpp`, `src/PdfSync.cpp` and `src/SearchAndDDE.cpp` validate inverse-search paths and preserve editor template quoting.

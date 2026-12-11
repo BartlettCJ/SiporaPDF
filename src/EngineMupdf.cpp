@@ -1771,7 +1771,14 @@ EngineBase* EngineMupdf::Clone() {
     }
 
     EngineMupdf* clone = new EngineMupdf();
-    bool ok = clone->Load(FilePath(), pwdUI);
+    bool ok;
+    if (isPrintReplica) {
+        ByteSlice pdf = GetFileData();
+        ok = clone->LoadPrintReplicaPdf(pdf, FilePath(), pwdUI);
+        pdf.Free();
+    } else {
+        ok = clone->Load(FilePath(), pwdUI);
+    }
     if (!ok) {
         delete clone;
         delete pwdUI;
@@ -2026,7 +2033,7 @@ bool EngineMupdf::Load(const char* path, PasswordUI* pwdUI) {
 // TODO: need to do stuff to support .txt etc.
 bool EngineMupdf::Load(IStream* stream, const char* nameHint, PasswordUI* pwdUI) {
     auto ctx = Ctx();
-    ReportIf(FilePath() || _doc);
+    ReportIf((FilePath() && !isPrintReplica) || _doc);
     if (!ctx) {
         return false;
     }
@@ -2047,6 +2054,16 @@ bool EngineMupdf::Load(IStream* stream, const char* nameHint, PasswordUI* pwdUI)
         return false;
     }
     return FinishLoading();
+}
+
+bool EngineMupdf::LoadPrintReplicaPdf(const ByteSlice& pdf, const char* path, PasswordUI* pwdUI) {
+    ScopedComPtr<IStream> stream(CreateStreamFromData(pdf));
+    if (!stream) {
+        return false;
+    }
+    isPrintReplica = true;
+    SetFilePath(path);
+    return Load(stream, "print-replica.pdf", pwdUI);
 }
 
 // is implemented in SumatraPDF.exe, PdfFilter and PdfPreview
@@ -3698,7 +3715,7 @@ ByteSlice EngineMupdf::GetFileData() {
         res = {};
     }
 
-    if (!res.empty()) {
+    if (!res.empty() || isPrintReplica) {
         return res;
     }
 
@@ -3710,6 +3727,10 @@ ByteSlice EngineMupdf::GetFileData() {
 }
 
 bool EngineMupdf::SaveFileAs(const char* dstPath) {
+    if (isPrintReplica && path::IsSame(FilePath(), dstPath)) {
+        // Preserve the Kindle container even if it was given a .pdf extension.
+        return false;
+    }
     ByteSlice d = GetFileData();
     if (!d.empty()) {
         bool ok = file::WriteFile(dstPath, d);
@@ -3717,7 +3738,7 @@ bool EngineMupdf::SaveFileAs(const char* dstPath) {
         return ok;
     }
     auto srcPath = FilePath();
-    if (!srcPath) {
+    if (!srcPath || isPrintReplica) {
         return false;
     }
     bool ok = file::Copy(dstPath, srcPath, false);
@@ -3755,7 +3776,7 @@ bool EngineMupdfSaveUpdated(EngineBase* engine, const char* path, const ShowErro
         return false;
     }
     EngineMupdf* epdf = AsEngineMupdf(engine);
-    if (!epdf || !epdf->pdfdoc) {
+    if (!epdf || !epdf->pdfdoc || epdf->isPrintReplica) {
         return false;
     }
     if (!EngineMupdfHasUnsavedAnnotations(engine)) {
@@ -3938,6 +3959,23 @@ EngineBase* CreateEngineMupdfFromData(const ByteSlice& data, const char* nameHin
     return engine;
 }
 
+EngineBase* CreateEngineMupdfFromPrintReplicaPdf(const ByteSlice& pdf, const char* path, PasswordUI* pwdUI) {
+    if (pdf.empty()) {
+        return nullptr;
+    }
+    EngineMupdf* engine = new EngineMupdf();
+    if (!engine->LoadPrintReplicaPdf(pdf, path, pwdUI)) {
+        SafeEngineRelease(&engine);
+        return nullptr;
+    }
+    return engine;
+}
+
+bool IsEnginePrintReplica(EngineBase* engine) {
+    EngineMupdf* mupdf = AsEngineMupdf(engine);
+    return mupdf && mupdf->isPrintReplica;
+}
+
 // it's fast because we only collect pointers from FzPageInfo
 void EngineMupdfGetAnnotations(EngineBase* engine, Vec<Annotation*>& annotsOut) {
     annotsOut.Clear();
@@ -3982,7 +4020,7 @@ bool EngineMupdfSupportsAnnotations(EngineBase* engine) {
     if (!epdf) {
         return false;
     }
-    return (epdf->pdfdoc != nullptr);
+    return epdf->pdfdoc != nullptr && !epdf->isPrintReplica;
 }
 
 // caller must free

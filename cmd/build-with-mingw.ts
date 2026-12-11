@@ -1286,6 +1286,7 @@ const sumatraFiles: FileGroup[] = [
       "EbookFormatter.*",
       "HtmlFormatter.*",
       "MobiDoc.*",
+      "SiporaPrintReplica.*",
       "PdfCreator.*",
       "PalmDbReader.*",
     ],

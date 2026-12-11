@@ -99,6 +99,7 @@ Kind kindFileJxl = "fileJxl";
     V(".azw", kindFileMobi)       \
     V(".azw1", kindFileMobi)      \
     V(".azw3", kindFileMobi)      \
+    V(".azw4", kindFileMobi)      \
     V(".pdb", kindFilePalmDoc)    \
     V(".html", kindFileHTML)      \
     V(".htm", kindFileHTML)       \

@@ -6,6 +6,7 @@ SiporaPDF supports the following document types:
 - eBook formats:
     - unencrypted EPUB (.epub)
     - MOBI (.mobi and un-encrypted .azw)
+    - Unencrypted Kindle Print Replica (.azw4), displayed as PDF
     - FictionBook (.fb2, .fb2z, .zfb2)
     - .pdb (Palm DOC format)
     - .tcr

@@ -873,6 +873,7 @@ function engines_files()
     "EbookFormatter.*",
     "HtmlFormatter.*",
     "MobiDoc.*",
+    "SiporaPrintReplica.*",
     "PdfCreator.*",
     "PalmDbReader.*",
   })
