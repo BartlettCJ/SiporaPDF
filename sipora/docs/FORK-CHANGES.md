@@ -64,7 +64,7 @@
 | src/Flags.cpp | Remove retired switches and scope instance reuse. |
 | src/Flags.h | Remove state for retired switches. |
 | src/HomePage.cpp | Display build provenance and link to project, upstream credit and bundled notices. |
-| src/Installer.cpp | Use owned installation paths, a restricted payload and scope-specific shortcuts. |
+| src/Installer.cpp | Use owned installation paths, a restricted payload and scope-specific shortcuts. Open setup logs only in interactive mode. |
 | src/Installer.h | Declare the scoped setup and ownership APIs. |
 | src/InstallerCommon.cpp | Enforce directory ownership and allocate unique setup staging paths. |
 | src/Menu.cpp | Remove dormant service menu items. |

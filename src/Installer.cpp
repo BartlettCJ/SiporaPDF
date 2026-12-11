@@ -1014,7 +1014,7 @@ int RunInstaller() {
 
     log("Installer finished\n");
 Exit:
-    if (installerLogPath && gInstallStarted) {
+    if (!gCli->silent && installerLogPath && gInstallStarted) {
         RunNonElevated(installerLogPath);
     } else if (!gCli->silent && (ret != 0)) {
         // if installation failed, automatically show the log
