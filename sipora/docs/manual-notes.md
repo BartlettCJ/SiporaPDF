@@ -59,6 +59,12 @@ SiporaPDF opens many unencrypted, single-volume RAR comic books (.cbr) made with
 
 ## Privacy page facts
 
+- SiporaPDF renders CHM files offline by default. The built-in renderer reads the
+  help file's embedded content. Explicitly opening a web link can launch the
+  default browser.
+- Setting `ChmUI.UseFixedPageUI = false` opts into Windows' MSHTML-based CHM view.
+  That browser engine can load web content referenced by the CHM file. A profile
+  with an existing explicit `false` keeps that choice.
 - Search and translation commands URL-encode the selected document text and pass it to the default browser.
   Built-in destinations are Google, Bing, Wikipedia, Google Scholar, Google Translate and DeepL. Most use a query
   string. DeepL receives the text in a URL fragment that its browser-side code can read. A custom selection

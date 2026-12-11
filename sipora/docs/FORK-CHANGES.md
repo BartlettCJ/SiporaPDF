@@ -46,6 +46,14 @@
 - `vs2022/PdfFilter.vcxproj` and `vs2026/PdfFilter.vcxproj` drop the search filter's UnRAR reference.
 - `vs2022/PdfPreview.vcxproj` and `vs2026/PdfPreview.vcxproj` drop the preview handler's UnRAR reference.
 
+## Offline CHM rendering
+
+- `cmd/gen-settings.ts` defaults to the built-in CHM renderer and explains the Windows browser option.
+- `src/Settings.h` mirrors the generator's default and setting description.
+- `src/SumatraPDF.cpp` gates the Windows CHM controller on explicit opt-in and points to the setting on load errors.
+- `docs/md/Advanced-options-settings.md` documents the default and the browser engine's web access.
+- `docs/manual.dat` embeds the updated settings reference.
+
 ## Release identity and coexistence
 
 | File | Fork change |

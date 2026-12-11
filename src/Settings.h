@@ -101,8 +101,9 @@ struct ComicBookUI {
 // customization options for CHM UI. If UseFixedPageUI is true,
 // FixedPageUI settings apply instead
 struct ChmUI {
-    // if true, the UI used for PDF documents will be used for CHM
-    // documents as well
+    // use the built-in offline CHM renderer by default. Set to false to
+    // use Windows' browser engine, which can load web content
+    // referenced by the CHM file
     bool useFixedPageUI;
 };
 
@@ -614,7 +615,7 @@ static const StructInfo gComicBookUIInfo = {sizeof(ComicBookUI), 3, gComicBookUI
                                             "WindowMargin\0PageSpacing\0CbxMangaMode"};
 
 static const FieldInfo gChmUIFields[] = {
-    {offsetof(ChmUI, useFixedPageUI), SettingType::Bool, false},
+    {offsetof(ChmUI, useFixedPageUI), SettingType::Bool, true},
 };
 static const StructInfo gChmUIInfo = {sizeof(ChmUI), 1, gChmUIFields, "UseFixedPageUI"};
 

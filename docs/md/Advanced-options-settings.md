@@ -242,9 +242,10 @@ ComicBookUI [
 ; customization options for CHM UI. If UseFixedPageUI is true, FixedPageUI
 ; settings apply instead
 ChmUI [
-    ; if true, the UI used for PDF documents will be used for CHM documents as
-    ; well
-    UseFixedPageUI = false
+    ; use the built-in offline CHM renderer by default. Set to false to use
+    ; Windows' browser engine, which can load web content referenced by the CHM
+    ; file
+    UseFixedPageUI = true
 ]
 
 ; default values for annotations in PDF documents (introduced in version 3.3)

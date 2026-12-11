@@ -964,10 +964,8 @@ DocController* CreateControllerForEngineOrFile(EngineBase* engine, const char* p
         engine = CreateEngineFromFile(path, pwdUI, chmInFixedUI);
     }
     if (!engine) {
-        // as a last resort, try to open as chm file
-        auto ctrl = CreateControllerForChm(path, pwdUI, win);
-        gMostRecentlyOpenedDoc = ctrl;
-        return ctrl;
+        gMostRecentlyOpenedDoc = chmInFixedUI ? nullptr : CreateControllerForChm(path, pwdUI, win);
+        return gMostRecentlyOpenedDoc;
     }
     int nPages = engine ? engine->pageCount : 0;
     auto dur = TimeSinceInMs(timeStart);
@@ -1734,6 +1732,9 @@ void ShowErrorLoadingNotification(MainWindow* win, const char* path, bool noSave
     NotificationCreateArgs nargs;
     nargs.hwndParent = win->hwndCanvas;
     nargs.msg = str::FormatTemp(_TRA("Error loading %s"), path);
+    if (gGlobalPrefs->chmUI.useFixedPageUI && GuessFileType(path, true) == kindFileChm) {
+        nargs.msg = str::FormatTemp("%s\nCHM renderer setting: ChmUI.UseFixedPageUI", nargs.msg);
+    }
     nargs.warning = true;
     nargs.timeoutMs = 1000 * 5;
     ShowNotification(nargs);
@@ -1993,8 +1994,7 @@ void StartLoadDocument(LoadArgs* argsIn) {
     // violates threading rules and that happens as part of CreateControllerForEngineOrFile()
     // we could probably delay creating web control but that's more complicated
     if (!gGlobalPrefs->chmUI.useFixedPageUI) {
-        Kind kind = GuessFileTypeFromName(path);
-        bool isChm = ChmModel::IsSupportedFileType(kind);
+        bool isChm = ChmModel::IsSupportedFileType(GuessFileType(path, true));
         if (isChm) {
             // TODO: repeating the code below
             DocController* ctrl = nullptr;
