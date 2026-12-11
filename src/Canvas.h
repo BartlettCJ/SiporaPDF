@@ -12,3 +12,5 @@ extern Kind kNotifAnnotation;
 
 // Timer for mouse wheel smooth scrolling
 constexpr UINT_PTR kSmoothScrollTimerID = 6;
+
+constexpr UINT_PTR kUltraProofTimer = 0x554c;

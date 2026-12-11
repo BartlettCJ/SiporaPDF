@@ -357,6 +357,28 @@ struct SessionData {
 struct GlobalPrefs {
     // if true, we check once a day if an update is available
     bool checkForUpdates;
+    // Retain rendered pages and warm facing spreads.
+    bool ultraCacheEnabled;
+    // Bitmap cache limit in MiB. Zero selects automatically.
+    int ultraCacheMiB;
+    // Physical memory reserve in MiB. Zero selects automatically.
+    int ultraReserveMiB;
+    // Seconds before speculative rendering pauses.
+    int ultraIdleSeconds;
+    // Seconds after losing focus or becoming covered before cache recovery is allowed.
+    int ultraBackgroundGraceSeconds;
+    // Records adoption of the longer idle timeout on existing profiles.
+    int ultraRetentionVersion;
+    // Warm the whole document when it fits.
+    bool ultraPrefetchWholeDocument;
+    // Keep track of pages passed without being displayed.
+    bool ultraMissedPageWarning;
+    // Application chrome scale from 75 to 250 percent, applied on restart.
+    int ultraUIScalePercent;
+    // Increase the default UI scale on 4K displays.
+    bool ultraAutoUIScale;
+    // Save bounded performance traces locally in the Ultra profile.
+    bool ultraDiagnostics;
     // actual resolution of the main screen in DPI (if this value isn't
     // positive, the system's UI setting is used)
     int customScreenDPI;
@@ -765,7 +787,18 @@ static const FieldInfo gGlobalPrefsFields[] = {
     {(size_t)-1, SettingType::Comment,
      (intptr_t)"For documentation, see https://www.sumatrapdfreader.org/settings/settings3-6.html"},
     {(size_t)-1, SettingType::Comment, 0},
-    {offsetof(GlobalPrefs, checkForUpdates), SettingType::Bool, true},
+    {offsetof(GlobalPrefs, checkForUpdates), SettingType::Bool, false},
+    {offsetof(GlobalPrefs, ultraCacheEnabled), SettingType::Bool, true},
+    {offsetof(GlobalPrefs, ultraCacheMiB), SettingType::Int, 0},
+    {offsetof(GlobalPrefs, ultraReserveMiB), SettingType::Int, 0},
+    {offsetof(GlobalPrefs, ultraIdleSeconds), SettingType::Int, 900},
+    {offsetof(GlobalPrefs, ultraBackgroundGraceSeconds), SettingType::Int, 300},
+    {offsetof(GlobalPrefs, ultraRetentionVersion), SettingType::Int, 0},
+    {offsetof(GlobalPrefs, ultraPrefetchWholeDocument), SettingType::Bool, true},
+    {offsetof(GlobalPrefs, ultraMissedPageWarning), SettingType::Bool, true},
+    {offsetof(GlobalPrefs, ultraUIScalePercent), SettingType::Int, 100},
+    {offsetof(GlobalPrefs, ultraAutoUIScale), SettingType::Bool, true},
+    {offsetof(GlobalPrefs, ultraDiagnostics), SettingType::Bool, true},
     {offsetof(GlobalPrefs, customScreenDPI), SettingType::Int, 0},
     {offsetof(GlobalPrefs, defaultDisplayMode), SettingType::String, (intptr_t)"automatic"},
     {offsetof(GlobalPrefs, defaultZoom), SettingType::String, (intptr_t)"fit page"},
@@ -843,8 +876,11 @@ static const FieldInfo gGlobalPrefsFields[] = {
     {(size_t)-1, SettingType::Comment, (intptr_t)"Settings below are not recognized by the current version"},
 };
 static const StructInfo gGlobalPrefsInfo = {
-    sizeof(GlobalPrefs), 78, gGlobalPrefsFields,
-    "\0\0CheckForUpdates\0CustomScreenDPI\0DefaultDisplayMode\0DefaultZoom\0EnableTeXEnhancements\0EscToExit\0FullPathI"
+    sizeof(GlobalPrefs), 89, gGlobalPrefsFields,
+    "\0\0CheckForUpdates\0"
+    "UltraCacheEnabled\0UltraCacheMiB\0UltraReserveMiB\0UltraIdleSeconds\0UltraBackgroundGraceSeconds\0"
+    "UltraRetentionVersion\0UltraPrefetchWholeDocument\0UltraMissedPageWarning\0UltraUIScalePercent\0"
+    "UltraAutoUIScale\0UltraDiagnostics\0CustomScreenDPI\0DefaultDisplayMode\0DefaultZoom\0EnableTeXEnhancements\0EscToExit\0FullPathI"
     "nTitle\0InverseSearchCmdLine\0LazyLoading\0MainWindowBackground\0NoHomeTab\0HomePageSortByFrequentlyRead\0ReloadMo"
     "difiedDocuments\0RememberOpenedFiles\0RememberStatePerDocument\0RestoreSession\0ReuseInstance\0ShowMenubar\0ShowTo"
     "olbar\0ShowFavorites\0ShowToc\0ShowLinks\0ShowStartPage\0SidebarDx\0ScrollbarInSinglePage\0SmoothScroll\0FastScrol"

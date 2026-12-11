@@ -128,10 +128,13 @@ TempStr GetAppDataDirTemp() {
     bool isPortable = IsRunningInPortableMode();
     TempStr dir = nullptr;
     if (isPortable) {
-        dir = GetSelfExeDirTemp();
+        dir = path::JoinTemp(GetSelfExeDirTemp(), "UltraProfile");
+        if (!dir::CreateAll(dir) && !dir::Exists(dir)) {
+            dir = nullptr;
+        }
         // sometimes people put executable in directory like c:\windows
         // and we can't write to it. in that case we'll fall back to %APPDATA%
-        if (!dir::HasWriteAccess(dir)) {
+        if (!dir || !dir::HasWriteAccess(dir)) {
             logf("GetAppDataDirTemp: no write access to '%s'\n", dir);
             dir = nullptr;
         }

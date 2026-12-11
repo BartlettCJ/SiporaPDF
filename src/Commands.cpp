@@ -189,7 +189,7 @@ SeqStrings gCommandDescriptions =
     "Open Attachment\0" "Options...\0" "Advanced Options...\0"
     "Advanced Settings...\0" "Change Language...\0" "Check For Updates\0"
     "Help: Manual\0" "Help: Manual On Website\0" "Help: Keyboard Shortcuts\0"
-    "Help: SumatraPDF Website\0" "Help: About SumatraPDF\0" "Move Frame Focus\0"
+    "Help: SumatraPDF Website\0" "Help: About SiporaPDF\0" "Move Frame Focus\0"
     "Add Favorite\0" "Delete Favorite\0" "Toggle Favorites\0"
     "Toggle Show Links\0" "Toggle Show Annotations\0" "Show Annotations\0"
     "Hide Annotations\0" "Create Text Annotation\0" "Create Link Annotation\0"

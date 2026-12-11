@@ -1,6 +1,10 @@
 /* Copyright 2022 the SumatraPDF project authors (see AUTHORS file).
    License: GPLv3 */
 
+#include "UltraDiagnostics.h"
+
+#include <vector>
+
 // Note: they must be in this numeric order for ::Paint() logic to detect
 // page that couldn't be rendered
 constexpr int RENDER_DELAY_UNDEFINED = std::numeric_limits<int>::max() - 1;
@@ -13,7 +17,8 @@ constexpr int RENDER_DELAY_FAILED = std::numeric_limits<int>::max() - 2;
 // GDI resources/memory when caching many larger bitmaps
 // TODO: this should be based on amount of memory taken by rendered pages
 // i.e. one big page can use as much memory as lots of small pages
-#define MAX_BITMAPS_CACHED 128
+constexpr int kStandardBitmapLimit = 128;
+constexpr int kUltraBitmapLimit = 4096;
 
 struct PageInfo;
 
@@ -50,6 +55,10 @@ struct BitmapCacheEntry {
     RenderedBitmap* bitmap = nullptr;
     bool outOfDate = false;
     int refs = 1;
+    u64 bytes = 0;
+    u64 lastPaint = 0;
+    u64 traceRequest = 0;
+    bool prefetched = false;
 
     BitmapCacheEntry(DisplayModel* dm, int pageNo, int rotation, float zoom, TilePosition tile,
                      RenderedBitmap* bitmap) {
@@ -75,15 +84,43 @@ struct PageRenderRequest {
 
     RectF pageRect; // calculated from TilePosition
     bool abort = false;
+    bool speculative = false;
+    bool firstView = false;
     AbortCookie* abortCookie = nullptr;
     DWORD timestamp = 0;
+    u64 traceId = 0;
+    u64 viewId = 0;
+    u64 queuedUs = 0;
     // owned by the PageRenderRequest (use it before reusing the request)
     // on rendering success, the callback gets handed the RenderedBitmap
     const OnBitmapRendered* renderCb = nullptr;
 };
 
+struct UltraCacheView {
+    DisplayModel* dm;
+    bool exposed;
+    int first;
+    int last;
+};
+
+struct UltraCacheStatus {
+    std::vector<int> readyPages;
+    std::vector<int> partialPages;
+    std::vector<int> pendingPages;
+    bool warming = false;
+};
+
 struct RenderCache {
-    BitmapCacheEntry* cache[MAX_BITMAPS_CACHED]{};
+    BitmapCacheEntry* cache[kUltraBitmapLimit]{};
+    u64 cacheBytes = 0;
+    u64 cacheLimit = 0;
+    u64 idleTrimStart = 0;
+    u64 idleBaselineBytes = 0;
+    u64 lastMaintenance = 0;
+    u64 pressureUntil = 0;
+    u64 cacheViewStamp = 0;
+    DisplayModel* primaryView = nullptr;
+    bool ultraMode = true;
     int cacheCount = 0;
     // make sure to never ask for requestAccess in a cacheAccess
     // protected critical section in order to avoid deadlocks
@@ -111,6 +148,7 @@ struct RenderCache {
     ~RenderCache();
 
     void RequestRendering(DisplayModel* dm, int pageNo);
+    void DiscardOldVisibleRequests(DisplayModel* dm, int first, int last);
     void Render(DisplayModel* dm, int pageNo, int rotation, float zoom, RectF pageRect,
                 const OnBitmapRendered& callback);
     void CancelRendering(DisplayModel* dm);
@@ -121,13 +159,19 @@ struct RenderCache {
     // returns how much time in ms has past since the most recent rendering
     // request for the visible part of the page if nothing at all could be
     // painted, 0 if something has been painted and RENDER_DELAY_FAILED on failure
-    int Paint(HDC hdc, Rect bounds, DisplayModel* dm, int pageNo, PageInfo* pageInfo, bool* renderOutOfDateCue);
+    int Paint(HDC hdc, Rect bounds, DisplayModel* dm, int pageNo, PageInfo* pageInfo, bool* renderOutOfDateCue,
+              bool* exactPaint = nullptr);
 
     bool ClearCurrentRequest();
     bool GetNextRequest(PageRenderRequest* req);
     void Add(PageRenderRequest& req, RenderedBitmap* bmp);
+    bool EvictColdBitmap(UltraReason reason = UltraReason::Capacity);
+    bool PrefetchSpread(DisplayModel* dm, int first, int last);
+    UltraCacheStatus GetUltraCacheStatus(DisplayModel* dm);
+    void MaintainUltraCache(DisplayModel* dm, const UltraCacheView* views, size_t count, u64 standDownAt);
 
     USHORT GetTileRes(DisplayModel* dm, int pageNo) const;
+    USHORT GetTileRes(DisplayModel* dm, int pageNo, float zoom) const;
     USHORT GetMaxTileRes(DisplayModel* dm, int pageNo, int rotation);
     bool ReduceTileSize();
 
@@ -135,13 +179,13 @@ struct RenderCache {
     int GetRenderDelay(DisplayModel* dm, int pageNo, TilePosition tile);
     void RequestRendering(DisplayModel* dm, int pageNo, TilePosition tile, bool clearQueueForPage = true);
     bool Render(DisplayModel* dm, int pageNo, int rotation, float zoom, TilePosition* tile = nullptr,
-                RectF* pageRect = nullptr, const OnBitmapRendered* renderCb = nullptr);
+                RectF* pageRect = nullptr, const OnBitmapRendered* renderCb = nullptr, bool speculative = false);
     void ClearQueueForDisplayModel(DisplayModel* dm, int pageNo = kInvalidPageNo, TilePosition* tile = nullptr);
     void AbortCurrentRequest();
 
     BitmapCacheEntry* Find(DisplayModel* dm, int pageNo, int rotation, float zoom = kInvalidZoom,
                            TilePosition* tile = nullptr);
-    bool DropCacheEntry(BitmapCacheEntry* entry);
+    bool DropCacheEntry(BitmapCacheEntry* entry, UltraReason reason = UltraReason::Obsolete);
     void FreePage(DisplayModel* dm, int pageNo, TilePosition* tile = nullptr);
     void FreeNotVisible();
 

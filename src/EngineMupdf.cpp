@@ -8,6 +8,7 @@ extern "C" {
 }
 
 #include "utils/BaseUtil.h"
+#include "UltraDiagnostics.h"
 #include "utils/Archive.h"
 #include "utils/ScopedWin.h"
 #include "utils/FileUtil.h"
@@ -1157,19 +1158,12 @@ static void BuildElementsInfo(FzPageInfo* pageInfo) {
     els.Reverse();
 }
 
-static void FzLinkifyPageText(FzPageInfo* pageInfo, fz_stext_page* stext) {
-    if (!pageInfo || !stext) {
+static void FzLinkifyPageText(FzPageInfo* pageInfo, const PageText& text) {
+    if (!text.text) {
         return;
     }
 
-    Rect* coords;
-    WCHAR* pageText = FzTextPageToStr(stext, &coords);
-    if (!pageText) {
-        return;
-    }
-
-    LinkRectList* list = LinkifyText(pageText, coords);
-    free(pageText);
+    LinkRectList* list = LinkifyText(text.text, text.coords);
 
     for (int i = 0; i < list->links.Size(); i++) {
         fz_rect bbox = list->coords.at(i);
@@ -1193,7 +1187,6 @@ static void FzLinkifyPageText(FzPageInfo* pageInfo, fz_stext_page* stext) {
         pageInfo->autoLinks.Append(pel);
     }
     delete list;
-    free(coords);
 }
 
 static void FzFindImagePositions(fz_context* ctx, int pageNo, Vec<FitzPageImageInfo*>& images, fz_stext_page* stext) {
@@ -2643,7 +2636,10 @@ IPageDestination* EngineMupdf::GetNamedDest(const char* name) {
 
 // return a page but only if is fully loaded
 FzPageInfo* EngineMupdf::GetFzPageInfoFast(int pageNo) {
-    ScopedCritSec scope(&pagesAccess);
+    if (!TryEnterCriticalSection(&pagesAccess)) {
+        return nullptr;
+    }
+    defer { LeaveCriticalSection(&pagesAccess); };
     ReportIf(pageNo < 1 || pageNo > pageCount);
     FzPageInfo* pageInfo = pages[pageNo - 1];
     if (!pageInfo->page || !pageInfo->fullyLoaded) {
@@ -2786,9 +2782,30 @@ FzPageInfo* EngineMupdf::GetFzPageInfoCanFail(int pageNo) {
 #endif
 }
 
-/* SumatraPDF */
-fz_stext_page* fz_new_stext_page_from_page2(fz_context* ctx, fz_page* page, const fz_stext_options* options,
-                                            fz_cookie* cookie) {
+static fz_display_list* RecordPdfPageContents(fz_context* ctx, fz_page* page, fz_cookie* cookie) {
+    fz_display_list* list = nullptr;
+    fz_device* dev = nullptr;
+    fz_var(list);
+    fz_var(dev);
+    fz_try(ctx) {
+        list = fz_new_display_list(ctx, fz_bound_page(ctx, page));
+        dev = fz_new_list_device(ctx, list);
+        fz_run_page_contents(ctx, page, dev, fz_identity, cookie);
+        fz_close_device(ctx, dev);
+    }
+    fz_always(ctx) {
+        fz_drop_device(ctx, dev);
+    }
+    fz_catch(ctx) {
+        fz_report_error(ctx);
+        fz_drop_display_list(ctx, list);
+        return nullptr;
+    }
+    return list;
+}
+
+static fz_stext_page* ExtractStructuredPageText(fz_context* ctx, fz_page* page, const fz_stext_options* options,
+                                               fz_cookie* cookie, fz_display_list* list) {
     fz_stext_page* text;
     fz_device* dev = NULL;
 
@@ -2799,7 +2816,11 @@ fz_stext_page* fz_new_stext_page_from_page2(fz_context* ctx, fz_page* page, cons
     text = fz_new_stext_page(ctx, fz_bound_page(ctx, page));
     fz_try(ctx) {
         dev = fz_new_stext_device(ctx, text, options);
-        fz_run_page_contents(ctx, page, dev, fz_identity, cookie);
+        if (list) {
+            fz_run_display_list(ctx, list, dev, fz_identity, fz_infinite_rect, cookie);
+        } else {
+            fz_run_page_contents(ctx, page, dev, fz_identity, cookie);
+        }
         fz_close_device(ctx, dev);
     }
     fz_always(ctx) {
@@ -2817,9 +2838,11 @@ fz_stext_page* fz_new_stext_page_from_page2(fz_context* ctx, fz_page* page, cons
 // (I don't think we read from network now).
 // Maybe: when loading fully, cache extracted text in FzPageInfo
 // so that we don't have to re-do fz_new_stext_page_from_page() when doing search
-FzPageInfo* EngineMupdf::GetFzPageInfo(int pageNo, bool loadQuick, fz_cookie* cookie) {
+FzPageInfo* EngineMupdf::GetFzPageInfo(int pageNo, bool loadQuick, fz_cookie* cookie, UltraRasterTimings* timings,
+                                     PageText* extractedText, fz_display_list** renderList) {
     auto ctx = Ctx();
     // TODO: minimize time spent under pagesAccess when fully loading
+    const u64 beforePagesLock = timings ? timings->clock() : 0;
     ScopedCritSec scope(&pagesAccess);
 
     ReportIf(pageNo < 1 || pageNo > pageCount);
@@ -2827,6 +2850,9 @@ FzPageInfo* EngineMupdf::GetFzPageInfo(int pageNo, bool loadQuick, fz_cookie* co
     FzPageInfo* pageInfo = pages[pageIdx];
 
     ScopedCritSec ctxScope(ctxAccess);
+    if (timings) {
+        timings->pageLockUs += timings->clock() - beforePagesLock;
+    }
     if (!pageInfo->page) {
         fz_try(ctx) {
             pageInfo->page = fz_load_page(ctx, _doc, pageIdx);
@@ -2866,18 +2892,33 @@ FzPageInfo* EngineMupdf::GetFzPageInfo(int pageNo, bool loadQuick, fz_cookie* co
 
     ReportIf(pageInfo->pageNo != pageNo);
 
-    pageInfo->fullyLoaded = true;
-
+    const u64 metadataStart = timings ? timings->clock() : 0;
+    defer {
+        if (timings) {
+            timings->metadataUs += timings->clock() - metadataStart;
+        }
+    };
     fz_stext_page* stext = nullptr;
     fz_var(stext);
     fz_stext_options opts{};
     opts.flags = FZ_STEXT_PRESERVE_IMAGES;
+    if (renderList) {
+        *renderList = RecordPdfPageContents(ctx, page, cookie);
+        if (cookie && cookie->abort) {
+            return pageInfo;
+        }
+    }
     fz_try(ctx) {
-        stext = fz_new_stext_page_from_page2(ctx, page, &opts, cookie);
+        stext = ExtractStructuredPageText(ctx, page, &opts, cookie, renderList ? *renderList : nullptr);
     }
     fz_catch(ctx) {
         fz_report_error(ctx);
     }
+    if (cookie && cookie->abort) {
+        fz_drop_stext_page(ctx, stext);
+        return pageInfo;
+    }
+    pageInfo->fullyLoaded = true;
 
     fz_link* link = fz_load_links(ctx, page);
     link = FixupPageLinks(link); // TOOD: is this necessary?
@@ -2889,12 +2930,32 @@ FzPageInfo* EngineMupdf::GetFzPageInfo(int pageNo, bool loadQuick, fz_cookie* co
     }
 
     if (!stext) {
+        AtomicBoolSet(&pageInfo->clipOptimized, true);
         return pageInfo;
     }
 
-    FzLinkifyPageText(pageInfo, stext);
+    // The text converter skips image blocks. Reuse the same glyphs and
+    // coordinates for proofing instead of interpreting the page a second time.
+    PageText text;
+    text.text = FzTextPageToStr(stext, &text.coords);
+    text.len = (int)str::Len(text.text);
+    FzLinkifyPageText(pageInfo, text);
     FzFindImagePositions(ctx, pageNo, pageInfo->images, stext);
+    const fz_rect mediabox = ToFzRect(pageInfo->mediabox);
+    bool clipOptimized = true;
+    for (const auto& image : pageInfo->images) {
+        if (FzRectOverlap(mediabox, image->rect) >= 0.9f) {
+            clipOptimized = false;
+            break;
+        }
+    }
+    AtomicBoolSet(&pageInfo->clipOptimized, clipOptimized);
     fz_drop_stext_page(ctx, stext);
+    if (extractedText) {
+        *extractedText = text;
+    } else {
+        FreePageText(&text);
+    }
     return pageInfo;
 }
 
@@ -2990,17 +3051,35 @@ RenderedBitmap* EngineMupdf::RenderPage(RenderPageArgs& args) {
     FitzAbortCookie* cookie = nullptr;
     if (args.cookie_out) {
         cookie = new FitzAbortCookie();
-        *args.cookie_out = cookie;
+        args.PublishAbortCookie(cookie);
         fzcookie = (fz_cookie*)cookie->GetData();
     }
+    if (fzcookie && fzcookie->abort) {
+        return nullptr;
+    }
 
-    FzPageInfo* pageInfo = GetFzPageInfo(pageNo, false, fzcookie);
-    if (!pageInfo || !pageInfo->page) {
+    auto timings = args.timings;
+    const u64 beforeLoad = timings ? timings->clock() : 0;
+    // Share one interpretation between the first view's metadata and exact pixels.
+    fz_display_list* contents = nullptr;
+    fz_display_list** renderList = pdfdoc && args.reusePageContents && args.target == RenderTarget::View
+                                      ? &contents : nullptr;
+    defer { fz_drop_display_list(ctx, contents); };
+    FzPageInfo* pageInfo = GetFzPageInfo(pageNo, false, fzcookie, timings, args.extractedText, renderList);
+    const u64 beforeRenderLock = timings ? timings->clock() : 0;
+    if (timings) {
+        timings->pageLoadUs = beforeRenderLock - beforeLoad;
+    }
+    if (!pageInfo || !pageInfo->page || (fzcookie && fzcookie->abort)) {
         return nullptr;
     }
     fz_page* page = pageInfo->page;
 
     ScopedCritSec cs(ctxAccess);
+    const u64 beforeSurface = timings ? timings->clock() : 0;
+    if (timings) {
+        timings->renderLockUs = beforeSurface - beforeRenderLock;
+    }
 
     if (disableAntiAlias) {
         fz_set_aa_level(ctx, 0);
@@ -3021,6 +3100,10 @@ RenderedBitmap* EngineMupdf::RenderPage(RenderPageArgs& args) {
     }
     fz_matrix ctm = viewctm(page, zoom, rotation);
     fz_irect bbox = fz_round_rect(fz_transform_rect(pRect, ctm));
+    if (timings) {
+        timings->width = bbox.x1 - bbox.x0;
+        timings->height = bbox.y1 - bbox.y0;
+    }
 
     fz_colorspace* csRgb = fz_device_rgb(ctx);
     fz_irect ibounds = bbox;
@@ -3050,13 +3133,30 @@ RenderedBitmap* EngineMupdf::RenderPage(RenderPageArgs& args) {
             // TODO: in printing different style. old code use pdf_run_page_with_usage(), with usage ="View"
             // or "Print". "Export" is not used
             dev = fz_new_draw_device(ctx, ctm, pix);
-            if (hideAnnotations) {
+            const u64 beforeDraw = timings ? timings->clock() : 0;
+            if (timings) {
+                timings->surfaceUs = beforeDraw - beforeSurface;
+            }
+            if (contents) {
+                fz_run_display_list(ctx, contents, dev, fz_identity, fz_infinite_rect, fzcookie);
+                if (!hideAnnotations) {
+                    pdf_run_page_annots_with_usage(ctx, pdfpage, dev, fz_identity, usage, fzcookie);
+                }
+                pdf_run_page_widgets_with_usage(ctx, pdfpage, dev, fz_identity, usage, fzcookie);
+            } else if (hideAnnotations) {
                 pdf_run_page_contents_with_usage(ctx, pdfpage, dev, fz_identity, usage, fzcookie);
                 pdf_run_page_widgets_with_usage(ctx, pdfpage, dev, fz_identity, usage, fzcookie);
             } else {
                 pdf_run_page_with_usage(ctx, pdfpage, dev, fz_identity, usage, fzcookie);
             }
+            const u64 beforeBitmap = timings ? timings->clock() : 0;
+            if (timings) {
+                timings->drawUs = beforeBitmap - beforeDraw;
+            }
             bitmap = NewRenderedFzPixmap(ctx, pix);
+            if (timings) {
+                timings->bitmapUs = timings->clock() - beforeBitmap;
+            }
             fz_close_device(ctx, dev);
         }
         fz_always(ctx) {
@@ -3079,10 +3179,21 @@ RenderedBitmap* EngineMupdf::RenderPage(RenderPageArgs& args) {
             // fz_clear_pixmap(ctx, pix);
             // fz_fill_pixmap_with_color(ctx, pix, )
             dev = fz_new_draw_device(ctx, ctm, pix);
+            const u64 beforeDraw = timings ? timings->clock() : 0;
+            if (timings) {
+                timings->surfaceUs = beforeDraw - beforeSurface;
+            }
             fz_run_page_contents(ctx, page, dev, fz_identity, NULL);
             fz_close_device(ctx, dev);
             fz_drop_device(ctx, dev);
+            const u64 beforeBitmap = timings ? timings->clock() : 0;
+            if (timings) {
+                timings->drawUs = beforeBitmap - beforeDraw;
+            }
             bitmap = NewRenderedFzPixmap(ctx, pix);
+            if (timings) {
+                timings->bitmapUs = timings->clock() - beforeBitmap;
+            }
         }
         fz_always(ctx) {
             fz_drop_pixmap(ctx, pix);
@@ -3689,24 +3800,7 @@ bool EngineMupdfSaveUpdated(EngineBase* engine, const char* path, const ShowErro
 }
 
 bool EngineMupdf::HasClipOptimizations(int pageNo) {
-    if (!pdfdoc) {
-        return false;
-    }
-
-    FzPageInfo* pageInfo = GetFzPageInfoFast(pageNo);
-    if (!pageInfo || !pageInfo->page) {
-        return false;
-    }
-
-    fz_rect mbox = ToFzRect(PageMediabox(pageNo));
-    // check if any image covers at least 90% of the page
-    for (auto& img : pageInfo->images) {
-        fz_rect ir = img->rect;
-        if (FzRectOverlap(mbox, ir) >= 0.9f) {
-            return false;
-        }
-    }
-    return true;
+    return pdfdoc && pageNo >= 1 && pageNo <= pageCount && AtomicBoolGet(&pages[pageNo - 1]->clipOptimized);
 }
 
 TempStr EngineMupdf::GetPageLabeTemp(int pageNo) const {

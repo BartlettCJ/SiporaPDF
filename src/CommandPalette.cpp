@@ -354,7 +354,7 @@ static bool AllowCommand(const CommandPaletteBuildCtx& ctx, i32 cmdId) {
         return ctx.hasUnsavedAnnotations;
     }
 
-    if ((cmdId == CmdCheckUpdate) && gIsStoreBuild) {
+    if (cmdId == CmdCheckUpdate || cmdId == CmdDebugDownloadSymbols) {
         return false;
     }
 

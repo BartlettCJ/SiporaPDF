@@ -20,6 +20,7 @@ struct DocController;
 struct DocControllerCallback;
 struct ChmModel;
 struct DisplayModel;
+struct UltraCacheStatus;
 struct WindowTab;
 
 struct Annotation;
@@ -101,6 +102,8 @@ struct MainWindow {
     HWND hwndPageBg = nullptr;
     HWND hwndPageTotal = nullptr;
     HWND hwndTbWarningMsg = nullptr;
+    int ultraChromeDpi = 0;
+    int ultraChromeScale = 0;
 
     // state related to table of contents (PDF bookmarks etc.)
     HWND hwndTocBox = nullptr;
@@ -215,6 +218,22 @@ struct MainWindow {
     // The target y offset for smooth scrolling.
     // We use a timer to gradually scroll there.
     int scrollTargetY = 0;
+    bool scrollTargetSequential = false;
+    bool ultraWasActive = false;
+    bool ultraWindowMeasured = false;
+    bool ultraWindowExposed = false;
+    u64 ultraDefocusedAt = 0;
+    u64 ultraCoveredAt = 0;
+    u64 ultraFocusAt = 0;
+    DisplayModel* ultraObservedModel = nullptr;
+    HWND hwndUltraMissed = nullptr;
+    HWND hwndUltraCacheTip = nullptr;
+    const DisplayModel* ultraStatusModel = nullptr;
+    u64 ultraStatusUpdatedAt = 0;
+    int ultraCacheTotal = 0;
+    int ultraCacheCurrentFirst = 0;
+    int ultraCacheCurrentLast = 0;
+    std::unique_ptr<UltraCacheStatus> ultraCacheStatus;
 
     /* when doing a forward search, the result location is highlighted with
      * rectangular marks in the document. These variables indicate the position of the markers

@@ -319,6 +319,19 @@ RenderPageArgs::RenderPageArgs(int pageNo, float zoom, int rotation, RectF* page
     this->cookie_out = cookie_out;
 }
 
+void RenderPageArgs::PublishAbortCookie(AbortCookie* cookie) {
+    if (abortAccess) {
+        EnterCriticalSection(abortAccess);
+    }
+    *cookie_out = cookie;
+    if (abortRequested && *abortRequested) {
+        cookie->Abort();
+    }
+    if (abortAccess) {
+        LeaveCriticalSection(abortAccess);
+    }
+}
+
 int EngineBase::AddRef() {
     return AtomicRefCountAdd(&refCount);
 }

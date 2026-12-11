@@ -51,6 +51,19 @@ bool DocumentTextCache::HasTextForPage(int pageNo) const {
     return pageText->text != nullptr;
 }
 
+void DocumentTextCache::TryStorePageText(int pageNo, PageText& text) {
+    if (!text.text || pageNo < 1 || pageNo > nPages || !TryEnterCriticalSection(&access)) {
+        return;
+    }
+    PageText& cached = pagesText[pageNo - 1];
+    if (!cached.text) {
+        cached = text;
+        debugSize += (text.len + 1) * (int)(sizeof(WCHAR) + sizeof(Rect));
+        text = {};
+    }
+    LeaveCriticalSection(&access);
+}
+
 const WCHAR* DocumentTextCache::GetTextForPage(int pageNo, int* lenOut, Rect** coordsOut) {
     ReportIf(pageNo < 1 || pageNo > nPages);
 

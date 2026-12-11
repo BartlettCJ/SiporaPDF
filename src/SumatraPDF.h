@@ -4,7 +4,7 @@
 struct AnnotCreateArgs;
 
 #define CANVAS_CLASS_NAME L"SUMATRA_PDF_CANVAS"
-#define FRAME_CLASS_NAME L"SUMATRA_PDF_FRAME"
+#define FRAME_CLASS_NAME L"SUMATRA_PDF_ULTRA_FRAME"
 
 constexpr const char* kWebsiteURL = "https://www.sumatrapdfreader.org/";
 constexpr const char* kManualURL = "https://www.sumatrapdfreader.org/manual";

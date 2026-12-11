@@ -261,6 +261,7 @@ ACCEL gBuiltInAccelerators[] = {
     {FCONTROL | FVIRTKEY, VK_F4, CmdClose},
     {FVIRTKEY, VK_F6, CmdMoveFrameFocus},
     {FVIRTKEY, VK_F8, CmdToggleToolbar},
+    {FCONTROL | FSHIFT | FVIRTKEY, 'M', CmdUltraReview},
     {FVIRTKEY, VK_F9, CmdToggleMenuBar},
     {FCONTROL | FVIRTKEY, 'L', CmdTogglePresentationMode},
     {FVIRTKEY, VK_F5, CmdTogglePresentationMode},

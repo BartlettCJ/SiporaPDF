@@ -62,22 +62,52 @@ int DpiGet(HWND hwnd) {
     return dpi;
 }
 
+static int gUltraDpiScalePercent = 100;
+
+void SetUltraDpiScale(int percent) {
+    gUltraDpiScalePercent = percent == 0 ? 0 : std::clamp(percent, 75, 250);
+}
+
+int GetUltraDpiScale(HWND hwnd) {
+    if (gUltraDpiScalePercent) {
+        return gUltraDpiScalePercent;
+    }
+    if (!hwnd) {
+        hwnd = GetActiveWindow();
+    }
+    MONITORINFO monitor{};
+    monitor.cbSize = sizeof(monitor);
+    if (!GetMonitorInfoW(MonitorFromWindow(hwnd, MONITOR_DEFAULTTOPRIMARY), &monitor)) {
+        return 100;
+    }
+    const int width = monitor.rcMonitor.right - monitor.rcMonitor.left;
+    const int height = monitor.rcMonitor.bottom - monitor.rcMonitor.top;
+    if (std::max(width, height) < 3200 || std::min(width, height) < 1800) {
+        return 100;
+    }
+    const int dpi = DpiGet(hwnd);
+    if (dpi >= 216) {
+        return 100;
+    }
+    return dpi >= 144 ? 125 : 150;
+}
+
+int ScaleUltraPixels(int pixels, HWND hwnd) {
+    return MulDiv(pixels, GetUltraDpiScale(hwnd), 100);
+}
+
 int DpiScale(HWND hwnd, int x) {
-    int dpi = DpiGet(hwnd);
-    int res = MulDiv(x, dpi, 96);
-    return res;
+    return MulDiv(x, DpiGet(hwnd) * GetUltraDpiScale(hwnd), 9600);
 }
 
 void DpiScale(HWND hwnd, int& x1, int& x2) {
-    int dpi = DpiGet(hwnd);
-    int nx1 = MulDiv(x1, dpi, 96);
-    int nx2 = MulDiv(x2, dpi, 96);
-    x1 = nx1;
-    x2 = nx2;
+    const int scale = DpiGet(hwnd) * GetUltraDpiScale(hwnd);
+    x1 = MulDiv(x1, scale, 9600);
+    x2 = MulDiv(x2, scale, 9600);
 }
 
 int DpiScale(HDC hdc, int x) {
-    int dpi = GetDeviceCaps(hdc, LOGPIXELSX);
-    int res = MulDiv(x, dpi, 96);
-    return res;
+    const HWND hwnd = WindowFromDC(hdc);
+    const int dpi = hwnd ? DpiGet(hwnd) : GetDeviceCaps(hdc, LOGPIXELSX);
+    return MulDiv(x, dpi * GetUltraDpiScale(hwnd), 9600);
 }

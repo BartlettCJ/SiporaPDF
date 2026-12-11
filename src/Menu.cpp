@@ -459,8 +459,25 @@ MenuDef menuDefThemes[] = {
     },
 };
 
+static MenuDef menuDefUltraScale[] = {
+    {_TRN("Automatic (larger on 4K)"), CmdUltraScaleAuto},
+    {_TRN("75%"), CmdUltraScaleFirst},
+    {_TRN("100%"), CmdUltraScaleFirst + 1},
+    {_TRN("125%"), CmdUltraScaleFirst + 2},
+    {_TRN("150%"), CmdUltraScaleFirst + 3},
+    {_TRN("175%"), CmdUltraScaleFirst + 4},
+    {_TRN("200%"), CmdUltraScaleFirst + 5},
+    {_TRN("225%"), CmdUltraScaleFirst + 6},
+    {_TRN("250%"), CmdUltraScaleLast},
+    {nullptr, 0},
+};
+
 //[ ACCESSKEY_GROUP Settings Menu
 static MenuDef menuDefSettings[] = {
+    {_TRN("UI Scale (applies on restart)"), (UINT_PTR)menuDefUltraScale},
+    {_TRN("Extended render cache"), CmdUltraToggleCache},
+    {_TRN("Local performance diagnostics (applies on restart)"), CmdUltraToggleDiagnostics},
+    {_TRN("Review missed pages"), CmdUltraReview},
     {
         _TRN("Change Language"),
         CmdChangeLanguage,
@@ -527,10 +544,6 @@ static MenuDef menuDefHelp[] = {
     {
         _TRN("Visit &Website"),
         CmdHelpVisitWebsite,
-    },
-    {
-        _TRN("Check for &Updates"),
-        CmdCheckUpdate,
     },
     {
         kMenuSeparator,
@@ -1432,6 +1445,18 @@ HMENU BuildMenuFromDef(MenuDef* menuDef, HMENU menu, BuildMenuCtx* ctx) {
             title = (TempStr)AppendAccelKeyToMenuStringTemp((TempStr)title, cmdId);
             UINT flags = MF_STRING | (disableMenu ? MF_DISABLED : MF_ENABLED);
             TempWStr ws = ToWStrTemp(title);
+            if (cmdId == CmdUltraToggleCache && gGlobalPrefs->ultraCacheEnabled) {
+                flags |= MF_CHECKED;
+            }
+            if (cmdId == CmdUltraToggleDiagnostics && gGlobalPrefs->ultraDiagnostics) {
+                flags |= MF_CHECKED;
+            }
+            const bool autoScale = gGlobalPrefs->ultraAutoUIScale && gGlobalPrefs->ultraUIScalePercent == 100;
+            if ((cmdId == CmdUltraScaleAuto && autoScale) ||
+                (!autoScale && cmdId >= CmdUltraScaleFirst && cmdId <= CmdUltraScaleLast &&
+                 gGlobalPrefs->ultraUIScalePercent == 75 + 25 * (cmdId - CmdUltraScaleFirst))) {
+                flags |= MF_CHECKED;
+            }
             AppendMenuW(menu, flags, md.idOrSubmenu, ws);
         }
     }
@@ -1704,7 +1729,7 @@ void OnAboutContextMenu(MainWindow* win, int x, int y) {
     MenuSetChecked(popup, CmdPinSelectedDocument, fs->isPinned);
     POINT pt = {x, y};
     MapWindowPoints(win->hwndCanvas, HWND_DESKTOP, &pt, 1);
-    MarkMenuOwnerDraw(popup);
+    MarkMenuOwnerDraw(popup, win->hwndFrame);
     INT cmd = TrackPopupMenu(popup, TPM_RETURNCMD | TPM_RIGHTBUTTON, pt.x, pt.y, 0, win->hwndFrame, nullptr);
     FreeMenuOwnerDrawInfoData(popup);
     DestroyMenu(popup);
@@ -1845,7 +1870,7 @@ void OnWindowContextMenu(MainWindow* win, int x, int y) {
 
     POINT pt = {x, y};
     MapWindowPoints(win->hwndCanvas, HWND_DESKTOP, &pt, 1);
-    MarkMenuOwnerDraw(popup);
+    MarkMenuOwnerDraw(popup, win->hwndFrame);
     UINT flags = TPM_RETURNCMD | TPM_RIGHTBUTTON;
     int cmdId = TrackPopupMenu(popup, flags, pt.x, pt.y, 0, win->hwndFrame, nullptr);
     FreeMenuOwnerDrawInfoData(popup);
@@ -1984,11 +2009,11 @@ void FreeMenuOwnerDrawInfoData(HMENU hmenu) {
     };
 }
 
-void MarkMenuOwnerDraw(HMENU hmenu) {
-    if (UseDarkModeLib() && DarkMode::isEnabled()) {
+void MarkMenuOwnerDraw(HMENU hmenu, HWND hwnd) {
+    if (UseDarkModeLib() && DarkMode::isEnabled() && IsMenuFontSizeDefault(hwnd)) {
         return;
     }
-    if (!ThemeColorizeControls()) {
+    if (!ThemeColorizeControls() && IsMenuFontSizeDefault(hwnd)) {
         return;
     }
 
@@ -2049,19 +2074,18 @@ void MarkMenuOwnerDraw(HMENU hmenu) {
         SetMenuItemInfoW(hmenu, (uint)i, TRUE /* by position */, &mii);
 
         if (mii.hSubMenu != nullptr) {
-            MarkMenuOwnerDraw(mii.hSubMenu);
+            MarkMenuOwnerDraw(mii.hSubMenu, hwnd);
         }
     }
 }
 
 static int GetMenuCheckMarkCx(HWND hwnd) {
     int cx = DpiScale(hwnd, GetSystemMetrics(SM_CXMENUCHECK));
-    if (!IsMenuFontSizeDefault()) {
-        cx = GetAppMenuFontSize();
+    if (!IsMenuFontSizeDefault(hwnd)) {
+        cx = GetAppMenuFontSize(hwnd);
         // this applies scaling for default values on my win 11 i.e.:
         // font size is 12, menu checkmark is 15
         cx = (cx * 15) / 12;
-        cx = DpiScale(hwnd, cx);
     }
     return cx;
 }
@@ -2083,7 +2107,7 @@ void MenuCustomDrawMesureItem(HWND hwnd, MEASUREITEMSTRUCT* mis) {
     }
 
     auto text = modi && modi->text ? modi->text : "Dummy";
-    HFONT font = GetAppMenuFont();
+    HFONT font = GetAppMenuFont(hwnd);
     char* shortcutText = nullptr;
     char* menuText = ParseMenuTextTemp(text, &shortcutText);
 
@@ -2153,7 +2177,7 @@ void MenuCustomDrawItem(HWND hwnd, DRAWITEMSTRUCT* dis) {
     bool isRadioCheck = bit::IsMaskSet(modi->fType, (uint)MFT_RADIOCHECK);
 
     auto hdc = dis->hDC;
-    HFONT font = GetAppMenuFont();
+    HFONT font = GetAppMenuFont(hwnd);
     ScopedSelectFont restoreFont(hdc, font);
 
     COLORREF bgCol = ThemeMainWindowBackgroundColor();
@@ -2264,7 +2288,7 @@ HMENU BuildMenu(MainWindow* win) {
     AutoDelete delCtx(ctx);
     HMENU mainMenu = BuildMenuFromDef(menuDefMenubar, CreateMenu(), ctx);
 
-    MarkMenuOwnerDraw(mainMenu);
+    MarkMenuOwnerDraw(mainMenu, win->hwndFrame);
     return mainMenu;
 }
 
@@ -2284,7 +2308,7 @@ void UpdateAppMenu(MainWindow* win, HMENU m) {
         BuildMenuZoom(m);
     }
     MenuUpdateStateForWindow(win);
-    MarkMenuOwnerDraw(win->menu);
+    MarkMenuOwnerDraw(win->menu, win->hwndFrame);
 }
 
 // show/hide top-level menu bar. This doesn't persist across launches

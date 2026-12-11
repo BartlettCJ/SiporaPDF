@@ -15,6 +15,7 @@
 #include "DisplayModel.h"
 #include "GlobalPrefs.h"
 #include "RenderCache.h"
+#include "UltraRetention.h"
 #include "TextSelection.h"
 
 #include "utils/Log.h"
@@ -106,7 +107,7 @@ bool RenderCache::Exists(DisplayModel* dm, int pageNo, int rotation, float zoom,
     return entry != nullptr;
 }
 
-bool RenderCache::DropCacheEntry(BitmapCacheEntry* entry) {
+bool RenderCache::DropCacheEntry(BitmapCacheEntry* entry, UltraReason reason) {
     ScopedCritSec scope(&cacheAccess);
     ReportIf(!entry);
     if (!entry) {
@@ -128,6 +129,9 @@ bool RenderCache::DropCacheEntry(BitmapCacheEntry* entry) {
     logvf("RenderCache::DropCacheEntry: dm: 0x%p, pageNo: %d, rotation: %d, zoom: %.2f\n", entry->dm, entry->pageNo,
           entry->rotation, entry->zoom);
 
+    cacheBytes -= entry->bytes;
+    UltraTrace(UltraEvent::CacheDrop, entry->dm->ultraDocId, 0, entry->traceRequest, entry->pageNo,
+               (i64)reason, entry->bytes, cacheBytes, cacheCount - 1, entry->tile.res);
     delete entry;
 
     // fast removal by replacing freed item with the item at the end
@@ -147,7 +151,7 @@ bool RenderCache::DropCacheEntry(BitmapCacheEntry* entry) {
 
 static bool FreeIfFull(RenderCache* rc, const PageRenderRequest& req) {
     int n = rc->cacheCount;
-    if (n < MAX_BITMAPS_CACHED) {
+    if (n < kStandardBitmapLimit) {
         return true;
     }
 
@@ -156,7 +160,7 @@ static bool FreeIfFull(RenderCache* rc, const PageRenderRequest& req) {
     for (int i = 0; i < n; i++) {
         auto entry = rc->cache[i];
         if (entry->dm == dm && !dm->PageVisibleNearby(entry->pageNo)) {
-            bool didDrop = rc->DropCacheEntry(entry);
+            bool didDrop = rc->DropCacheEntry(entry, UltraReason::Capacity);
             if (didDrop) {
                 return true;
             }
@@ -173,7 +177,7 @@ static bool FreeIfFull(RenderCache* rc, const PageRenderRequest& req) {
             // in a different window, but it's harder to detect
             continue;
         }
-        bool didDrop = rc->DropCacheEntry(entry);
+        bool didDrop = rc->DropCacheEntry(entry, UltraReason::Capacity);
         if (didDrop) {
             return true;
         }
@@ -181,27 +185,81 @@ static bool FreeIfFull(RenderCache* rc, const PageRenderRequest& req) {
     return false;
 }
 
+// Called with cacheAccess held. Borrowed bitmaps stay charged and cannot be evicted.
+bool RenderCache::EvictColdBitmap(UltraReason reason) {
+    BitmapCacheEntry* victim = nullptr;
+    UltraBitmapRank victimRank{};
+    for (int i = 0; i < cacheCount; ++i) {
+        auto entry = cache[i];
+        DisplayModel* dm = entry->dm;
+        const bool selected = cacheViewStamp && dm->ultraCacheViewStamp == cacheViewStamp;
+        const int first = dm->ultraCacheFirst;
+        const int last = dm->ultraCacheLast;
+        const bool onScreen = selected && dm->ultraCacheExposed && entry->pageNo >= first && entry->pageNo <= last;
+        if (entry->refs != 1 || (onScreen && !entry->outOfDate)) {
+            continue;
+        }
+        const auto rank = UltraRankBitmap(selected, dm == primaryView, dm->ultraCacheLastSelected, first, last,
+                                          entry->pageNo, entry->outOfDate, entry->lastPaint);
+        if (!victim || rank < victimRank) {
+            victim = entry;
+            victimRank = rank;
+        }
+    }
+    return victim && DropCacheEntry(victim, reason);
+}
+
+static u64 BitmapBytes(RenderedBitmap* bmp) {
+    BITMAP bm{};
+    if (bmp && bmp->GetBitmap() && GetObjectW(bmp->GetBitmap(), sizeof(bm), &bm) == sizeof(bm)) {
+        return (u64)bm.bmWidthBytes * bm.bmHeight;
+    }
+    if (!bmp) {
+        return 0;
+    }
+    auto size = bmp->GetSize();
+    return (u64)std::max(0, size.dx) * std::max(0, size.dy) * 4;
+}
+
 void RenderCache::Add(PageRenderRequest& req, RenderedBitmap* bmp) {
     ScopedCritSec scope(&cacheAccess);
-    ReportIf(!req.dm);
-
     req.rotation = NormalizeRotation(req.rotation);
-    ReportIf(cacheCount > MAX_BITMAPS_CACHED);
+    const u64 bytes = BitmapBytes(bmp);
 
-    /* It's possible there still is a cached bitmap with different zoom/rotation */
+    // Replace a previous raster for this tile. Reload and color invalidation
+    // use the same upstream cache key and lifetime synchronization.
     FreePage(req.dm, req.pageNo, &req.tile);
 
-    bool hasSpace = FreeIfFull(this, req);
-    ReportIf(!hasSpace); // TODO: FreeIfFull() might actually fail to free
-    ReportIf(cacheCount > MAX_BITMAPS_CACHED);
+    if (ultraMode) {
+        if (!req.speculative) {
+            while ((cacheCount == kUltraBitmapLimit || (cacheLimit && cacheBytes + bytes > cacheLimit)) &&
+                   EvictColdBitmap()) {
+            }
+        }
+        if (cacheCount == kUltraBitmapLimit || (req.speculative && cacheLimit && cacheBytes + bytes > cacheLimit)) {
+            UltraTrace(UltraEvent::CacheStore, req.dm->ultraDocId, req.viewId, req.traceId, req.pageNo, 0, cacheBytes,
+                       cacheCount, req.speculative, (i64)UltraReason::Capacity);
+            delete bmp;
+            return;
+        }
+    } else if (!FreeIfFull(this, req)) {
+        UltraTrace(UltraEvent::CacheStore, req.dm->ultraDocId, req.viewId, req.traceId, req.pageNo, 0, cacheBytes,
+                   cacheCount, req.speculative, (i64)UltraReason::Capacity);
+        delete bmp;
+        return;
+    }
 
-    // Copy the PageRenderRequest as it will be reused
     auto entry = new BitmapCacheEntry(req.dm, req.pageNo, req.rotation, req.zoom, req.tile, bmp);
+    entry->bytes = bytes;
+    entry->lastPaint = req.speculative ? 0 : GetTickCount64();
+    entry->traceRequest = req.traceId;
+    entry->prefetched = req.speculative;
     entry->cacheIdx = cacheCount;
-    cache[cacheCount] = entry;
-    cacheCount++;
-
-    // LogCacheSize();
+    cache[cacheCount++] = entry;
+    cacheBytes += bytes;
+    UltraTrace(UltraEvent::CacheStore, req.dm->ultraDocId, req.viewId, req.traceId, req.pageNo, bytes, cacheBytes,
+               cacheCount, req.speculative, (i64)(bmp && bmp->IsValid() ? UltraReason::Ready : UltraReason::RenderFailed),
+               req.tile.res);
 }
 
 static RectF GetTileRect(RectF pagerect, TilePosition tile) {
@@ -288,6 +346,9 @@ void RenderCache::FreePage(DisplayModel* dm, int pageNo, TilePosition* tile) {
 void RenderCache::FreeForDisplayModel(DisplayModel* dm) {
     logvf("RenderCache::FreeForDisplayModel: dm: 0x%p\n", dm);
     ScopedCritSec scope(&cacheAccess);
+    if (primaryView == dm) {
+        primaryView = nullptr;
+    }
     // must go from end becaues freeing changes the cache
     for (int i = cacheCount - 1; i >= 0; i--) {
         BitmapCacheEntry* entry = cache[i];
@@ -317,6 +378,10 @@ void RenderCache::FreeNotVisible() {
 // keep the cached bitmaps for visible pages to avoid flickering during a reload.
 // mark invisible pages as out-of-date to prevent inconsistencies
 void RenderCache::KeepForDisplayModel(DisplayModel* oldDm, DisplayModel* newDm) {
+    if (gGlobalPrefs->ultraCacheEnabled || gGlobalPrefs->ultraMissedPageWarning) {
+        FreeForDisplayModel(oldDm);
+        return;
+    }
     ScopedCritSec scope(&cacheAccess);
     for (int i = 0; i < cacheCount; i++) {
         BitmapCacheEntry* entry = cache[i];
@@ -355,9 +420,12 @@ void RenderCache::Invalidate(DisplayModel* dm, int pageNo, RectF rect) {
 
 // determine the count of tiles required for a page at a given zoom level
 USHORT RenderCache::GetTileRes(DisplayModel* dm, int pageNo) const {
+    return GetTileRes(dm, pageNo, dm->GetZoomReal(pageNo));
+}
+
+USHORT RenderCache::GetTileRes(DisplayModel* dm, int pageNo, float zoom) const {
     auto engine = dm->GetEngine();
     RectF mediabox = engine->PageMediabox(pageNo);
-    float zoom = dm->GetZoomReal(pageNo);
     float zoomVirt = dm->GetZoomVirtual();
     Rect viewPort = dm->GetViewPort();
     int rotation = dm->GetRotation();
@@ -427,7 +495,272 @@ bool RenderCache::ReduceTileSize() {
     return true;
 }
 
+constexpr u64 kMiB = 1024ull * 1024ull;
+
+static u64 MemoryReserve(const MEMORYSTATUSEX& memory) {
+    const u64 configured = (u64)std::clamp(gGlobalPrefs->ultraReserveMiB, 0, 262144) * kMiB;
+    const u64 automatic = std::max(2048 * kMiB, memory.ullTotalPhys / 8);
+    return std::min(configured ? configured : automatic, memory.ullTotalPhys / 3);
+}
+
+void RenderCache::MaintainUltraCache(DisplayModel* dm, const UltraCacheView* views, size_t count, u64 standDownAt) {
+    const u64 now = GetTickCount64();
+    if (now - lastMaintenance < 1000) {
+        return;
+    }
+    lastMaintenance = now;
+    ScopedCritSec requestLock(&requestAccess);
+    ScopedCritSec cacheLock(&cacheAccess);
+    const u64 previousStamp = cacheViewStamp++;
+    for (size_t i = 0; i < count; ++i) {
+        const auto& view = views[i];
+        DisplayModel* selected = view.dm;
+        if (!selected->ultraCacheLastSelected || selected->ultraCacheViewStamp != previousStamp ||
+            (selected == dm && selected != primaryView)) {
+            selected->ultraCacheLastSelected = now;
+        }
+        selected->ultraCacheViewStamp = cacheViewStamp;
+        selected->ultraCacheExposed = view.exposed;
+        selected->ultraCacheFirst = view.first;
+        selected->ultraCacheLast = view.last;
+    }
+    primaryView = dm;
+    ultraMode = gGlobalPrefs->ultraCacheEnabled && sizeof(void*) == 8;
+    if (!ultraMode) {
+        while (cacheCount > kStandardBitmapLimit && EvictColdBitmap()) {
+        }
+        return;
+    }
+
+    MEMORYSTATUSEX memory{};
+    memory.dwLength = sizeof(memory);
+    if (!GlobalMemoryStatusEx(&memory)) {
+        pressureUntil = now + 5000;
+        if (dm) {
+            dm->RecordUltraPrefetch(UltraReason::MemoryUnavailable);
+        }
+        return;
+    }
+
+    const u64 configured = (u64)std::clamp(gGlobalPrefs->ultraCacheMiB, 0, 262144) * kMiB;
+    cacheLimit = configured ? configured : std::min(12288 * kMiB, memory.ullTotalPhys / 8);
+    const u64 reserve = MemoryReserve(memory);
+    const u64 commitReserve = std::min(1024 * kMiB, reserve);
+    const u64 shortfall = std::max(reserve > memory.ullAvailPhys ? reserve - memory.ullAvailPhys : 0,
+                                   commitReserve > memory.ullAvailPageFile ? commitReserve - memory.ullAvailPageFile : 0);
+    const DWORD gdiObjects = GetGuiResources(GetCurrentProcess(), GR_GDIOBJECTS);
+    const bool gdiPressure = gdiObjects >= 7000;
+    UltraReason trimReason = UltraReason::Capacity;
+    u64 target = cacheLimit;
+    if (shortfall || gdiPressure) {
+        trimReason = UltraReason::PressureTrim;
+        pressureUntil = now + 5000;
+        const u64 release = std::max(shortfall, 128 * kMiB);
+        target = cacheBytes > release ? std::min(target, cacheBytes - release) : 0;
+    }
+
+    const bool standingDown = standDownAt && now >= standDownAt;
+    if (standingDown) {
+        if (trimReason == UltraReason::Capacity) {
+            trimReason = UltraReason::IdleTrim;
+        }
+        if (idleTrimStart != standDownAt) {
+            idleTrimStart = standDownAt;
+            idleBaselineBytes = cacheBytes;
+        }
+        constexpr u64 timeMs[] = {0, 120000, 420000, 1020000, 1620000};
+        constexpr u64 retainPermille[] = {1000, 500, 250, 125, 0};
+        const u64 elapsed = now - standDownAt;
+        u64 retain = 0;
+        for (size_t i = 1; i < dimof(timeMs); ++i) {
+            if (elapsed < timeMs[i]) {
+                retain = retainPermille[i - 1] - (retainPermille[i - 1] - retainPermille[i]) *
+                         (elapsed - timeMs[i - 1]) / (timeMs[i] - timeMs[i - 1]);
+                break;
+            }
+        }
+        target = std::min(target, idleBaselineBytes * retain / 1000);
+    } else {
+        idleTrimStart = 0;
+    }
+
+    const bool pausePrefetch = !dm || now < pressureUntil || standingDown;
+    const auto stopReason = now < pressureUntil ? UltraReason::Pressure :
+                            standingDown ? UltraReason::Idle : UltraReason::Inactive;
+    int next = 0;
+    for (int i = 0; i < requestCount; ++i) {
+        auto& queued = requests[i];
+        if (queued.speculative && (pausePrefetch || queued.dm != dm)) {
+            UltraTrace(UltraEvent::QueueDrop, queued.dm->ultraDocId, queued.viewId, queued.traceId, queued.pageNo,
+                       (i64)stopReason, 1);
+        } else {
+            requests[next++] = queued;
+        }
+    }
+    requestCount = next;
+    if (curReq && curReq->speculative && (pausePrefetch || curReq->dm != dm)) {
+        DisplayModel* pending = curReq->dm;
+        const bool exposed = pending->ultraCacheViewStamp == cacheViewStamp && pending->ultraCacheExposed;
+        if (!exposed || curReq->pageNo < pending->ultraCacheFirst || curReq->pageNo > pending->ultraCacheLast) {
+            AbortCurrentRequest();
+        }
+    }
+    for (int i = 0; i < 32 && cacheBytes > target && EvictColdBitmap(trimReason); ++i) {
+    }
+    UltraTrace(UltraEvent::CacheState, dm ? dm->ultraDocId : 0, dm ? dm->ultraViewId : 0, 0, 0, cacheBytes, target,
+               cacheCount, memory.ullAvailPhys, memory.ullAvailPageFile, gdiObjects);
+}
+
+UltraCacheStatus RenderCache::GetUltraCacheStatus(DisplayModel* dm) {
+    UltraCacheStatus status;
+    const int rotation = NormalizeRotation(dm->GetRotation());
+    {
+        ScopedCritSec lock(&requestAccess);
+        const auto addPending = [&](const PageRenderRequest& req) {
+            if (req.dm == dm && req.rotation == rotation && !req.abort) {
+                status.pendingPages.push_back(req.pageNo);
+                status.warming |= req.speculative;
+            }
+        };
+        if (curReq) {
+            addPending(*curReq);
+        }
+        for (int i = 0; i < requestCount; ++i) {
+            addPending(requests[i]);
+        }
+    }
+    std::sort(status.pendingPages.begin(), status.pendingPages.end());
+
+    struct CachedTile {
+        int page;
+        float zoom;
+        USHORT res;
+    };
+    Vec<CachedTile> tiles;
+    {
+        ScopedCritSec lock(&cacheAccess);
+        for (int i = 0; i < cacheCount; ++i) {
+            auto* entry = cache[i];
+            if (entry->dm == dm && entry->rotation == rotation && !entry->outOfDate && entry->bitmap &&
+                entry->bitmap->IsValid()) {
+                tiles.Append({entry->pageNo, entry->zoom, entry->tile.res});
+            }
+        }
+    }
+    if (tiles.empty()) {
+        return status;
+    }
+    // Resolve the current zoom and tile layout once per page, outside the cache lock.
+    // Add() maintains one entry for each tile position.
+    std::sort(tiles.begin(), tiles.end(), [](const CachedTile& a, const CachedTile& b) { return a.page < b.page; });
+    for (size_t first = 0, end = 0; first < tiles.size(); first = end) {
+        const int page = tiles[first].page;
+        const float zoom = dm->GetZoomReal(page, true);
+        const USHORT res = zoom == kInvalidZoom ? INVALID_TILE_RES : GetTileRes(dm, page, zoom);
+        int matching = 0;
+        for (end = first; end < tiles.size() && tiles[end].page == page; ++end) {
+            matching += tiles[end].zoom == zoom && tiles[end].res == res;
+        }
+        if (res <= 6 && matching == (1 << (2 * res))) {
+            status.readyPages.push_back(page);
+        } else if (matching > 0) {
+            status.partialPages.push_back(page);
+        }
+    }
+    return status;
+}
+
+bool RenderCache::PrefetchSpread(DisplayModel* dm, int first, int last) {
+    if (!cacheLimit || GetTickCount64() < pressureUntil || dm->pauseRendering) {
+        dm->RecordUltraPrefetch(!cacheLimit ? UltraReason::MemoryUnavailable : dm->pauseRendering ?
+                                                                                   UltraReason::Inactive :
+                                                                                   UltraReason::Pressure, first);
+        return false;
+    }
+    ScopedCritSec requestLock(&requestAccess);
+    if (requestCount || curReq) {
+        dm->RecordUltraPrefetch(UltraReason::Busy, first, requestCount);
+        return false;
+    }
+    ScopedCritSec cacheLock(&cacheAccess);
+
+    struct Prospect {
+        int page;
+        float zoom;
+        TilePosition tile;
+    };
+    Prospect work[MAX_PAGE_REQUESTS];
+    int count = 0;
+    u64 estimate = 0;
+    const int rotation = NormalizeRotation(dm->GetRotation());
+    for (int page = first; page <= last; ++page) {
+        const USHORT res = GetTileRes(dm, page);
+        if (res > 1) {
+            dm->RecordUltraPrefetch(UltraReason::HighZoom, page, res);
+            // At very high zoom, only demand-render the visible tiles.
+            return true;
+        }
+        const float zoom = dm->GetZoomReal(page);
+        for (USHORT row = 0; row < (1 << res); ++row) {
+            for (USHORT col = 0; col < (1 << res); ++col) {
+                TilePosition tile(res, row, col);
+                if (Exists(dm, page, rotation, zoom, &tile)) {
+                    continue;
+                }
+                Rect pixels = GetTileRectDevice(dm->GetEngine(), page, rotation, zoom, tile);
+                if (pixels.dx <= 0 || pixels.dy <= 0 || pixels.dx > 16000 || pixels.dy > 16000) {
+                    dm->RecordUltraPrefetch(UltraReason::InvalidSize, page);
+                    return true;
+                }
+                // Reserve conservatively for both the cached DIB and temporary raster.
+                estimate += (u64)(pixels.dx + 2) * (pixels.dy + 2) * 4;
+                ReportIf(count >= dimof(work));
+                if (count == dimof(work)) {
+                    return true;
+                }
+                work[count++] = {page, zoom, tile};
+            }
+        }
+    }
+    if (!count) {
+        return true;
+    }
+
+    MEMORYSTATUSEX memory{};
+    memory.dwLength = sizeof(memory);
+    if (cacheBytes + estimate > cacheLimit || cacheCount + count > kUltraBitmapLimit) {
+        dm->RecordUltraPrefetch(UltraReason::BitmapBudget, first, estimate);
+        return false;
+    }
+    if (GetGuiResources(GetCurrentProcess(), GR_GDIOBJECTS) + count >= 7000) {
+        dm->RecordUltraPrefetch(UltraReason::HandleBudget, first);
+        return false;
+    }
+    if (!GlobalMemoryStatusEx(&memory)) {
+        dm->RecordUltraPrefetch(UltraReason::MemoryUnavailable, first);
+        return false;
+    }
+    const u64 reserve = MemoryReserve(memory);
+    if (memory.ullAvailPhys < reserve + estimate * 2 ||
+        memory.ullAvailPageFile < std::min(1024 * kMiB, reserve) + estimate * 2) {
+        pressureUntil = GetTickCount64() + 5000;
+        dm->RecordUltraPrefetch(UltraReason::Pressure, first, estimate);
+        return false;
+    }
+    dm->RecordUltraPrefetch(UltraReason::Ready, first, count);
+    UltraTrace(UltraEvent::PrefetchBatch, dm->ultraDocId, dm->ultraViewId, 0, first, last, count, estimate, cacheBytes,
+               cacheLimit, dm->ultraDirection);
+    for (int i = count - 1; i >= 0; --i) {
+        auto& item = work[i];
+        Render(dm, item.page, rotation, item.zoom, &item.tile, nullptr, nullptr, true);
+    }
+    return false; // Recheck this spread once all queued tiles have completed.
+}
+
 void RenderCache::RequestRendering(DisplayModel* dm, int pageNo) {
+    if (dm->pauseRendering) {
+        return;
+    }
     TilePosition tile(GetTileRes(dm, pageNo), 0, 0);
     // only honor the request if there's a good chance that the
     // rendered tile will actually be used
@@ -444,6 +777,30 @@ void RenderCache::RequestRendering(DisplayModel* dm, int pageNo) {
     }
 }
 
+void RenderCache::DiscardOldVisibleRequests(DisplayModel* dm, int first, int last) {
+    ScopedCritSec scope(&requestAccess);
+    {
+        ScopedCritSec cacheLock(&cacheAccess);
+        dm->ultraCacheFirst = first;
+        dm->ultraCacheLast = last;
+    }
+    const int rotation = NormalizeRotation(dm->GetRotation());
+    int retained = 0;
+    for (int i = 0; i < requestCount; ++i) {
+        auto& req = requests[i];
+        const bool oldView = req.dm == dm && !req.renderCb && !req.speculative &&
+                             (req.pageNo < first || req.pageNo > last ||
+                              req.rotation != rotation || req.zoom != dm->GetZoomReal(req.pageNo));
+        if (oldView) {
+            UltraTrace(UltraEvent::QueueDrop, dm->ultraDocId, req.viewId, req.traceId, req.pageNo,
+                       (i64)UltraReason::Stale, 0);
+        } else {
+            requests[retained++] = req;
+        }
+    }
+    requestCount = retained;
+}
+
 /* Render a bitmap for page <pageNo> in <dm>. */
 void RenderCache::RequestRendering(DisplayModel* dm, int pageNo, TilePosition tile, bool clearQueueForPage) {
     logvf("RenderCache::RequestRendering: pageNo %d\n", pageNo);
@@ -457,7 +814,11 @@ void RenderCache::RequestRendering(DisplayModel* dm, int pageNo, TilePosition ti
     float zoom = dm->GetZoomReal(pageNo);
 
     if (curReq && (curReq->pageNo == pageNo) && (curReq->dm == dm) && (curReq->tile == tile)) {
-        if ((curReq->zoom == zoom) && (curReq->rotation == rotation)) {
+        if (!curReq->abort && curReq->zoom == zoom && curReq->rotation == rotation) {
+            if (curReq->speculative && curReq->viewId != dm->ultraViewId) {
+                UltraTrace(UltraEvent::QueuePromote, dm->ultraDocId, dm->ultraViewId, curReq->traceId, pageNo, 1,
+                           curReq->viewId);
+            }
             /* we're already rendering exactly the same page */
             return;
         }
@@ -475,6 +836,13 @@ void RenderCache::RequestRendering(DisplayModel* dm, int pageNo, TilePosition ti
         PageRenderRequest* req = &(requests[i]);
         if ((req->pageNo == pageNo) && (req->dm == dm) && (req->tile == tile)) {
             if ((req->zoom == zoom) && (req->rotation == rotation)) {
+                if (req->speculative && req->viewId != dm->ultraViewId) {
+                    UltraTrace(UltraEvent::QueuePromote, dm->ultraDocId, dm->ultraViewId, req->traceId, pageNo, 0,
+                               req->viewId);
+                }
+                if (req->speculative && dm->PageVisible(pageNo)) {
+                    req->speculative = false;
+                }
                 /* Request with exactly the same parameters already queued for
                    rendering. Move it to the top of the queue so that it'll
                    be rendered faster. */
@@ -483,10 +851,13 @@ void RenderCache::RequestRendering(DisplayModel* dm, int pageNo, TilePosition ti
                 requests[requestCount - 1] = *req;
                 *req = tmp;
             } else {
-                /* There was a request queued for the same page but with different
-                   zoom or rotation, so only replace this request */
-                req->zoom = zoom;
-                req->rotation = rotation;
+                // Replace the complete request. Its clip rectangle and priority
+                // belong to the old zoom or rotation too.
+                UltraTrace(UltraEvent::QueueDrop, dm->ultraDocId, req->viewId, req->traceId, pageNo,
+                           (i64)UltraReason::Stale, req->speculative);
+                memmove(req, req + 1, sizeof(PageRenderRequest) * (requestCount - i - 1));
+                --requestCount;
+                break;
             }
             return;
         }
@@ -510,7 +881,7 @@ void RenderCache::Render(DisplayModel* dm, int pageNo, int rotation, float zoom,
 }
 
 bool RenderCache::Render(DisplayModel* dm, int pageNo, int rotation, float zoom, TilePosition* tile, RectF* pageRect,
-                         const OnBitmapRendered* renderCb) {
+                         const OnBitmapRendered* renderCb, bool speculative) {
     logvf("RenderCache::Render: pageNo %d\n", pageNo);
     ReportIf(!dm);
     if (!dm || dm->pauseRendering) {
@@ -523,10 +894,20 @@ bool RenderCache::Render(DisplayModel* dm, int pageNo, int rotation, float zoom,
     }
 
     ScopedCritSec scope(&requestAccess);
+    if (!speculative && curReq && !curReq->renderCb) {
+        const bool replacesSpeculation = curReq->speculative && curReq->dm != dm;
+        const bool leftPage = curReq->dm == dm && !dm->PageVisible(curReq->pageNo);
+        if (replacesSpeculation || (leftPage && (curReq->speculative || (ultraMode && dm->PageVisible(pageNo))))) {
+            AbortCurrentRequest();
+        }
+    }
     PageRenderRequest* newRequest;
 
     /* add request to the queue */
     if (requestCount == MAX_PAGE_REQUESTS) {
+        auto& old = requests[0];
+        UltraTrace(UltraEvent::QueueDrop, old.dm->ultraDocId, old.viewId, old.traceId, old.pageNo,
+                   (i64)UltraReason::QueueFull, old.speculative);
         /* queue is full -> remove the oldest items on the queue */
         if (requests[0].renderCb) {
             requests[0].renderCb->Call(nullptr);
@@ -554,9 +935,18 @@ bool RenderCache::Render(DisplayModel* dm, int pageNo, int rotation, float zoom,
         CrashMe();
     }
     newRequest->abort = false;
+    newRequest->speculative = speculative;
+    newRequest->firstView = !speculative && tile && tile->res == 0 && !dm->ultraInitialViewReady &&
+                            dm->PageVisible(pageNo);
     newRequest->abortCookie = nullptr;
     newRequest->timestamp = GetTickCount();
     newRequest->renderCb = renderCb;
+    newRequest->traceId = UltraNextRequestId();
+    newRequest->viewId = dm->ultraViewId;
+    newRequest->queuedUs = newRequest->traceId ? UltraNowUs() : 0;
+    UltraTrace(UltraEvent::QueueSubmit, dm->ultraDocId, newRequest->viewId, newRequest->traceId, pageNo, speculative,
+               requestCount, tile ? tile->res : -1, tile ? tile->row : -1, tile ? tile->col : -1,
+               (i64)((double)zoom * 1000000.0));
 
     SetEvent(startRendering);
 
@@ -591,6 +981,11 @@ bool RenderCache::GetNextRequest(PageRenderRequest* req) {
     requestCount--;
     *req = requests[requestCount];
     curReq = req;
+    if (req->traceId) {
+        UltraTrace(UltraEvent::QueueStart, req->dm->ultraDocId, req->viewId, req->traceId, req->pageNo,
+                   UltraNowUs() - req->queuedUs, req->speculative, requestCount,
+                   req->tile.res, req->tile.row, req->tile.col);
+    }
     ReportIf(requestCount < 0);
     ReportIf(req->abort);
 
@@ -638,11 +1033,13 @@ void RenderCache::ClearQueueForDisplayModel(DisplayModel* dm, int pageNo, TilePo
     for (int i = 0; i < reqCount; i++) {
         PageRenderRequest* req = &(requests[i]);
         bool shouldRemove = req->dm == dm && (pageNo == kInvalidPageNo || req->pageNo == pageNo) &&
-                            (!tile || req->tile.res != tile->res || !IsTileVisible(dm, req->pageNo, *tile, 0.5));
+                            (!tile || req->tile.res != tile->res || !IsTileVisible(dm, req->pageNo, req->tile, 0.5));
         if (i != curPos) {
             requests[curPos] = requests[i];
         }
         if (shouldRemove) {
+            UltraTrace(UltraEvent::QueueDrop, req->dm->ultraDocId, req->viewId, req->traceId, req->pageNo,
+                       (i64)(tile ? UltraReason::Stale : UltraReason::Cancelled), req->speculative);
             if (req->renderCb) {
                 req->renderCb->Call(nullptr);
             }
@@ -657,6 +1054,10 @@ void RenderCache::AbortCurrentRequest() {
     ScopedCritSec scope(&requestAccess);
     if (!curReq) {
         return;
+    }
+    if (!curReq->abort) {
+        UltraTrace(UltraEvent::RenderAbort, curReq->dm->ultraDocId, curReq->viewId, curReq->traceId, curReq->pageNo,
+                   curReq->speculative);
     }
     if (curReq->abortCookie) {
         curReq->abortCookie->Abort();
@@ -688,29 +1089,74 @@ static DWORD WINAPI RenderCacheThread(LPVOID data) {
             continue;
         }
 
-        if (!req.dm->PageVisibleNearby(req.pageNo) && !req.renderCb) {
+        if (!req.speculative && !req.dm->PageVisibleNearby(req.pageNo) && !req.renderCb) {
+            UltraTrace(UltraEvent::QueueDrop, req.dm->ultraDocId, req.viewId, req.traceId, req.pageNo,
+                       (i64)UltraReason::Stale, req.speculative);
             continue;
         }
 
         if (req.dm->pauseRendering) {
+            UltraTrace(UltraEvent::QueueDrop, req.dm->ultraDocId, req.viewId, req.traceId, req.pageNo,
+                       (i64)UltraReason::Inactive, req.speculative);
             if (req.renderCb) {
                 req.renderCb->Call(nullptr);
             }
             continue;
         }
 
-        // make sure that we have extracted page text for
-        // all rendered pages to allow text selection and
-        // searching without any further delays
-        if (!req.dm->textCache->HasTextForPage(req.pageNo)) {
+        EngineBase* engine = req.dm->GetEngine();
+        const bool reuseText = engine->ExtractsTextWhileRendering();
+        // MuPDF already traverses page content for links and image positions.
+        // Use those glyphs instead of doing another traversal before drawing.
+        const u64 beforeText = req.traceId ? UltraNowUs() : 0;
+        if (!reuseText && !req.speculative && !req.dm->textCache->HasTextForPage(req.pageNo)) {
             req.dm->textCache->GetTextForPage(req.pageNo);
         }
 
         ReportIf(req.abortCookie != nullptr);
-        EngineBase* engine = req.dm->GetEngine();
         RenderPageArgs args(req.pageNo, req.zoom, req.rotation, &req.pageRect, RenderTarget::View, &req.abortCookie);
+        args.abortAccess = &cache->requestAccess;
+        args.abortRequested = &req.abort;
+        PageText extractedText;
+        args.extractedText = reuseText && !req.renderCb ? &extractedText : nullptr;
+        args.reusePageContents = req.firstView;
+        UltraRasterTimings phases{};
+        if (req.traceId) {
+            phases.clock = UltraNowUs;
+            args.timings = &phases;
+        }
+        const u64 beforeRender = req.traceId ? UltraNowUs() : 0;
         auto timeStart = TimeGet();
+        if (req.speculative) {
+            SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_BELOW_NORMAL);
+        }
         bmp = engine->RenderPage(args);
+        const u64 renderedUs = req.traceId ? UltraNowUs() : 0;
+        if (req.speculative) {
+            SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_NORMAL);
+        }
+        if (extractedText.text) {
+            req.dm->textCache->TryStorePageText(req.pageNo, extractedText);
+        }
+        FreePageText(&extractedText);
+        ScopedCritSec requestLock(&cache->requestAccess);
+        const u64 afterRenderLock = req.traceId ? UltraNowUs() : 0;
+        const auto outcome = req.abort ? UltraReason::Cancelled :
+                             bmp && bmp->IsValid() ? UltraReason::Ready : UltraReason::RenderFailed;
+        if (req.traceId && phases.width > 0 && phases.height > 0) {
+            UltraTrace(UltraEvent::PageLoad, req.dm->ultraDocId, req.viewId, req.traceId, req.pageNo, phases.pageLoadUs,
+                       phases.pageLockUs, phases.metadataUs, phases.renderLockUs, req.speculative);
+            UltraTrace(UltraEvent::Raster, req.dm->ultraDocId, req.viewId, req.traceId, req.pageNo, phases.surfaceUs,
+                       phases.drawUs, phases.bitmapUs, phases.width, phases.height, req.speculative);
+        }
+        u64 colorUs = 0;
+        defer {
+            if (req.traceId) {
+                UltraTrace(UltraEvent::RenderDone, req.dm->ultraDocId, req.viewId, req.traceId, req.pageNo,
+                           renderedUs - beforeRender, beforeRender - beforeText, colorUs, (i64)outcome, req.speculative,
+                           afterRenderLock - renderedUs);
+            }
+        };
         if (req.abort) {
             delete bmp;
             if (req.renderCb) {
@@ -720,8 +1166,7 @@ static DWORD WINAPI RenderCacheThread(LPVOID data) {
         }
         auto durMs = TimeSinceInMs(timeStart);
         if (durMs > 100) {
-            auto path = engine->FilePath();
-            logfa("Slow rendering: %.2f ms, page: %d in '%s'\n", (float)durMs, req.pageNo, path);
+            logvf("Slow rendering: %.2f ms\n", (float)durMs);
         }
 
         if (req.renderCb) {
@@ -731,10 +1176,16 @@ static DWORD WINAPI RenderCacheThread(LPVOID data) {
         } else {
             // don't replace colors for individual images
             if (bmp && !engine->IsImageCollection()) {
+                const u64 beforeColors = req.traceId ? UltraNowUs() : 0;
                 UpdateBitmapColors(bmp->GetBitmap(), cache->textColor, cache->backgroundColor);
+                if (req.traceId) {
+                    colorUs = UltraNowUs() - beforeColors;
+                }
             }
             cache->Add(req, bmp);
-            req.dm->RepaintDisplay();
+            if (!req.speculative || req.dm->PageVisible(req.pageNo)) {
+                req.dm->RepaintDisplay();
+            }
         }
         ResetTempAllocator();
     }
@@ -748,11 +1199,14 @@ static DWORD WINAPI RenderCacheThread(LPVOID data) {
 int RenderCache::PaintTile(HDC hdc, Rect bounds, DisplayModel* dm, int pageNo, TilePosition tile, Rect tileOnScreen,
                            bool renderMissing, bool* renderOutOfDateCue, bool* renderedReplacement) {
     float zoom = dm->GetZoomReal(pageNo);
+    const bool trace = renderMissing && dm->ultraDocId;
+    const u64 lookupStarted = trace ? UltraNowUs() : 0;
     BitmapCacheEntry* entry = Find(dm, pageNo, dm->GetRotation(), zoom, &tile);
+    const bool exactMatch = entry && !entry->outOfDate;
     int renderDelay = 0;
 
     if (!entry) {
-        if (!isRemoteSession) {
+        if (!isRemoteSession && !gGlobalPrefs->ultraMissedPageWarning && !gGlobalPrefs->ultraCacheEnabled) {
             if (renderedReplacement) {
                 *renderedReplacement = true;
             }
@@ -765,6 +1219,12 @@ int RenderCache::PaintTile(HDC hdc, Rect bounds, DisplayModel* dm, int pageNo, T
     }
     RenderedBitmap* renderedBmp = entry ? entry->bitmap : nullptr;
     HBITMAP hbmp = renderedBmp ? renderedBmp->GetBitmap() : nullptr;
+    if (trace) {
+        const auto result = !entry ? UltraReason::CacheMiss : !hbmp ? UltraReason::RenderFailed :
+                            exactMatch ? UltraReason::CacheHit : UltraReason::Fallback;
+        UltraTrace(UltraEvent::TileLookup, dm->ultraDocId, dm->ultraViewId, entry ? entry->traceRequest : 0, pageNo,
+                   (i64)result, tile.res, tile.row, tile.col, entry && entry->prefetched, UltraNowUs() - lookupStarted);
+    }
 
     if (!hbmp) {
         if (entry && !(renderedBmp && ReduceTileSize())) {
@@ -779,7 +1239,9 @@ int RenderCache::PaintTile(HDC hdc, Rect bounds, DisplayModel* dm, int pageNo, T
         return renderDelay;
     }
 
+    const u64 blitStarted = trace ? UltraNowUs() : 0;
     HDC bmpDC = CreateCompatibleDC(hdc);
+    BOOL painted = FALSE;
     if (bmpDC) {
         Size bmpSize = renderedBmp->GetSize();
         int xSrc = -std::min(tileOnScreen.x, 0);
@@ -796,9 +1258,9 @@ int RenderCache::PaintTile(HDC hdc, Rect bounds, DisplayModel* dm, int pageNo, T
             ySrc = (int)(ySrc * factor);
             int dxSrc = (int)(bounds.dx * factor);
             int dySrc = (int)(bounds.dy * factor);
-            StretchBlt(hdc, xDst, yDst, dxDst, dyDst, bmpDC, xSrc, ySrc, dxSrc, dySrc, SRCCOPY);
+            painted = StretchBlt(hdc, xDst, yDst, dxDst, dyDst, bmpDC, xSrc, ySrc, dxSrc, dySrc, SRCCOPY);
         } else {
-            BitBlt(hdc, xDst, yDst, dxDst, dyDst, bmpDC, xSrc, ySrc, SRCCOPY);
+            painted = BitBlt(hdc, xDst, yDst, dxDst, dyDst, bmpDC, xSrc, ySrc, SRCCOPY);
         }
 
         SelectObject(bmpDC, prevBmp);
@@ -819,8 +1281,16 @@ int RenderCache::PaintTile(HDC hdc, Rect bounds, DisplayModel* dm, int pageNo, T
         ReportIf(renderedReplacement && !*renderedReplacement);
     }
 
+    if (painted) {
+        ScopedCritSec cacheLock(&cacheAccess);
+        entry->lastPaint = GetTickCount64();
+    }
+    if (trace) {
+        UltraTrace(UltraEvent::TileBlit, dm->ultraDocId, dm->ultraViewId, entry->traceRequest, pageNo,
+                   UltraNowUs() - blitStarted, bounds.dx, bounds.dy, painted != FALSE, entry->prefetched, exactMatch);
+    }
     DropCacheEntry(entry);
-    return 0;
+    return painted ? 0 : RENDER_DELAY_FAILED;
 }
 
 static int cmpTilePosition(const void* a, const void* b) {
@@ -829,7 +1299,7 @@ static int cmpTilePosition(const void* a, const void* b) {
 }
 
 int RenderCache::Paint(HDC hdc, Rect bounds, DisplayModel* dm, int pageNo, PageInfo* pageInfo,
-                       bool* renderOutOfDateCue) {
+                       bool* renderOutOfDateCue, bool* exactPaint) {
     ReportIf(!pageInfo->shown || 0.0 == pageInfo->visibleRatio);
 
 #if 0
@@ -855,6 +1325,9 @@ int RenderCache::Paint(HDC hdc, Rect bounds, DisplayModel* dm, int pageNo, PageI
         bool success = bmp && bmp->IsValid() && bmp->Blit(hdc, bounds);
         delete bmp;
 
+        if (exactPaint) {
+            *exactPaint = success;
+        }
         return success ? 0 : RENDER_DELAY_FAILED;
     }
 
@@ -866,10 +1339,13 @@ int RenderCache::Paint(HDC hdc, Rect bounds, DisplayModel* dm, int pageNo, PageI
         maxRes = targetRes;
     }
 
+    const bool exactOnly = gGlobalPrefs->ultraCacheEnabled || gGlobalPrefs->ultraMissedPageWarning;
     Vec<TilePosition> queue;
     queue.Append(TilePosition(0, 0, 0));
     int renderDelayMin = RENDER_DELAY_UNDEFINED;
     bool neededScaling = false;
+    int exactTiles = 0;
+    int exactPending = 0;
 
     while (queue.size() > 0) {
         TilePosition tile = queue.PopAt(0);
@@ -886,9 +1362,12 @@ int RenderCache::Paint(HDC hdc, Rect bounds, DisplayModel* dm, int pageNo, PageI
         }
 
         bool isTargetRes = tile.res == targetRes;
-        int renderDelay = PaintTile(hdc, isect, dm, pageNo, tile, tileOnScreen, isTargetRes, renderOutOfDateCue,
+        int renderDelay = RENDER_DELAY_UNDEFINED;
+        if (!exactOnly || isTargetRes) {
+            renderDelay = PaintTile(hdc, isect, dm, pageNo, tile, tileOnScreen, isTargetRes, renderOutOfDateCue,
                                     isTargetRes ? &neededScaling : nullptr);
-        if (!(isTargetRes && 0 == renderDelay) && tile.res < maxRes) {
+        }
+        if (!(isTargetRes && 0 == renderDelay) && tile.res < (exactOnly ? targetRes : maxRes)) {
             queue.Append(TilePosition(tile.res + 1, tile.row * 2, tile.col * 2));
             queue.Append(TilePosition(tile.res + 1, tile.row * 2, tile.col * 2 + 1));
             queue.Append(TilePosition(tile.res + 1, tile.row * 2 + 1, tile.col * 2));
@@ -896,6 +1375,12 @@ int RenderCache::Paint(HDC hdc, Rect bounds, DisplayModel* dm, int pageNo, PageI
         }
         if (isTargetRes && renderDelay != 0) {
             neededScaling = true;
+            if (exactPending != RENDER_DELAY_FAILED) {
+                exactPending = renderDelay == RENDER_DELAY_FAILED ? renderDelay : std::max(exactPending, renderDelay);
+            }
+        }
+        if (isTargetRes && renderDelay == 0) {
+            ++exactTiles;
         }
         if (renderDelay == RENDER_DELAY_FAILED || renderDelayMin == RENDER_DELAY_FAILED) {
             renderDelayMin = RENDER_DELAY_FAILED;
@@ -908,7 +1393,7 @@ int RenderCache::Paint(HDC hdc, Rect bounds, DisplayModel* dm, int pageNo, PageI
         }
     }
 
-    if (gConserveMemory) {
+    if (gConserveMemory && !gGlobalPrefs->ultraCacheEnabled) {
         if (!neededScaling) {
             if (renderOutOfDateCue) {
                 *renderOutOfDateCue = false;
@@ -921,6 +1406,12 @@ int RenderCache::Paint(HDC hdc, Rect bounds, DisplayModel* dm, int pageNo, PageI
         FreeNotVisible();
     }
 
+    if (exactPaint) {
+        *exactPaint = exactTiles > 0 && !neededScaling && renderDelayMin != RENDER_DELAY_FAILED;
+    }
+    if (exactOnly && exactPending != 0) {
+        return exactPending;
+    }
     return renderDelayMin;
 }
 

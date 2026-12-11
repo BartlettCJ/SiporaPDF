@@ -2,10 +2,12 @@
    License: GPLv3 */
 
 #include "utils/BaseUtil.h"
+#include "utils/Dpi.h"
 #include "wingui/DialogSizer.h"
 #include "utils/WinUtil.h"
 
 #include "Settings.h"
+#include "UltraRetention.h"
 #include "AppSettings.h"
 
 #include "GlobalPrefs.h"
@@ -113,11 +115,6 @@ static void SetDlgTemplateRtl(DLGTEMPLATE* tpl) {
     }
 }
 
-static int ToFontPointSize(int fontSize) {
-    int res = (fontSize * 72) / 96;
-    return res;
-}
-
 // https://stackoverflow.com/questions/14370238/can-i-dynamically-change-the-font-size-of-a-dialog-window-created-with-c-in-vi
 // TODO: if changing font name would have do more complicated dance of replacing
 // variable string in the middle of the struct
@@ -138,7 +135,6 @@ static void SetDlgTemplateExFont(DLGTEMPLATE* tmp, bool isRtl, int fontSize) {
     d = SkipSz(d);
     // WCHAR pointSize;
     WORD* wd = (WORD*)d;
-    fontSize = ToFontPointSize(fontSize);
     *wd = fontSize;
 }
 
@@ -151,13 +147,15 @@ DLGTEMPLATE* GetRtLDlgTemplate(int dlgId) {
 // creates a dialog box that dynamically gets a right-to-left layout if needed
 static INT_PTR CreateDialogBox(int dlgId, HWND parent, DLGPROC DlgProc, LPARAM data) {
     bool isRtl = IsUIRtl();
-    bool isDefaultFont = IsAppFontSizeDefault();
+    bool isDefaultFont = IsAppFontSizeDefault(parent);
     if (!isRtl && isDefaultFont) {
         return DialogBoxParam(nullptr, MAKEINTRESOURCE(dlgId), parent, DlgProc, data);
     }
 
     DLGTEMPLATE* tpl = DupTemplate(dlgId);
-    int fntSize = GetAppFontSize();
+    // Dialog templates use point sizes. Windows applies the monitor DPI to the
+    // template when creating the controls.
+    int fntSize = MulDiv(GetAppFontSize(parent), 72, std::max(96, DpiGet(parent)));
     if (isDefaultFont) {
         SetDlgTemplateRtl(tpl);
     } else {
@@ -761,6 +759,31 @@ static void RemoveDialogItem(HWND hDlg, int itemId, int prevId = 0) {
     MoveWindow(hDlg, dlgRc.x, dlgRc.y, dlgRc.dx, dlgRc.dy - shrink, TRUE);
 }
 
+static UINT RecoveryMinutes(int seconds, int minimum) {
+    return (UINT)((std::clamp(seconds, minimum, kUltraRecoveryMaxSeconds) + 59) / 60);
+}
+
+static bool ReadRecoveryMinutes(HWND hDlg, int id, UINT minimum, UINT* minutes) {
+    const UINT maximum = kUltraRecoveryMaxSeconds / 60;
+    WCHAR text[4]{};
+    const UINT length = GetDlgItemTextW(hDlg, id, text, dimof(text));
+    *minutes = 0;
+    bool valid = length >= 1 && length <= 2;
+    for (UINT i = 0; valid && i < length; ++i) {
+        valid = text[i] >= L'0' && text[i] <= L'9';
+        *minutes = *minutes * 10 + (text[i] - L'0');
+    }
+    if (valid && *minutes >= minimum && *minutes <= maximum) {
+        return true;
+    }
+    MessageBoxW(hDlg, ToWStrTemp(str::FormatTemp(_TRA("Enter a whole number from %u to %u minutes."), minimum, maximum)),
+                ToWStrTemp(_TRA("Cache recovery")), MB_OK | MB_ICONWARNING);
+    HWND edit = GetDlgItem(hDlg, id);
+    SetFocus(edit);
+    SendMessageW(edit, EM_SETSEL, 0, -1);
+    return false;
+}
+
 static INT_PTR CALLBACK Dialog_Settings_Proc(HWND hDlg, UINT msg, WPARAM wp, LPARAM lp) {
     GlobalPrefs* prefs;
 
@@ -793,11 +816,9 @@ static INT_PTR CALLBACK Dialog_Settings_Proc(HWND hDlg, UINT msg, WPARAM wp, LPA
                            prefs->rememberStatePerDocument ? BST_CHECKED : BST_UNCHECKED);
             EnableWindow(GetDlgItem(hDlg, IDC_REMEMBER_STATE_PER_DOCUMENT), prefs->rememberOpenedFiles);
             CheckDlgButton(hDlg, IDC_USE_TABS, prefs->useTabs ? BST_CHECKED : BST_UNCHECKED);
-            CheckDlgButton(hDlg, IDC_CHECK_FOR_UPDATES, prefs->checkForUpdates ? BST_CHECKED : BST_UNCHECKED);
-            EnableWindow(GetDlgItem(hDlg, IDC_CHECK_FOR_UPDATES), HasPermission(Perm::InternetAccess));
             CheckDlgButton(hDlg, IDC_REMEMBER_OPENED_FILES, prefs->rememberOpenedFiles ? BST_CHECKED : BST_UNCHECKED);
 
-            HwndSetText(hDlg, _TRA("SumatraPDF Options"));
+            HwndSetText(hDlg, _TRA("SiporaPDF Options"));
             HwndSetDlgItemText(hDlg, IDC_SECTION_VIEW, _TRA("View"));
             HwndSetDlgItemText(hDlg, IDC_DEFAULT_LAYOUT_LABEL, _TRA("Default &Layout:"));
             HwndSetDlgItemText(hDlg, IDC_DEFAULT_ZOOM_LABEL, _TRA("Default &Zoom:"));
@@ -806,8 +827,13 @@ static INT_PTR CALLBACK Dialog_Settings_Proc(HWND hDlg, UINT msg, WPARAM wp, LPA
                                _TRA("&Remember these settings for each document"));
             HwndSetDlgItemText(hDlg, IDC_SECTION_ADVANCED, _TRA("Advanced"));
             HwndSetDlgItemText(hDlg, IDC_USE_TABS, _TRA("Use &tabs"));
-            HwndSetDlgItemText(hDlg, IDC_CHECK_FOR_UPDATES, _TRA("Automatically check for &updates"));
             HwndSetDlgItemText(hDlg, IDC_REMEMBER_OPENED_FILES, _TRA("Remember &opened files"));
+            HwndSetDlgItemText(hDlg, IDC_SECTION_CACHE_RECOVERY, _TRA("Cache recovery (minutes)"));
+            HwndSetDlgItemText(hDlg, IDC_CACHE_IDLE_LABEL, _TRA("&Idle time before recovery (1-60)"));
+            HwndSetDlgItemText(hDlg, IDC_CACHE_GRACE_LABEL, _TRA("&Grace after focus loss or cover (5-60)"));
+            SetDlgItemInt(hDlg, IDC_CACHE_IDLE, RecoveryMinutes(prefs->ultraIdleSeconds, 5), FALSE);
+            SetDlgItemInt(hDlg, IDC_CACHE_GRACE, RecoveryMinutes(prefs->ultraBackgroundGraceSeconds,
+                                                               kUltraBackgroundMinSeconds), FALSE);
             HwndSetDlgItemText(hDlg, IDC_SECTION_INVERSESEARCH, _TRA("Set inverse search command-line"));
             HwndSetDlgItemText(hDlg, IDC_CMDLINE_LABEL,
                                _TRA("Enter the command-line to invoke when you double-click on the PDF document:"));
@@ -848,7 +874,7 @@ static INT_PTR CALLBACK Dialog_Settings_Proc(HWND hDlg, UINT msg, WPARAM wp, LPA
                     CbSetCurrentSelection(hwndComboBox, ind);
                 }
             } else {
-                RemoveDialogItem(hDlg, IDC_SECTION_INVERSESEARCH, IDC_SECTION_ADVANCED);
+                RemoveDialogItem(hDlg, IDC_SECTION_INVERSESEARCH, IDC_SECTION_CACHE_RECOVERY);
             }
 
             CenterDialog(hDlg);
@@ -858,8 +884,20 @@ static INT_PTR CALLBACK Dialog_Settings_Proc(HWND hDlg, UINT msg, WPARAM wp, LPA
 
         case WM_COMMAND:
             switch (LOWORD(wp)) {
-                case IDOK:
+                case IDOK: {
                     prefs = (GlobalPrefs*)GetWindowLongPtr(hDlg, GWLP_USERDATA);
+                    UINT idle = 0, grace = 0;
+                    if (!ReadRecoveryMinutes(hDlg, IDC_CACHE_IDLE, 1, &idle) ||
+                        !ReadRecoveryMinutes(hDlg, IDC_CACHE_GRACE, kUltraBackgroundMinSeconds / 60, &grace)) {
+                        return TRUE;
+                    }
+                    // Preserve advanced settings specified to the second unless the user changes the field.
+                    if (idle != RecoveryMinutes(prefs->ultraIdleSeconds, 5)) {
+                        prefs->ultraIdleSeconds = (int)idle * 60;
+                    }
+                    if (grace != RecoveryMinutes(prefs->ultraBackgroundGraceSeconds, kUltraBackgroundMinSeconds)) {
+                        prefs->ultraBackgroundGraceSeconds = (int)grace * 60;
+                    }
                     prefs->defaultDisplayModeEnum =
                         (DisplayMode)(SendDlgItemMessage(hDlg, IDC_DEFAULT_LAYOUT, CB_GETCURSEL, 0, 0) +
                                       (int)DisplayMode::Automatic);
@@ -869,7 +907,6 @@ static INT_PTR CALLBACK Dialog_Settings_Proc(HWND hDlg, UINT msg, WPARAM wp, LPA
                     prefs->rememberStatePerDocument =
                         (BST_CHECKED == IsDlgButtonChecked(hDlg, IDC_REMEMBER_STATE_PER_DOCUMENT));
                     prefs->useTabs = (BST_CHECKED == IsDlgButtonChecked(hDlg, IDC_USE_TABS));
-                    prefs->checkForUpdates = (BST_CHECKED == IsDlgButtonChecked(hDlg, IDC_CHECK_FOR_UPDATES));
                     prefs->rememberOpenedFiles = (BST_CHECKED == IsDlgButtonChecked(hDlg, IDC_REMEMBER_OPENED_FILES));
                     if (prefs->enableTeXEnhancements && CanAccessDisk()) {
                         char* tmp = HwndGetTextTemp(GetDlgItem(hDlg, IDC_CMDLINE));
@@ -878,6 +915,7 @@ static INT_PTR CALLBACK Dialog_Settings_Proc(HWND hDlg, UINT msg, WPARAM wp, LPA
                     }
                     EndDialog(hDlg, IDOK);
                     return TRUE;
+                }
 
                 case IDCANCEL:
                     EndDialog(hDlg, IDCANCEL);
@@ -891,7 +929,6 @@ static INT_PTR CALLBACK Dialog_Settings_Proc(HWND hDlg, UINT msg, WPARAM wp, LPA
 
                 case IDC_DEFAULT_SHOW_TOC:
                 case IDC_REMEMBER_STATE_PER_DOCUMENT:
-                case IDC_CHECK_FOR_UPDATES:
                     return TRUE;
             }
             break;

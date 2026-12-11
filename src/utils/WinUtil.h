@@ -222,7 +222,7 @@ struct DoubleBuffer {
     ~DoubleBuffer();
 
     HDC GetDC() const;
-    void Flush(HDC hdc) const;
+    bool Flush(HDC hdc) const;
 };
 
 class DeferWinPosHelper {

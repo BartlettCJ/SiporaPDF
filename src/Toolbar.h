@@ -2,6 +2,7 @@
    License: GPLv3 */
 
 struct MainWindow;
+struct DisplayModel;
 
 void CreateToolbar(MainWindow*);
 void ReCreateToolbar(MainWindow* win);
@@ -15,3 +16,5 @@ void SetToolbarButtonCheckedState(MainWindow*, int cmdId, bool isChecked);
 void ShowOrHideToolbar(MainWindow*);
 void UpdateToolbarState(MainWindow*);
 void UpdateToolbarAfterThemeChange(MainWindow*);
+void UpdateUltraCacheControl(MainWindow*, DisplayModel*, bool canWarm, bool recovering);
+bool DrawUltraCacheControl(MainWindow*, const DRAWITEMSTRUCT&);

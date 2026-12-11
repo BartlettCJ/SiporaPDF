@@ -557,7 +557,18 @@ const globalPrefs: Field[] = [
   mkComment(""),
   mkEmptyLine(),
 
-  mkField("CheckForUpdates", Bool, true, "if true, we check once a day if an update is available"),
+  mkField("CheckForUpdates", Bool, false, "Online updates are disabled in Ultra."),
+  mkField("UltraCacheEnabled", Bool, true, "Retain rendered pages and warm facing spreads."),
+  mkField("UltraCacheMiB", Int, 0, "Bitmap cache limit in MiB. Zero selects automatically."),
+  mkField("UltraReserveMiB", Int, 0, "Physical memory reserve in MiB. Zero selects automatically."),
+  mkField("UltraIdleSeconds", Int, 900, "Seconds of inactivity before cache stand-down."),
+  mkField("UltraBackgroundGraceSeconds", Int, 300, "Minimum time in seconds to retain the cache after losing focus or becoming covered. Range: 300 to 3600."),
+  mkField("UltraRetentionVersion", Int, 0, "Records migration from the old idle timeout."),
+  mkField("UltraPrefetchWholeDocument", Bool, true, "Warm the whole document when it fits."),
+  mkField("UltraMissedPageWarning", Bool, true, "Keep track of pages passed without being displayed."),
+  mkField("UltraUIScalePercent", Int, 100, "Application chrome scale from 75 to 250 percent, applied on restart."),
+  mkField("UltraAutoUIScale", Bool, true, "Increase the default UI scale on 4K displays."),
+  mkField("UltraDiagnostics", Bool, true, "Save bounded local performance traces. Changes apply on restart."),
   setVersion(
     setExpert(
       mkField(

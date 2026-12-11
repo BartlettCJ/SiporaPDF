@@ -13,6 +13,7 @@ struct DocumentTextCache {
     ~DocumentTextCache();
 
     bool HasTextForPage(int pageNo) const;
+    void TryStorePageText(int pageNo, PageText& text);
     const WCHAR* GetTextForPage(int pageNo, int* lenOut = nullptr, Rect** coordsOut = nullptr);
 };
 

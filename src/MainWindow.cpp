@@ -26,6 +26,7 @@
 #include "AppColors.h"
 #include "ChmModel.h"
 #include "DisplayModel.h"
+#include "RenderCache.h"
 #include "ProgressUpdateUI.h"
 #include "Notifications.h"
 #include "TextSelection.h"

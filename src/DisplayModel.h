@@ -55,6 +55,8 @@ struct TextSelection;
 struct TextSearch;
 struct TextSel;
 class Synchronizer;
+namespace ultra { class PresentationLedger; }
+enum class UltraReason;
 
 // TODO: in hindsight, zoomVirtual is not a good name since it's either
 // virtual zoom level OR physical zoom level. Would be good to find
@@ -136,7 +138,7 @@ struct DisplayModel : DocController {
 
     /* current rotation selected by user */
     int GetRotation() const;
-    float GetZoomReal(int pageNo) const;
+    float GetZoomReal(int pageNo, bool cachedLayoutOnly = false) const;
     void Relayout(float zoomVirtual, int rotation);
 
     Rect GetViewPort() const;
@@ -159,7 +161,7 @@ struct DisplayModel : DocController {
 
     void ScrollXTo(int xOff);
     void ScrollXBy(int dx);
-    void ScrollYTo(int yOff);
+    void ScrollYTo(int yOff, bool sequential = false);
     void ScrollYBy(int dy, bool changePage);
 
     int yOffset();
@@ -204,11 +206,37 @@ struct DisplayModel : DocController {
     void ChangeStartPage(int startPage);
     Point GetContentStart(int pageNo) const;
     void RecalcVisibleParts() const;
-    void RenderVisibleParts();
+    void RenderVisibleParts(bool sequential = false, u64 startedUs = 0);
+    void UltraWarm();
+    void UltraTouch();
+    void RecordUltraViewport(bool sequential, u64 startedUs);
+    void RecordUltraPrefetch(UltraReason reason, int first = 0, i64 details = 0);
+
+    ultra::PresentationLedger* ultraProof = nullptr;
+    u64 ultraDocId = 0;
+    u64 ultraViewId = 0;
+    u64 ultraViewStartUs = 0;
+    bool ultraViewPresented = false;
+    bool ultraInitialViewReady = false;
+    int ultraPrefetchReason = -1;
+    int ultraPrefetchPage = 0;
+    u64 ultraActivity = 0;
+    u64 ultraPrefetchAfter = 0;
+    // Cache-facing copy of the active-tab and visible-page state. Access is
+    // serialized by RenderCache::cacheAccess.
+    u64 ultraCacheViewStamp = 0;
+    u64 ultraCacheLastSelected = 0;
+    int ultraCacheFirst = 0;
+    int ultraCacheLast = 0;
+    bool ultraCacheExposed = false;
+    int ultraFirst = 0;
+    int ultraLast = 0;
+    int ultraDirection = 1;
+    i64 ultraPrefetchRank = 0;
     void AddNavPoint();
     RectF GetContentBox(int pageNo) const;
     void CalcZoomReal(float zoomVirtual);
-    void GoToPage(int pageNo, int scrollY, bool addNavPt = false, int scrollX = -1);
+    void GoToPage(int pageNo, int scrollY, bool addNavPt = false, int scrollX = -1, bool sequential = false);
     bool GoToPrevPage(int scrollY);
     int GetPageNextToPoint(Point pt) const;
 

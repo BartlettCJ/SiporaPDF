@@ -34,6 +34,9 @@ struct FzPageInfo {
     // if false, only loaded page (fast)
     // if true, loaded expensive info (extracted text etc.)
     bool fullyLoaded = false;
+    // Published after image positions are known. The UI can check tile layout
+    // while another page is being prepared on the render thread.
+    AtomicBool clipOptimized = 0;
 };
 
 class EngineMupdf : public EngineBase {
@@ -46,6 +49,7 @@ class EngineMupdf : public EngineBase {
     RectF PageContentBox(int pageNo, RenderTarget target = RenderTarget::View) override;
 
     RenderedBitmap* RenderPage(RenderPageArgs& args) override;
+    bool ExtractsTextWhileRendering() const override { return true; }
 
     RectF Transform(const RectF& rect, int pageNo, float zoom, int rotation, bool inverse = false) override;
 
@@ -106,7 +110,9 @@ class EngineMupdf : public EngineBase {
 
     FzPageInfo* GetFzPageInfoCanFail(int pageNo);
     FzPageInfo* GetFzPageInfoFast(int pageNo);
-    FzPageInfo* GetFzPageInfo(int pageNo, bool loadQuick, fz_cookie* cookie = nullptr);
+    FzPageInfo* GetFzPageInfo(int pageNo, bool loadQuick, fz_cookie* cookie = nullptr,
+                             UltraRasterTimings* timings = nullptr, PageText* extractedText = nullptr,
+                             fz_display_list** renderList = nullptr);
     fz_matrix viewctm(int pageNo, float zoom, int rotation);
     fz_matrix viewctm(fz_page* page, float zoom, int rotation) const;
     TocItem* BuildTocTree(TocItem* parent, fz_outline* outline, int& idCounter, bool isAttachment);

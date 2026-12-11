@@ -1006,7 +1006,7 @@ void CreateToc(MainWindow* win) {
     auto treeView = new TreeView();
     TreeView::CreateArgs args;
     args.parent = win->hwndTocBox;
-    args.font = GetAppTreeFont();
+    args.font = GetAppTreeFont(win->hwndFrame);
     args.fullRowSelect = true;
     args.exStyle = WS_EX_STATICEDGE;
     args.isRtl = IsUIRtl();

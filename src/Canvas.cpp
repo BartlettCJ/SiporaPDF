@@ -28,6 +28,8 @@
 #include "EngineAll.h"
 
 #include "DisplayModel.h"
+#include "UltraPresentation.h"
+#include "UltraRetention.h"
 #include "Theme.h"
 #include "GlobalPrefs.h"
 #include "RenderCache.h"
@@ -156,7 +158,12 @@ static void OnVScroll(MainWindow* win, WPARAM wp) {
 
         // Navigate to the target page
         if (targetPage != ctrl->CurrentPageNo()) {
-            ctrl->GoToPage(targetPage, true);
+            if (msg == SB_LINEUP || msg == SB_LINEDOWN || msg == SB_HALF_PAGEUP || msg == SB_HALF_PAGEDOWN ||
+                msg == SB_PAGEUP || msg == SB_PAGEDOWN) {
+                win->AsFixed()->GoToPage(targetPage, 0, false, -1, true);
+            } else {
+                ctrl->GoToPage(targetPage, true);
+            }
         }
         return;
     }
@@ -208,11 +215,13 @@ static void OnVScroll(MainWindow* win, WPARAM wp) {
     // If the position has changed or we're dealing with a touchpad scroll event,
     // scroll the window and update it
     if (si.nPos != currPos || msg == SB_THUMBTRACK) {
+        const bool sequential = msg != SB_THUMBTRACK && msg != SB_THUMBPOSITION && msg != SB_TOP && msg != SB_BOTTOM;
         if (gGlobalPrefs->smoothScroll) {
+            win->scrollTargetSequential = sequential;
             win->scrollTargetY = si.nPos;
             SetTimer(win->hwndCanvas, kSmoothScrollTimerID, USER_TIMER_MINIMUM, nullptr);
         } else {
-            win->AsFixed()->ScrollYTo(si.nPos);
+            win->AsFixed()->ScrollYTo(si.nPos, sequential);
         }
     }
 }
@@ -1204,7 +1213,20 @@ NO_INLINE static void PaintCurrentEditAnnotationMark(WindowTab* tab, HDC hdc, Di
     drawHandle(left, midY);
 }
 
-static bool DrawDocument(MainWindow* win, HDC hdc, RECT* rcArea) {
+struct UltraPaintReceipt {
+    int pageNo;
+    ultra::Presentation state;
+};
+
+struct UltraFrameTrace {
+    int visible = 0;
+    int exact = 0;
+    int changed = 0;
+    int failures = 0;
+};
+
+static bool DrawDocument(MainWindow* win, HDC hdc, RECT* rcArea, Vec<UltraPaintReceipt>& receipts,
+                         UltraFrameTrace* trace) {
     ReportIf(!win->AsFixed());
     if (!win->AsFixed()) {
         return false;
@@ -1291,8 +1313,10 @@ static bool DrawDocument(MainWindow* win, HDC hdc, RECT* rcArea) {
         GradientFill(hdc, tv, dimof(tv), gr, nMesh, GRADIENT_FILL_RECT_V);
     }
 
+    const bool strictProof = gGlobalPrefs->ultraCacheEnabled || gGlobalPrefs->ultraMissedPageWarning;
     bool rendering = false;
     Rect screen(Point(), dm->GetViewPort().Size());
+    const Rect dirty(rcArea->left, rcArea->top, rcArea->right - rcArea->left, rcArea->bottom - rcArea->top);
 
     bool isRtl = IsUIRtl();
     for (int pageNo = 1; pageNo <= dm->PageCount(); ++pageNo) {
@@ -1314,7 +1338,45 @@ static bool DrawDocument(MainWindow* win, HDC hdc, RECT* rcArea) {
         }
 
         bool renderOutOfDateCue = false;
-        int renderDelay = gRenderCache->Paint(hdc, bounds, dm, pageNo, pageInfo, &renderOutOfDateCue);
+        bool exact = false;
+        int renderDelay = gRenderCache->Paint(hdc, bounds, dm, pageNo, pageInfo, &renderOutOfDateCue,
+                                              trace ? &exact : nullptr);
+        const Rect covered = bounds.Intersect(dirty);
+        if (trace) {
+            ++trace->visible;
+            trace->exact += exact && !renderOutOfDateCue;
+            trace->failures += renderDelay == RENDER_DELAY_FAILED;
+            trace->changed += !bounds.IsEmpty() && covered.dx == bounds.dx && covered.dy == bounds.dy;
+        }
+        if (dm->ultraProof && gGlobalPrefs->ultraMissedPageWarning) {
+            const i64 feasibleArea = (i64)std::min(screen.dx, pageInfo->pageOnScreen.dx) *
+                                     std::min(screen.dy, pageInfo->pageOnScreen.dy);
+            if (feasibleArea > 0 && (i64)covered.dx * covered.dy >= (feasibleArea + 4) / 5) {
+                auto state = ultra::Presentation::Pending;
+                if (renderDelay == RENDER_DELAY_FAILED) {
+                    state = ultra::Presentation::Failed;
+                } else if (renderDelay == 0 && !renderOutOfDateCue) {
+                    state = ultra::Presentation::FullQuality;
+                }
+                receipts.Append({pageNo, state});
+            }
+        }
+        if (strictProof && renderDelay != 0) {
+            RECT placeholder{bounds.x, bounds.y, bounds.x + bounds.dx, bounds.y + bounds.dy};
+            AutoDeleteBrush brush = CreateSolidBrush(colDocBg);
+            FillRect(hdc, &placeholder, brush);
+            HFONT font = GetDefaultGuiFontOfSize(DpiScale(win->hwndFrame, 14));
+            HGDIOBJ oldFont = SelectObject(hdc, font);
+            auto oldColor = SetTextColor(hdc, colDocTxt);
+            const char* format = renderDelay == RENDER_DELAY_FAILED ? _TRA("Page %d - rendering failed") :
+                                                                        _TRA("Page %d - rendering");
+            DrawCenteredText(hdc, bounds, str::FormatTemp(format, pageNo), isRtl);
+            SetTextColor(hdc, oldColor);
+            SelectObject(hdc, oldFont);
+            // A pending or failed page must replace the old spread immediately.
+            shouldPaint = true;
+            continue;
+        }
         if (renderDelay == 0 || renderDelay == RENDER_DELAY_FAILED) {
             shouldPaint = true;
         }
@@ -1384,6 +1446,13 @@ static bool DrawDocument(MainWindow* win, HDC hdc, RECT* rcArea) {
 
 static void OnPaintDocument(MainWindow* win) {
     auto t = TimeGet();
+    DisplayModel* dm = win->AsFixed();
+    const bool trace = dm && dm->ultraDocId;
+    const bool initialView = dm && !dm->ultraInitialViewReady;
+    const u64 started = trace ? UltraNowUs() : 0;
+    u64 flushUs = 0;
+    bool flushed = false;
+    UltraFrameTrace frame;
     PAINTSTRUCT ps;
     HDC hdc = BeginPaint(win->hwndCanvas, &ps);
 
@@ -1394,14 +1463,44 @@ static void OnPaintDocument(MainWindow* win) {
         case PM_WHITE_SCREEN:
             FillRect(hdc, &ps.rcPaint, GetStockBrush(WHITE_BRUSH));
             break;
-        default:
-            bool shouldPaint = DrawDocument(win, win->buffer->GetDC(), &ps.rcPaint);
-            if (!gNoFlickerRender || shouldPaint) {
-                win->buffer->Flush(hdc);
+        default: {
+            Vec<UltraPaintReceipt> receipts;
+            const u64 epoch = dm && dm->ultraProof ? dm->ultraProof->epoch() : 0;
+            bool shouldPaint = DrawDocument(win, win->buffer->GetDC(), &ps.rcPaint, receipts,
+                                            (trace || initialView) ? &frame : nullptr);
+            if (!gNoFlickerRender || shouldPaint || gGlobalPrefs->ultraCacheEnabled ||
+                gGlobalPrefs->ultraMissedPageWarning) {
+                const u64 beforeFlush = trace ? UltraNowUs() : 0;
+                flushed = win->buffer->Flush(hdc);
+                if (trace) {
+                    flushUs = UltraNowUs() - beforeFlush;
+                }
             }
+            if (flushed && epoch) {
+                for (const auto& item : receipts) {
+                    dm->ultraProof->receipt(epoch, item.pageNo, item.state);
+                }
+            }
+            break;
+        }
     }
 
     EndPaint(win->hwndCanvas, &ps);
+    const bool exactView = flushed && frame.visible > 0 && frame.visible == frame.exact &&
+                           frame.visible == frame.changed;
+    if (initialView && exactView) {
+        dm->ultraInitialViewReady = true;
+    }
+    if (trace && frame.visible) {
+        const u64 ended = UltraNowUs();
+        UltraTrace(UltraEvent::Frame, dm->ultraDocId, dm->ultraViewId, 0, dm->ultraFirst, ended - started, flushUs,
+                   frame.visible, frame.exact, frame.failures, flushed);
+        if (exactView && dm->ultraViewId && !dm->ultraViewPresented) {
+            dm->ultraViewPresented = true;
+            UltraTrace(UltraEvent::Presented, dm->ultraDocId, dm->ultraViewId, 0, dm->ultraFirst,
+                       ended - dm->ultraViewStartUs, ended - started, frame.visible, flushUs);
+        }
+    }
     if (gShowFrameRate) {
         win->frameRateWnd->ShowFrameRateDur(TimeSinceInMs(t));
     }
@@ -2192,6 +2291,209 @@ void ScheduleRepaint(MainWindow* win, int delayInMs) {
     uitask::Post(fn, nullptr);
 }
 
+struct UltraMonitorClip {
+    RECT canvas;
+    HRGN remaining;
+    HRGN part;
+    bool valid = true;
+};
+
+static BOOL CALLBACK AddVisibleMonitor(HMONITOR, HDC, RECT* monitor, LPARAM data) {
+    auto clip = reinterpret_cast<UltraMonitorClip*>(data);
+    RECT overlap{};
+    if (IntersectRect(&overlap, &clip->canvas, monitor)) {
+        clip->valid = SetRectRgn(clip->part, overlap.left, overlap.top, overlap.right, overlap.bottom) &&
+                      CombineRgn(clip->remaining, clip->remaining, clip->part, RGN_OR) != ERROR;
+    }
+    return clip->valid;
+}
+
+static bool IsUltraWindowOnDesktop(HWND hwnd) {
+    if (!IsWindowVisible(hwnd) || IsIconic(hwnd)) {
+        return false;
+    }
+    DWORD cloaked = 0;
+    return FAILED(dwm::GetWindowAttribute(hwnd, DWMWA_CLOAKED, &cloaked, sizeof(cloaked))) || !cloaked;
+}
+
+static bool IsUltraOpaqueWindow(HWND hwnd) {
+    const auto style = (DWORD)GetWindowLongPtrW(hwnd, GWL_EXSTYLE);
+    if (style & WS_EX_TRANSPARENT) {
+        return false;
+    }
+    if (!(style & WS_EX_LAYERED)) {
+        return true;
+    }
+    DWORD flags = 0;
+    BYTE alpha = 0;
+    return GetLayeredWindowAttributes(hwnd, nullptr, &alpha, &flags) && flags == LWA_ALPHA && alpha == 255;
+}
+
+struct UltraOcclusion {
+    HWND frame;
+    const UltraMonitorClip& clip;
+    bool exposed = true;
+};
+
+static BOOL CALLBACK SubtractOpaqueCover(HWND above, LPARAM data) {
+    auto ctx = reinterpret_cast<UltraOcclusion*>(data);
+    if (above == ctx->frame) {
+        return FALSE;
+    }
+    const auto& clip = ctx->clip;
+    RECT bounds{}, overlap{};
+    if (!IsUltraWindowOnDesktop(above) || !IsUltraOpaqueWindow(above) ||
+        !GetWindowRect(above, &bounds) || !IntersectRect(&overlap, &clip.canvas, &bounds)) {
+        return TRUE;
+    }
+    int shaped = GetWindowRgn(above, clip.part);
+    if (shaped == NULLREGION) {
+        return TRUE;
+    }
+    if (shaped != ERROR) {
+        OffsetRgn(clip.part, bounds.left, bounds.top);
+    } else {
+        RECT visibleBounds = bounds;
+        if (FAILED(dwm::GetWindowAttribute(above, DWMWA_EXTENDED_FRAME_BOUNDS, &visibleBounds,
+                                           sizeof(visibleBounds)))) {
+            visibleBounds = bounds;
+        }
+        if (!SetRectRgn(clip.part, visibleBounds.left, visibleBounds.top, visibleBounds.right, visibleBounds.bottom)) {
+            return TRUE;
+        }
+    }
+    ctx->exposed = CombineRgn(clip.remaining, clip.remaining, clip.part, RGN_DIFF) != NULLREGION;
+    return ctx->exposed;
+}
+
+static bool IsUltraCanvasExposed(MainWindow* win) {
+    const HWND frame = win->hwndFrame;
+    if (!IsUltraWindowOnDesktop(frame) || !IsWindowVisible(win->hwndCanvas)) {
+        return false;
+    }
+    RECT canvas{};
+    if (!GetClientRect(win->hwndCanvas, &canvas) || IsRectEmpty(&canvas)) {
+        return false;
+    }
+    MapWindowPoints(win->hwndCanvas, HWND_DESKTOP, reinterpret_cast<POINT*>(&canvas), 2);
+
+    // Work in screen coordinates and exclude gaps between monitors. Unknown
+    // or translucent occluders err toward retaining the proof.
+    HRGN remaining = CreateRectRgn(0, 0, 0, 0);
+    HRGN part = CreateRectRgn(0, 0, 0, 0);
+    defer {
+        DeleteObject(part);
+        DeleteObject(remaining);
+    };
+    if (!remaining || !part) {
+        return true;
+    }
+    UltraMonitorClip clip{canvas, remaining, part};
+    if (!EnumDisplayMonitors(nullptr, nullptr, AddVisibleMonitor, (LPARAM)&clip)) {
+        return true;
+    }
+    RECT box{};
+    if (GetRgnBox(remaining, &box) == NULLREGION) {
+        return false;
+    }
+
+    // Desktop enumeration includes topmost and regular top-level windows.
+    // Stop at the proof frame; windows lower in the z-order cannot cover it.
+    UltraOcclusion occlusion{frame, clip};
+    EnumWindows(SubtractOpaqueCover, (LPARAM)&occlusion);
+    return occlusion.exposed;
+}
+
+static void MaintainUltraWindows(MainWindow* timerWindow) {
+    static u64 lastSample = 0;
+    static u64 noProofStandDownAt = 0;
+    static HWND warmWindow = nullptr;
+    static bool recovering = false;
+    const u64 now = GetTickCount64();
+    if (now - lastSample >= 1000) {
+        lastSample = now;
+        const HWND focusedFrame = GetAncestor(GetForegroundWindow(), GA_ROOTOWNER);
+        const int idleSeconds = gGlobalPrefs->ultraIdleSeconds;
+        const int graceSeconds = gGlobalPrefs->ultraBackgroundGraceSeconds;
+        Vec<UltraCacheView> views;
+        MainWindow* preferred = nullptr;
+        int preferredRank = -1;
+        u64 preferredActivity = 0;
+        u64 standDownAt = 0;
+
+        for (MainWindow* candidate : gWindows) {
+            if (candidate->isBeingClosed) {
+                continue;
+            }
+            DisplayModel* dm = candidate->AsFixed();
+            const bool measured = candidate->ultraWindowMeasured;
+            const bool focused = candidate->hwndFrame == focusedFrame && !IsIconic(candidate->hwndFrame);
+            const bool exposed = dm && IsUltraCanvasExposed(candidate);
+            const bool tabChanged = dm != candidate->ultraObservedModel;
+            const bool focusChanged = focused != candidate->ultraWasActive;
+            const bool exposureChanged = exposed != candidate->ultraWindowExposed;
+            if (focused) {
+                candidate->ultraDefocusedAt = 0;
+                if (!measured || focusChanged) {
+                    candidate->ultraFocusAt = now;
+                }
+            } else if (!measured || focusChanged) {
+                candidate->ultraDefocusedAt = now;
+            }
+            if (exposed) {
+                candidate->ultraCoveredAt = 0;
+            } else if (!measured || exposureChanged) {
+                candidate->ultraCoveredAt = now;
+            }
+            candidate->ultraWasActive = focused;
+            candidate->ultraWindowExposed = exposed;
+            candidate->ultraWindowMeasured = true;
+            candidate->ultraObservedModel = dm;
+            if (!dm) {
+                continue;
+            }
+            if (tabChanged || (focused && focusChanged) || (exposed && exposureChanged)) {
+                dm->UltraTouch();
+                dm->ultraPrefetchRank = 0;
+            }
+            const u64 deadline = UltraStandDownAt(dm->ultraActivity, candidate->ultraDefocusedAt,
+                                                  candidate->ultraCoveredAt, idleSeconds, graceSeconds);
+            if (!measured || focusChanged || exposureChanged || tabChanged) {
+                UltraTrace(UltraEvent::WindowExposure, dm->ultraDocId, dm->ultraViewId, 0, dm->ultraFirst,
+                           focused, exposed, deadline > now ? deadline - now : 0);
+            }
+            standDownAt = std::max(standDownAt, deadline);
+            views.Append(UltraCacheView{dm, exposed, dm->ultraFirst, dm->ultraLast});
+
+            // Prefer a foreground proof, then one still visible beside the
+            // active application, then the last-used covered proof.
+            const int rank = focused ? 2 : exposed ? 1 : 0;
+            const u64 activity = std::max(candidate->ultraFocusAt, dm->ultraActivity);
+            if (!preferred || rank > preferredRank || (rank == preferredRank && activity > preferredActivity)) {
+                preferred = candidate;
+                preferredRank = rank;
+                preferredActivity = activity;
+            }
+        }
+        if (standDownAt || !noProofStandDownAt) {
+            noProofStandDownAt = UltraStandDownAt(now, 0, 0, idleSeconds);
+        }
+        if (!standDownAt) {
+            standDownAt = noProofStandDownAt;
+        }
+        recovering = now >= standDownAt;
+        warmWindow = preferred && !recovering ? preferred->hwndFrame : nullptr;
+        gRenderCache->MaintainUltraCache(preferred ? preferred->AsFixed() : nullptr, views.LendData(), views.size(),
+                                         standDownAt);
+    }
+    if (gGlobalPrefs->ultraCacheEnabled && timerWindow->hwndFrame == warmWindow) {
+        if (DisplayModel* dm = timerWindow->AsFixed()) {
+            dm->UltraWarm();
+        }
+    }
+    UpdateUltraCacheControl(timerWindow, timerWindow->AsFixed(), timerWindow->hwndFrame == warmWindow, recovering);
+}
+
 static void OnTimer(MainWindow* win, HWND hwnd, WPARAM timerId) {
     Point pt;
 
@@ -2200,6 +2502,10 @@ static void OnTimer(MainWindow* win, HWND hwnd, WPARAM timerId) {
     }
 
     switch (timerId) {
+        case kUltraProofTimer: {
+            MaintainUltraWindows(win);
+            break;
+        }
         case REPAINT_TIMER_ID:
             win->delayedRepaintTimer = 0;
             KillTimer(hwnd, REPAINT_TIMER_ID);
@@ -2276,7 +2582,7 @@ static void OnTimer(MainWindow* win, HWND hwnd, WPARAM timerId) {
 
                 // Round away from zero
                 int dy = step < 0 ? (int)floor(step) : (int)ceil(step);
-                dm->ScrollYTo(current + dy);
+                dm->ScrollYTo(current + dy, win->scrollTargetSequential);
             }
             break;
     }
@@ -2341,6 +2647,19 @@ LRESULT CALLBACK WndProcCanvas(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
 
     // messages that require win
     switch (msg) {
+        case WM_COMMAND:
+            if (win && LOWORD(wp) == CmdUltraReview) {
+                SendMessageW(win->hwndFrame, WM_COMMAND, CmdUltraReview, 0);
+                return 0;
+            }
+            return DefWindowProcW(hwnd, msg, wp, lp);
+
+        case WM_DRAWITEM:
+            if (wp == CmdUltraReview && DrawUltraCacheControl(win, *(const DRAWITEMSTRUCT*)lp)) {
+                return TRUE;
+            }
+            return DefWindowProcW(hwnd, msg, wp, lp);
+
         case WM_TIMER:
             OnTimer(win, hwnd, wp);
             return 0;

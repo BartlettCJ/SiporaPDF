@@ -5,8 +5,8 @@
 #include "utils/ScopedWin.h"
 #include "utils/Dpi.h"
 #include "utils/FileUtil.h"
+#include "utils/GdiPlusUtil.h"
 #include "utils/WinUtil.h"
-#include "utils/SquareTreeParser.h"
 
 #include "wingui/UIModels.h"
 #include "wingui/Layout.h"
@@ -40,24 +40,6 @@
 #define ABOUT_LINE_OUTER_SIZE 1
 #endif
 #define ABOUT_LINE_SEP_SIZE 1
-
-static bool gShowPromotion = true;
-
-constexpr const char* promoBuiltIn = R"(
-[
-    Name = Edna
-    URL = https://edna.arslexis.io
-    Info = Note taking web app for power users
-]
-[
-    Name = MarkLexis
-    URL = https://marklexis.arslexis.io
-    Info = Bookmarking web application
-]
-)";
-
-// TODO: leaks if set
-const char* promoFromServer = nullptr;
 
 constexpr COLORREF kAboutBorderCol = RGB(0, 0, 0);
 
@@ -94,11 +76,14 @@ struct AboutLayoutInfoEl {
 };
 
 static AboutLayoutInfoEl gAboutLayoutInfo[] = {
+    {"based on", "A high-performance fork of SumatraPDF", nullptr},
     {"website", "SumatraPDF website", kWebsiteURL},
     {"manual", "SumatraPDF manual", kManualURL},
     {"forums", "SumatraPDF forums", "https://github.com/sumatrapdfreader/sumatrapdf/discussions"},
-    {"programming", "The Programmers", "https://github.com/sumatrapdfreader/sumatrapdf/blob/master/AUTHORS"},
-    {"licenses", "Various Open Source", "https://github.com/sumatrapdfreader/sumatrapdf/blob/master/AUTHORS"},
+    {"SumatraPDF", "Krzysztof J. Kowalczyk, Simon Bünzli and contributors",
+     "https://github.com/sumatrapdfreader/sumatrapdf/blob/master/AUTHORS"},
+    {"rendering", "MuPDF", nullptr},
+    {"licenses", "Open-source notices", "https://github.com/sumatrapdfreader/sumatrapdf/blob/master/AUTHORS"},
 #if defined(GIT_COMMIT_ID_STR)
     {"last change", "git commit " GIT_COMMIT_ID_STR,
      "https://github.com/sumatrapdfreader/sumatrapdf/commit/" GIT_COMMIT_ID_STR},
@@ -112,11 +97,6 @@ static AboutLayoutInfoEl gAboutLayoutInfo[] = {
     {nullptr, nullptr, nullptr}};
 
 static Vec<StaticLink*> gStaticLinks;
-
-void SetPromoString(const char* s) {
-    if (!s) return;
-    str::ReplaceWithCopy(&promoFromServer, s);
-}
 
 static TempStr GetAppVersionTemp() {
     char* s = str::DupTemp("v" CURR_VERSION_STRA);
@@ -217,6 +197,43 @@ static Size CalcSumatraVersionSize(HDC hdc) {
     return sz;
 }
 
+static Size CalcSiporaAboutHeaderSize(HDC hdc) {
+    return {DpiScale(hdc, 480), DpiScale(hdc, 185 + 24)};
+}
+
+static void DrawSiporaAboutHeader(HDC hdc, Rect rect) {
+    const int captionHeight = DpiScale(hdc, 24);
+    const Rect artwork(rect.x, rect.y, rect.dx, rect.dy - captionHeight);
+    HIGHCONTRASTW highContrast{sizeof(HIGHCONTRASTW)};
+    const bool hc = SystemParametersInfoW(SPI_GETHIGHCONTRAST, sizeof(highContrast), &highContrast, 0) &&
+                    (highContrast.dwFlags & HCF_HIGHCONTRASTON);
+    bool drewArtwork = false;
+    if (!hc) {
+        LoadedDataResource resource;
+        const int id = artwork.dx > 624 ? IDR_SIPORA_ABOUT_HIDPI : IDR_SIPORA_ABOUT;
+        if (LockDataResource(id, &resource)) {
+            ByteSlice bytes((u8*)resource.data, resource.dataSize);
+            if (auto* image = BitmapFromDataWin(bytes)) {
+                Gdiplus::Graphics graphics(hdc);
+                graphics.SetInterpolationMode(Gdiplus::InterpolationModeHighQualityBicubic);
+                drewArtwork = graphics.DrawImage(image, artwork.x, artwork.y, artwork.dx, artwork.dy) == Gdiplus::Ok;
+                delete image;
+            }
+        }
+    }
+    SetTextColor(hdc, ThemeWindowTextColor());
+    SetBkMode(hdc, TRANSPARENT);
+    constexpr uint format = DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX;
+    if (!drewArtwork) {
+        RECT title{artwork.x, artwork.y, artwork.x + artwork.dx, artwork.y + artwork.dy};
+        ScopedSelectObject font(hdc, CreateSimpleFont(hdc, kSumatraTxtFont, kSumatraTxtFontSize));
+        DrawTextW(hdc, ToWStrTemp(kAppName), -1, &title, format);
+    }
+    RECT caption{rect.x, rect.y + artwork.dy, rect.x + rect.dx, rect.y + rect.dy};
+    ScopedSelectObject font(hdc, CreateSimpleFont(hdc, kRightTextFont, kRightTextFontSize));
+    DrawTextW(hdc, ToWStrTemp(GetAppVersionTemp()), -1, &caption, format);
+}
+
 static TempStr TrimGitTemp(char* s) {
     if (gitCommidId && str::EndsWith(s, gitCommidId)) {
         auto sLen = str::Len(s);
@@ -247,7 +264,7 @@ static void DrawAbout(HWND hwnd, HDC hdc, Rect rect, Vec<StaticLink*>& staticLin
     FillRect(hdc, rc, brushAboutBg);
 
     /* render title */
-    Rect titleRect(rect.TL(), CalcSumatraVersionSize(hdc));
+    Rect titleRect(rect.TL(), CalcSiporaAboutHeaderSize(hdc));
 
     ScopedSelectObject brush(hdc, CreateSolidBrush(col), true);
     ScopedSelectObject pen(hdc, penBorder);
@@ -263,7 +280,7 @@ static void DrawAbout(HWND hwnd, HDC hdc, Rect rect, Vec<StaticLink*>& staticLin
 #endif
 
     titleRect.Offset((rect.dx - titleRect.dx) / 2, 0);
-    DrawSumatraVersion(hdc, titleRect);
+    DrawSiporaAboutHeader(hdc, titleRect);
 
     /* render attribution box */
     col = ThemeWindowTextColor();
@@ -318,7 +335,7 @@ static void UpdateAboutLayoutInfo(HWND hwnd, HDC hdc, Rect* rect) {
     HFONT fontRightTxt = CreateSimpleFont(hdc, kRightTextFont, kRightTextFontSize);
 
     /* calculate minimal top box size */
-    Size headerSize = CalcSumatraVersionSize(hdc);
+    Size headerSize = CalcSiporaAboutHeaderSize(hdc);
 
     /* calculate left text dimensions */
     int leftLargestDx = 0;
@@ -568,14 +585,14 @@ void ShowAboutWindow(MainWindow* win) {
         ReportIf(!gAtomAbout);
     }
 
-    TempWStr title = ToWStrTemp(_TRA("About SumatraPDF"));
+    TempWStr title = ToWStrTemp(_TRA("About SiporaPDF"));
     DWORD style = WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU;
-    int x = CW_USEDEFAULT;
-    int y = CW_USEDEFAULT;
-    int dx = CW_USEDEFAULT;
-    int dy = CW_USEDEFAULT;
+    // Start on the owner's monitor so measurement uses the same DPI as painting.
+    const Rect owner = WindowRect(win->hwndFrame);
+    const Point center(owner.x + owner.dx / 2, owner.y + owner.dy / 2);
     HINSTANCE h = GetModuleHandleW(nullptr);
-    gHwndAbout = CreateWindowExW(0, kAboutClassName, title, style, x, y, dx, dy, nullptr, nullptr, h, nullptr);
+    gHwndAbout = CreateWindowExW(0, kAboutClassName, title, style, center.x, center.y, 1, 1, win->hwndFrame,
+                                 nullptr, h, nullptr);
     if (!gHwndAbout) {
         return;
     }
@@ -584,11 +601,10 @@ void ShowAboutWindow(MainWindow* win) {
 
     // get the dimensions required for the about box's content
     Rect rc;
-    PAINTSTRUCT ps;
-    HDC hdc = BeginPaint(gHwndAbout, &ps);
+    HDC hdc = GetDC(gHwndAbout);
     SetLayout(hdc, LAYOUT_LTR);
     UpdateAboutLayoutInfo(gHwndAbout, hdc, &rc);
-    EndPaint(gHwndAbout, &ps);
+    ReleaseDC(gHwndAbout, hdc);
     int rectPadding = DpiScale(gHwndAbout, kAboutRectPadding);
     rc.Inflate(rectPadding, rectPadding);
 
@@ -635,29 +651,12 @@ struct ThumbnailLayout {
     StaticLink* sl = nullptr;
 };
 
-struct Promote {
-    struct Promote* next = nullptr;
-    const char* name = nullptr;
-    const char* url = nullptr;
-    const char* info = nullptr;
-    Promote() = default;
-    ~Promote();
-};
-
-Promote::~Promote() {
-    str::Free(name);
-    str::Free(url);
-    str::Free(info);
-}
-
 struct HomePageLayout {
     // args in
     HWND hwnd = nullptr;
     HDC hdc = nullptr;
     Rect rc;
     MainWindow* win = nullptr;
-
-    Promote* promote = nullptr;
 
     Rect rcAppWithVer; // SumatraPDF colorful text + version
     Rect rcLine;       // line under bApp
@@ -669,66 +668,17 @@ struct HomePageLayout {
     VirtWndText* hideShowFreqRead = nullptr;
     Vec<ThumbnailLayout> thumbnails; // info for each thumbnail
 
-    // promotion
-    Promote* promoteSelected = nullptr; // not owned, points into promote list
-    Rect rcPromote;                     // background rect
-    Rect rcPromoteTitle;                // "Try my other software"
-    Rect rcPromoteName;                 // name link
-    Rect rcPromoteInfo;                 // info text
-
     ~HomePageLayout();
 };
 
 HomePageLayout::~HomePageLayout() {
     delete freqRead;
     delete openDoc;
-    ListDelete(promote);
-}
-
-static Promote* ParsePromoteFromTree(SquareTreeNode* root) {
-    if (!root) {
-        return nullptr;
-    }
-    SquareTreeNode* node;
-    Promote* first = nullptr;
-    for (auto& i : root->data) {
-        node = i.child;
-        if (!node || node->data.Size() != 3) {
-            continue;
-        }
-        Promote* p = new Promote();
-        p->name = str::Dup(node->GetValue("Name"));
-        p->url = str::Dup(node->GetValue("URL"));
-        p->info = str::Dup(node->GetValue("Info"));
-        bool ok = !str::IsEmptyOrWhiteSpace(p->name) && !str::IsEmptyOrWhiteSpace(p->url) &&
-                  !str::IsEmptyOrWhiteSpace(p->info);
-        if (!ok) {
-            delete p;
-            continue;
-        }
-        ListInsertEnd(&first, p);
-    }
-    return first;
-}
-
-static Promote* ParsePromoteFromString(const char* s) {
-    if (str::IsEmptyOrWhiteSpace(s)) {
-        return nullptr;
-    }
-    SquareTreeNode* root = ParseSquareTree(s);
-    auto res = ParsePromoteFromTree(root);
-    delete root;
-    return res;
 }
 
 constexpr int kOpenDocumentYShift = 7;
 
 void LayoutHomePage(HomePageLayout& l) {
-    if (!l.promote) {
-        auto s = promoFromServer ? promoFromServer : promoBuiltIn;
-        l.promote = ParsePromoteFromString(s);
-    }
-
     Vec<FileState*> fileStates;
     if (gGlobalPrefs->homePageSortByFrequentlyRead) {
         gFileHistory.GetFrequencyOrder(fileStates);
@@ -862,52 +812,6 @@ void LayoutHomePage(HomePageLayout& l) {
         }
     }
 
-    // layout promotion at the bottom
-    if (l.promote) {
-        int n = ListLen(l.promote);
-        int idx = rand() % n;
-        Promote* p = l.promote;
-        for (int i = 0; i < idx; i++) {
-            p = p->next;
-        }
-        l.promoteSelected = p;
-
-        HFONT fontPromoTitle = CreateSimpleFont(hdc, "MS Shell Dlg", 16);
-        HFONT fontPromoName = CreateSimpleFont(hdc, "MS Shell Dlg", 16);
-        HFONT fontPromoInfo = CreateSimpleFont(hdc, "MS Shell Dlg", 16);
-
-        Rect rcClient = ClientRect(win->hwndCanvas);
-        int padding = DpiScale(hdc, 8);
-
-        const char* titleTxt = "Try my other software";
-        Size titleSize = HdcMeasureText(hdc, titleTxt, DT_LEFT, fontPromoTitle);
-
-        Size nameSize = HdcMeasureText(hdc, p->name, DT_LEFT, fontPromoName);
-        TempStr infoTxt = str::JoinTemp(" \xE2\x80\x94 ", p->info);
-        Size infoSize = HdcMeasureText(hdc, infoTxt, DT_LEFT, fontPromoInfo);
-
-        int contentDx = nameSize.dx + infoSize.dx;
-        int titlePadX = DpiScale(hdc, 8);
-        int titlePadY = DpiScale(hdc, 4);
-        int promoteDy = titleSize.dy / 2 + padding + std::max(nameSize.dy, infoSize.dy) + 2 * padding;
-
-        int promoteY = rcClient.dy - promoteDy;
-
-        l.rcPromote = {0, promoteY, rcClient.dx, promoteDy};
-
-        int titleX = (rcClient.dx - titleSize.dx) / 2;
-        int titleY = promoteY - titleSize.dy / 2;
-        l.rcPromoteTitle = {titleX - titlePadX, titleY - titlePadY, titleSize.dx + 2 * titlePadX,
-                            titleSize.dy + titlePadY};
-
-        int contentY = titleY + titleSize.dy + padding;
-        int contentStartX = (rcClient.dx - contentDx) / 2;
-        l.rcPromoteName = {contentStartX, contentY, nameSize.dx, nameSize.dy};
-        l.rcPromoteInfo = {contentStartX + nameSize.dx, contentY, infoSize.dx, infoSize.dy};
-
-        auto slPromo = new StaticLink(l.rcPromoteName, p->url, p->url);
-        win->staticLinks.Append(slPromo);
-    }
 }
 
 static void GetFileStateIcon(FileState* fs) {
@@ -1010,56 +914,6 @@ static void DrawHomePageLayout(const HomePageLayout& l) {
         win->staticLinks.Append(sl);
     }
 
-    // draw promotion
-    if (gShowPromotion && l.promoteSelected) {
-        Promote* p = l.promoteSelected;
-#if 0
-        {
-            Rect rcWin = ClientRect(win->hwndCanvas);
-            logf("DrawHomePageLayout: window size: %d x %d\n", rcWin.dx, rcWin.dy);
-            logf("  promote: name='%s' url='%s' info='%s'\n", p->name, p->url, p->info);
-            logf("  rcPromote:      x=%d y=%d dx=%d dy=%d\n", l.rcPromote.x, l.rcPromote.y, l.rcPromote.dx,
-                 l.rcPromote.dy);
-            logf("  rcPromoteTitle: x=%d y=%d dx=%d dy=%d\n", l.rcPromoteTitle.x, l.rcPromoteTitle.y,
-                 l.rcPromoteTitle.dx, l.rcPromoteTitle.dy);
-            logf("  rcPromoteName:  x=%d y=%d dx=%d dy=%d\n", l.rcPromoteName.x, l.rcPromoteName.y, l.rcPromoteName.dx,
-                 l.rcPromoteName.dy);
-            logf("  rcPromoteInfo:  x=%d y=%d dx=%d dy=%d\n", l.rcPromoteInfo.x, l.rcPromoteInfo.y, l.rcPromoteInfo.dx,
-                 l.rcPromoteInfo.dy);
-        }
-#endif
-        // COLORREF promoBgCol = RGB(232, 232, 240);
-        COLORREF promoBgCol = RGB(255, 255, 255);
-        FillRect(hdc, l.rcPromote, promoBgCol);
-
-        HFONT fontPromoTitle = CreateSimpleFont(hdc, "MS Shell Dlg", 16);
-        HFONT fontPromoName = CreateSimpleFont(hdc, "MS Shell Dlg", 16);
-        HFONT fontPromoInfo = CreateSimpleFont(hdc, "MS Shell Dlg", 16);
-
-        uint fmt = DT_LEFT | DT_NOCLIP;
-
-        // draw title background and text
-        FillRect(hdc, l.rcPromoteTitle, promoBgCol);
-        int titlePadX = DpiScale(hdc, 8);
-        int titlePadY = DpiScale(hdc, 4);
-        Rect rcTitleTxt = {l.rcPromoteTitle.x + titlePadX, l.rcPromoteTitle.y + titlePadY,
-                           l.rcPromoteTitle.dx - 2 * titlePadX, l.rcPromoteTitle.dy - titlePadY};
-        SetTextColor(hdc, ThemeWindowTextColor());
-        HdcDrawText(hdc, "Try my other software", rcTitleTxt, fmt, fontPromoTitle);
-
-        // draw name as link
-        color = ThemeWindowLinkColor();
-        SetTextColor(hdc, color);
-        SelectObject(hdc, penLinkLine);
-        HdcDrawText(hdc, p->name, l.rcPromoteName, fmt, fontPromoName);
-        int underlineY = l.rcPromoteName.y + l.rcPromoteName.dy - 3;
-        DrawLine(hdc, Rect(l.rcPromoteName.x, underlineY, l.rcPromoteName.dx, 0));
-
-        // draw info
-        SetTextColor(hdc, ThemeWindowTextColor());
-        TempStr infoTxt = str::JoinTemp(" \xE2\x80\x94 ", p->info);
-        HdcDrawText(hdc, infoTxt, l.rcPromoteInfo, fmt, fontPromoInfo);
-    }
 }
 
 void DrawHomePage(MainWindow* win, HDC hdc) {

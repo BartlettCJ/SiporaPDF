@@ -3,6 +3,7 @@
 // Used by SumatraPDF.rc
 //
 #define IDI_SUMATRAPDF                  1
+#define IDI_SIPORAPDF_DOCUMENT          2
 
 #define IDD_DIALOG_GOTO_PAGE            129
 #define IDD_DIALOG_GET_PASSWORD         130
@@ -49,6 +50,11 @@
 #define IDC_CMDLINE_LABEL               1041
 #define IDC_CMDLINE                     1042
 #define IDC_USE_TABS                    1045
+#define IDC_SECTION_CACHE_RECOVERY      1080
+#define IDC_CACHE_IDLE_LABEL            1081
+#define IDC_CACHE_IDLE                  1082
+#define IDC_CACHE_GRACE_LABEL           1083
+#define IDC_CACHE_GRACE                 1084
 #define IDC_SECTION_PRINT_RANGE         1050
 #define IDC_PRINT_RANGE_ALL             1051
 #define IDC_PRINT_RANGE_EVEN            1052
@@ -67,6 +73,8 @@
 #define IDR_DLL_PAK                     1
 #define IDR_TRANSLATIONS                2
 #define IDR_MANUAL_PAK                  3
+#define IDR_SIPORA_ABOUT                4
+#define IDR_SIPORA_ABOUT_HIDPI          5
 
 // Next default values for new objects
 //
@@ -75,7 +83,7 @@
 #define _APS_NO_MFC                     1
 #define _APS_NEXT_RESOURCE_VALUE        141
 #define _APS_NEXT_COMMAND_VALUE         32771
-#define _APS_NEXT_CONTROL_VALUE         1080
+#define _APS_NEXT_CONTROL_VALUE         1085
 #define _APS_NEXT_SYMED_VALUE           110
 #endif
 #endif

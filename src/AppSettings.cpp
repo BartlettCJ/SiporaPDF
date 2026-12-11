@@ -2,6 +2,8 @@
    License: GPLv3 */
 
 #include "utils/BaseUtil.h"
+#include "utils/Dpi.h"
+#include "UltraRetention.h"
 #include "utils/FileUtil.h"
 #include "utils/FileWatcher.h"
 #include "utils/UITask.h"
@@ -46,17 +48,11 @@ extern void RememberDefaultWindowPosition(MainWindow* win);
 
 static WatchedFile* gWatchedSettingsFile = nullptr;
 
-static HFONT gAppFont = nullptr;
 static HFONT gBiggerAppFont = nullptr;
-static HFONT gAppMenuFont = nullptr;
-static HFONT gTreeFont = nullptr;
 
 // TODO: if font sizes change, would need to re-layout the app
 static void ResetCachedFonts() {
-    gAppFont = nullptr;
     gBiggerAppFont = nullptr;
-    gAppMenuFont = nullptr;
-    gTreeFont = nullptr;
 }
 
 // number of weeks past since 2011-01-01
@@ -78,7 +74,7 @@ static int cmpFloat(const void* a, const void* b) {
 }
 
 TempStr GetSettingsFileNameTemp() {
-    return str::DupTemp("SumatraPDF-settings.txt");
+    return str::DupTemp("SumatraPDFUltra-settings.txt");
 }
 
 // this could be virtual path when running in app store
@@ -188,6 +184,21 @@ bool LoadSettings() {
         ReportIf(!gGlobalPrefs);
         gprefs = gGlobalPrefs;
         prefsData.Free();
+    }
+
+    gprefs->checkForUpdates = false;
+    if (gprefs->ultraRetentionVersion == 0) {
+        if (gprefs->ultraIdleSeconds == 180) {
+            gprefs->ultraIdleSeconds = kUltraIdleDefaultSeconds;
+        }
+        gprefs->ultraRetentionVersion = 1;
+    }
+    gprefs->ultraUIScalePercent = std::clamp(gprefs->ultraUIScalePercent, 75, 250);
+    static bool initializedChromeScale = false;
+    if (!initializedChromeScale) {
+        SetUltraDpiScale(gprefs->ultraAutoUIScale && gprefs->ultraUIScalePercent == 100 ? 0 :
+                                                                                       gprefs->ultraUIScalePercent);
+        initializedChromeScale = true;
     }
 
     if (!gprefs->uiLanguage || !trans::ValidateLangCode(gprefs->uiLanguage)) {
@@ -523,21 +534,23 @@ void UnregisterSettingsForFileChanges() {
 
 constexpr int kMinFontSize = 9;
 
-int GetAppFontSize() {
-    auto fntSize = gGlobalPrefs->uIFontSize;
-    if (fntSize < kMinFontSize) {
-        fntSize = GetSizeOfDefaultGuiFont();
+static int ScaleSystemFont(int pixels, HWND hwnd) {
+    if (!hwnd) {
+        hwnd = GetActiveWindow();
     }
-    return fntSize;
+    return MulDiv(pixels, DpiGet(hwnd), std::max(96, DpiGet(nullptr)));
 }
 
-HFONT GetAppFont() {
-    if (gAppFont) {
-        return gAppFont;
+int GetAppFontSize(HWND hwnd) {
+    auto fntSize = gGlobalPrefs->uIFontSize;
+    if (fntSize < kMinFontSize) {
+        fntSize = ScaleSystemFont(GetSizeOfDefaultGuiFont(), hwnd);
     }
-    auto fntSize = GetAppFontSize();
-    gAppFont = GetUserGuiFont("auto", fntSize);
-    return gAppFont;
+    return ScaleUltraPixels(fntSize, hwnd);
+}
+
+HFONT GetAppFont(HWND hwnd) {
+    return GetUserGuiFont("auto", GetAppFontSize(hwnd));
 }
 
 constexpr int kMinBiggerFontSize = 14;
@@ -557,56 +570,48 @@ HFONT GetAppBiggerFont() {
             fntSize = kMinBiggerFontSize;
         }
     }
-    gBiggerAppFont = GetDefaultGuiFontOfSize(fntSize);
+    gBiggerAppFont = GetDefaultGuiFontOfSize(ScaleUltraPixels(fntSize));
     return gBiggerAppFont;
 }
 
-HFONT GetAppTreeFont() {
-    if (gTreeFont) {
-        return gTreeFont;
-    }
+HFONT GetAppTreeFont(HWND hwnd) {
     int fntSize = gGlobalPrefs->treeFontSize;
     if (fntSize < kMinFontSize) {
         fntSize = gGlobalPrefs->uIFontSize;
     }
     if (fntSize < kMinFontSize) {
-        fntSize = GetSizeOfDefaultGuiFont();
+        fntSize = ScaleSystemFont(GetSizeOfDefaultGuiFont(), hwnd);
     }
     char* fntNameUser = gGlobalPrefs->treeFontName;
-    gTreeFont = GetUserGuiFont(fntNameUser, fntSize);
-    return gTreeFont;
+    return GetUserGuiFont(fntNameUser, ScaleUltraPixels(fntSize, hwnd));
 }
 
-int GetAppMenuFontSize() {
+int GetAppMenuFontSize(HWND hwnd) {
     NONCLIENTMETRICS ncm{};
     ncm.cbSize = sizeof(ncm);
     SystemParametersInfoW(SPI_GETNONCLIENTMETRICS, sizeof(ncm), &ncm, 0);
     int fntSize = std::abs(ncm.lfMenuFont.lfHeight);
     if (gGlobalPrefs->uIFontSize >= kMinFontSize) {
         fntSize = gGlobalPrefs->uIFontSize;
+    } else {
+        fntSize = ScaleSystemFont(fntSize, hwnd);
     }
-    return fntSize;
+    return ScaleUltraPixels(fntSize, hwnd);
 }
 
-HFONT GetAppMenuFont() {
-    if (gAppMenuFont) {
-        return gAppMenuFont;
-    }
+HFONT GetAppMenuFont(HWND hwnd) {
     NONCLIENTMETRICS ncm{};
     ncm.cbSize = sizeof(ncm);
     SystemParametersInfoW(SPI_GETNONCLIENTMETRICS, sizeof(ncm), &ncm, 0);
-    int fntSize = GetAppMenuFontSize();
-    ncm.lfMenuFont.lfHeight = -fntSize;
-    gAppMenuFont = CreateFontIndirectW(&ncm.lfMenuFont);
-    return gAppMenuFont;
+    return GetUserGuiFont(ToUtf8Temp(ncm.lfMenuFont.lfFaceName), GetAppMenuFontSize(hwnd));
 }
 
-bool IsMenuFontSizeDefault() {
+bool IsMenuFontSizeDefault(HWND hwnd) {
     auto fntSize = gGlobalPrefs->uIFontSize;
-    return fntSize < kMinFontSize;
+    return fntSize < kMinFontSize && GetUltraDpiScale(hwnd) == 100;
 }
 
-bool IsAppFontSizeDefault() {
+bool IsAppFontSizeDefault(HWND hwnd) {
     auto fntSize = gGlobalPrefs->uIFontSize;
-    return fntSize < kMinFontSize;
+    return fntSize < kMinFontSize && GetUltraDpiScale(hwnd) == 100;
 }

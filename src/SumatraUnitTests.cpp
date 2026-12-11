@@ -18,6 +18,7 @@
 #include "GlobalPrefs.h"
 #include "Flags.h"
 #include "Commands.h"
+#include "UltraRetention.h"
 
 #include <float.h>
 #include <math.h>
@@ -293,7 +294,34 @@ void parseCommandsTest() {
     }
 }
 
+static void TestUltraRetention() {
+    constexpr uint64_t activity = 10000;
+    utassert(UltraStandDownAt(activity, 0, 0, kUltraIdleDefaultSeconds) == 910000);
+    utassert(UltraStandDownAt(activity, 250000, 0, kUltraIdleDefaultSeconds) == 910000);
+    utassert(UltraStandDownAt(activity, 0, 500000, 60) == 800000);
+    utassert(UltraStandDownAt(activity, 500000, 0, 60) == 800000);
+    utassert(UltraStandDownAt(activity, 850000, 0, kUltraIdleDefaultSeconds) == 1150000);
+    utassert(UltraStandDownAt(activity, 850000, 920000, kUltraIdleDefaultSeconds) == 1220000);
+    utassert(UltraStandDownAt(activity, 850000, 920000, kUltraIdleDefaultSeconds, 600) == 1520000);
+    utassert(UltraStandDownAt(activity, 850000, 920000, kUltraIdleDefaultSeconds, 30) == 1220000);
+
+    const auto oldestTab = UltraRankBitmap(false, false, 100, 20, 21, 21, false, 300);
+    const auto newerTab = UltraRankBitmap(false, false, 200, 20, 21, 1, false, 1);
+    const auto otherWindow = UltraRankBitmap(true, false, 50, 20, 21, 1, false, 1);
+    const auto farBehind = UltraRankBitmap(true, true, 300, 20, 21, 1, false, 500);
+    const auto nearBehind = UltraRankBitmap(true, true, 300, 20, 21, 19, false, 1);
+    const auto farAhead = UltraRankBitmap(true, true, 300, 20, 21, 300, false, 1);
+    const auto nearAhead = UltraRankBitmap(true, true, 300, 20, 21, 22, false, 1);
+    utassert(oldestTab < newerTab);
+    utassert(newerTab < otherWindow);
+    utassert(otherWindow < farBehind);
+    utassert(farBehind < nearBehind);
+    utassert(nearBehind < farAhead);
+    utassert(farAhead < nearAhead);
+}
+
 void SumatraPDF_UnitTests() {
+    TestUltraRetention();
     parseCommandsTest();
     colorTest();
     BenchRangeTest();

@@ -347,6 +347,8 @@ class AbortCookie {
     virtual void* GetData() = 0;
 };
 
+struct UltraRasterTimings;
+
 struct RenderPageArgs {
     int pageNo = 0;
     float zoom = 0.f;
@@ -355,9 +357,15 @@ struct RenderPageArgs {
     RectF* pageRect = nullptr;
     RenderTarget target = RenderTarget::View;
     AbortCookie** cookie_out = nullptr;
+    UltraRasterTimings* timings = nullptr;
+    PageText* extractedText = nullptr;
+    bool reusePageContents = false;
+    CRITICAL_SECTION* abortAccess = nullptr;
+    const bool* abortRequested = nullptr;
 
     RenderPageArgs(int pageNo, float zoom, int rotation, RectF* pageRect = nullptr,
                    RenderTarget target = RenderTarget::View, AbortCookie** cookie_out = nullptr);
+    void PublishAbortCookie(AbortCookie* cookie);
 };
 
 class EngineBase {
@@ -401,6 +409,7 @@ class EngineBase {
     // renders a page into a cacheable RenderedBitmap
     // (*cookie_out must be deleted after the call returns)
     virtual RenderedBitmap* RenderPage(RenderPageArgs& args) = 0;
+    virtual bool ExtractsTextWhileRendering() const { return false; }
 
     // applies zoom and rotation to a point in user/page space converting
     // it into device/screen space - or in the inverse direction

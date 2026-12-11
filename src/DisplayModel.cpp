@@ -56,6 +56,9 @@
 #include "EngineBase.h"
 #include "EngineAll.h"
 #include "DisplayModel.h"
+#include "UltraPresentation.h"
+#include "UltraDiagnostics.h"
+#include "RenderCache.h"
 #include "GlobalPrefs.h"
 #include "SumatraPDF.h"
 #include "PdfSync.h"
@@ -309,6 +312,12 @@ DisplayModel::DisplayModel(EngineBase* engine, DocControllerCallback* cb) : DocC
     textCache = new DocumentTextCache(engine);
     textSelection = new TextSelection(engine, textCache);
     textSearch = new TextSearch(engine, textCache);
+    if (UltraDiagnosticsEnabled()) {
+        static volatile LONG nextDocId = 0;
+        ultraDocId = (u32)InterlockedIncrement(&nextDocId);
+        const char* ext = engine->defaultExt;
+        UltraTrace(UltraEvent::DocumentOpen, ultraDocId, 0, 0, 0, engine->PageCount(), str::EqI(ext, ".pdf"));
+    }
 }
 
 DisplayModel::~DisplayModel() {
@@ -317,7 +326,15 @@ DisplayModel::~DisplayModel() {
     if (cb) {
         cb->CleanUp(this);
     }
+    if (ultraDocId) {
+        if (ultraViewId && !ultraViewPresented) {
+            UltraTrace(UltraEvent::ViewSuperseded, ultraDocId, ultraViewId, 0, ultraFirst,
+                       UltraNowUs() - ultraViewStartUs, (i64)UltraReason::DocumentClosed);
+        }
+        UltraTrace(UltraEvent::DocumentClose, ultraDocId, ultraViewId);
+    }
 
+    delete ultraProof;
     delete pdfSync;
     delete textSearch;
     delete textSelection;
@@ -638,11 +655,22 @@ void DisplayModel::CalcZoomReal(float newZoomVirtual) {
     }
 }
 
-float DisplayModel::GetZoomReal(int pageNo) const {
+float DisplayModel::GetZoomReal(int pageNo, bool cachedLayoutOnly) const {
     DisplayMode mode = GetDisplayMode();
     if (IsContinuous(mode)) {
         PageInfo* pageInfo = GetPageInfo(pageNo);
         return pageInfo->zoomReal;
+    }
+    if (cachedLayoutOnly && zoomVirtual == kZoomFitContent) {
+        const int columns = ColumnsFromDisplayMode(mode);
+        const bool book = IsBookView(mode);
+        const int first = FirstPageInARowNo(pageNo, columns, book);
+        const int last = LastPageInARowNo(first, columns, book, PageCount());
+        for (int page = first; page <= last; ++page) {
+            if (GetPageInfo(page)->contentBox.IsEmpty()) {
+                return kInvalidZoom;
+            }
+        }
     }
     if (IsSingle(mode)) {
         return ZoomRealFromVirtualForPage(zoomVirtual, pageNo);
@@ -668,6 +696,13 @@ void DisplayModel::Relayout(float newZoomVirtual, int newRotation) {
         return;
     }
 
+    const u64 layoutStarted = ultraDocId ? UltraNowUs() : 0;
+    defer {
+        if (ultraDocId) {
+            UltraTrace(UltraEvent::Relayout, ultraDocId, ultraViewId, 0, 0, UltraNowUs() - layoutStarted,
+                       PageCount(), viewPort.dx, viewPort.dy, (int)displayMode, rotation);
+        }
+    };
     rotation = NormalizeRotation(newRotation);
 
     bool needHScroll = false;
@@ -1097,7 +1132,10 @@ bool DisplayModel::IsOverText(Point pt) {
     return textSelection->IsOverGlyph(pageNo, pos.x, pos.y);
 }
 
-void DisplayModel::RenderVisibleParts() {
+void DisplayModel::RenderVisibleParts(bool sequential, u64 startedUs) {
+    if (ultraDocId && !startedUs) {
+        startedUs = UltraNowUs();
+    }
     int firstVisiblePage = 0;
     int lastVisiblePage = 0;
 
@@ -1114,6 +1152,42 @@ void DisplayModel::RenderVisibleParts() {
     // no page is visible if e.g. the window is resized
     // vertically until only the title bar remains visible
     if (0 == firstVisiblePage) {
+        return;
+    }
+
+    UltraTouch();
+    if (firstVisiblePage != ultraFirst || lastVisiblePage != ultraLast || !sequential) {
+        auto navigation = ultra::Navigation::Rebase;
+        if (sequential && ultraFirst) {
+            if (firstVisiblePage > ultraFirst || lastVisiblePage > ultraLast) {
+                ultraDirection = 1;
+            } else {
+                ultraDirection = -1;
+            }
+            navigation = ultraDirection > 0 ? ultra::Navigation::Forward : ultra::Navigation::Backward;
+        }
+        if (gGlobalPrefs->ultraMissedPageWarning) {
+            if (!ultraProof) {
+                ultraProof = new ultra::PresentationLedger(PageCount());
+            }
+            const size_t before = ultraProof->count();
+            ultraProof->navigate({firstVisiblePage, lastVisiblePage}, navigation);
+            if (ultraProof->count() > before) {
+                UltraTrace(UltraEvent::Missed, ultraDocId, ultraViewId, 0, firstVisiblePage,
+                           ultraProof->count() - before, ultraProof->count(), lastVisiblePage);
+            }
+        }
+        ultraFirst = firstVisiblePage;
+        ultraLast = lastVisiblePage;
+        ultraPrefetchRank = 0;
+    }
+    RecordUltraViewport(sequential, startedUs);
+
+    if (gGlobalPrefs->ultraCacheEnabled) {
+        gRenderCache->DiscardOldVisibleRequests(this, firstVisiblePage, lastVisiblePage);
+        for (int pageNo = lastVisiblePage; pageNo >= firstVisiblePage; --pageNo) {
+            cb->RequestRendering(pageNo);
+        }
         return;
     }
 
@@ -1152,7 +1226,97 @@ void DisplayModel::RenderVisibleParts() {
     }
 }
 
+void DisplayModel::UltraTouch() {
+    ultraActivity = GetTickCount64();
+}
+
+void DisplayModel::RecordUltraViewport(bool sequential, u64 startedUs) {
+    if (!ultraDocId) {
+        return;
+    }
+    if (ultraViewId && !ultraViewPresented) {
+        UltraTrace(UltraEvent::ViewSuperseded, ultraDocId, ultraViewId, 0, 0, startedUs - ultraViewStartUs);
+    }
+    ++ultraViewId;
+    ultraViewStartUs = startedUs;
+    ultraViewPresented = false;
+    UltraTrace(UltraEvent::Viewport, ultraDocId, ultraViewId, 0, ultraFirst, ultraLast, viewPort.dx, viewPort.dy,
+               (int)displayMode, sequential, UltraNowUs() - startedUs);
+}
+
+void DisplayModel::RecordUltraPrefetch(UltraReason reason, int first, i64 details) {
+    if (ultraPrefetchReason == (int)reason && ultraPrefetchPage == first) {
+        return;
+    }
+    ultraPrefetchReason = (int)reason;
+    ultraPrefetchPage = first;
+    if (ultraDocId) {
+        UltraTrace(UltraEvent::PrefetchState, ultraDocId, ultraViewId, 0, first, (i64)reason, details,
+                   ultraDirection, ultraPrefetchRank);
+    }
+}
+
+void DisplayModel::UltraWarm() {
+    const u64 now = GetTickCount64();
+    if (!gGlobalPrefs->ultraCacheEnabled || !gPredictiveRender) {
+        RecordUltraPrefetch(UltraReason::Disabled);
+        return;
+    }
+    if (!ultraFirst) {
+        RecordUltraPrefetch(UltraReason::NoViewport);
+        return;
+    }
+    if (now < ultraPrefetchAfter) {
+        RecordUltraPrefetch(UltraReason::Debounce, 0, ultraPrefetchAfter - now);
+        return;
+    }
+    SYSTEM_POWER_STATUS power{};
+    if (GetSystemPowerStatus(&power) && (power.SystemStatusFlag || power.ACLineStatus == 0)) {
+        RecordUltraPrefetch(UltraReason::Power, 0, power.ACLineStatus);
+        return;
+    }
+
+    const auto mode = GetDisplayMode();
+    const int columns = ColumnsFromDisplayMode(mode);
+    const bool cover = IsBookView(mode) && columns > 1;
+    const int firstRow = (ultraFirst - (cover ? 0 : 1)) / columns;
+    const int lastRow = (ultraLast - (cover ? 0 : 1)) / columns;
+    const int finalRow = (PageCount() - (cover ? 0 : 1)) / columns;
+    const i64 limit = gGlobalPrefs->ultraPrefetchWholeDocument ? 4 * ((i64)finalRow + 1) : 16;
+    // Build a short reserve in the direction of travel first. When that
+    // reserve is ready, cover three more forward spreads per reverse spread.
+    constexpr i64 forwardReserve = 4;
+    for (int considered = 0; considered < 12 && ultraPrefetchRank < limit; ++considered) {
+        const i64 rank = ultraPrefetchRank;
+        const i64 afterReserve = rank - forwardReserve;
+        const bool reverse = afterReserve >= 0 && afterReserve % 4 == 0;
+        i64 gap = rank + 1;
+        if (afterReserve >= 0) {
+            const i64 completedGroups = afterReserve / 4;
+            gap = reverse ? completedGroups + 1 : forwardReserve + 3 * completedGroups + afterReserve % 4;
+        }
+        const bool forward = (ultraDirection > 0) != reverse;
+        const i64 row = forward ? lastRow + gap : firstRow - gap;
+        if (row < 0 || row > finalRow) {
+            ++ultraPrefetchRank;
+            continue;
+        }
+        const int first = cover ? std::max(1, (int)row * columns) : 1 + (int)row * columns;
+        const int last = LastPageInARowNo(first, columns, cover, PageCount());
+        if (!gRenderCache->PrefetchSpread(this, first, last)) {
+            break;
+        }
+        ++ultraPrefetchRank;
+    }
+    if (ultraPrefetchRank >= limit) {
+        RecordUltraPrefetch(UltraReason::Completed);
+    }
+}
+
 void DisplayModel::SetViewPortSize(Size newViewPortSize) {
+    if (newViewPortSize != totalViewPortSize) {
+        ultraPrefetchAfter = GetTickCount64() + 150;
+    }
     ScrollState ss;
 
     bool isDocReady = ValidPageNo(startPage) && zoomReal != 0;
@@ -1207,7 +1371,8 @@ Point DisplayModel::GetContentStart(int pageNo) const {
 }
 
 // TODO: what's GoToPage supposed to do for Facing at 400% zoom?
-void DisplayModel::GoToPage(int pageNo, int scrollY, bool addNavPt, int scrollX) {
+void DisplayModel::GoToPage(int pageNo, int scrollY, bool addNavPt, int scrollX, bool sequential) {
+    const u64 startedUs = ultraDocId ? UltraNowUs() : 0;
     if (!ValidPageNo(pageNo)) {
         logf("DisplayModel::GoToPage: invalid pageNo: %d, nPages: %d\n", pageNo, engine->PageCount());
         ReportIf(true);
@@ -1285,7 +1450,7 @@ void DisplayModel::GoToPage(int pageNo, int scrollY, bool addNavPt, int scrollX)
     viewPort.y = limitValue(viewPort.y, 0, canvasSize.dy - viewPort.dy);
 
     RecalcVisibleParts();
-    RenderVisibleParts();
+    RenderVisibleParts(sequential, startedUs);
     cb->UpdateScrollbars(canvasSize);
     cb->PageNoChanged(this, pageNo);
     RepaintDisplay();
@@ -1311,6 +1476,7 @@ void DisplayModel::SetDisplayMode(DisplayMode newDisplayMode, bool keepContinuou
     if (displayMode == newDisplayMode) {
         return;
     }
+    ultraPrefetchAfter = GetTickCount64() + 150;
 
     int currPageNo = CurrentPageNo();
     if (IsFacing(newDisplayMode) && IsBookView(displayMode) && currPageNo < PageCount()) {
@@ -1370,7 +1536,7 @@ bool DisplayModel::GoToNextPage() {
     // Fully display the current page, if the previous page is still visible
     if (ValidPageNo(currPageNo - columns) && PageVisible(currPageNo - columns) &&
         GetPageInfo(currPageNo)->visibleRatio < 1.0) {
-        GoToPage(currPageNo, false);
+        GoToPage(currPageNo, 0, false, -1, true);
         return true;
     }
     int firstPageInNewRow = FirstPageInARowNo(currPageNo + columns, columns, IsBookView(GetDisplayMode()));
@@ -1378,7 +1544,7 @@ bool DisplayModel::GoToNextPage() {
         /* we're on a last row or after it, can't go any further */
         return false;
     }
-    GoToPage(firstPageInNewRow, false);
+    GoToPage(firstPageInNewRow, 0, false, -1, true);
     return true;
 }
 
@@ -1400,7 +1566,7 @@ bool DisplayModel::GoToPrevPage(int scrollY) {
         scrollY = 0; // continue, even though the current page isn't fully visible
     } else if (std::max(-pageInfo->pageOnScreen.y, 0) > scrollY && IsContinuous(GetDisplayMode())) {
         /* the current page isn't fully visible, so show it first */
-        GoToPage(currPageNo, scrollY);
+        GoToPage(currPageNo, scrollY, false, -1, true);
         return true;
     }
     int firstPageInNewRow = FirstPageInARowNo(currPageNo - columns, columns, IsBookView(GetDisplayMode()));
@@ -1414,7 +1580,7 @@ bool DisplayModel::GoToPrevPage(int scrollY) {
         scrollY = GetPageInfo(firstPageInNewRow)->pageOnScreen.dy;
     }
 
-    GoToPage(firstPageInNewRow, scrollY);
+    GoToPage(firstPageInNewRow, scrollY, false, -1, true);
     return true;
 }
 
@@ -1470,11 +1636,12 @@ void DisplayModel::ScrollXBy(int dx) {
     }
 }
 
-void DisplayModel::ScrollYTo(int yOff) {
+void DisplayModel::ScrollYTo(int yOff, bool sequential) {
+    const u64 startedUs = ultraDocId ? UltraNowUs() : 0;
     int currPageNo = CurrentPageNo();
     viewPort.y = yOff;
     RecalcVisibleParts();
-    RenderVisibleParts();
+    RenderVisibleParts(sequential, startedUs);
 
     int newPageNo = CurrentPageNo();
     if (newPageNo != currPageNo) {
@@ -1487,6 +1654,7 @@ void DisplayModel::ScrollYTo(int yOff) {
    switch to prev/next page in non-continuous mode if we scroll past the edges
    of current page */
 void DisplayModel::ScrollYBy(int dy, bool changePage) {
+    const u64 startedUs = ultraDocId ? UltraNowUs() : 0;
     PageInfo* pageInfo;
     int currYOff = viewPort.y;
     int newPageNo;
@@ -1532,7 +1700,7 @@ void DisplayModel::ScrollYBy(int dy, bool changePage) {
     currPageNo = CurrentPageNo();
     viewPort.y = newYOff;
     RecalcVisibleParts();
-    RenderVisibleParts();
+    RenderVisibleParts(true, startedUs);
     cb->UpdateScrollbars(canvasSize);
     newPageNo = CurrentPageNo();
     if (newPageNo != currPageNo) {
@@ -1556,6 +1724,9 @@ void DisplayModel::SetZoomVirtual(float zoomLevel, Point* fixPt) {
     bool scrollToFitPage = kZoomFitPage == zoomLevel || kZoomFitContent == zoomLevel;
     if (zoomVirtual == zoomLevel && (fixPt || !scrollToFitPage)) {
         return;
+    }
+    if (zoomVirtual != zoomLevel) {
+        ultraPrefetchAfter = GetTickCount64() + 150;
     }
 
     ScrollState ss = GetScrollState();
@@ -1715,6 +1886,7 @@ void DisplayModel::RotateBy(int newRotation) {
     if (0 == newRotation) {
         return;
     }
+    ultraPrefetchAfter = GetTickCount64() + 150;
     newRotation = NormalizeRotation(newRotation + rotation);
 
     int currPageNo = CurrentPageNo();

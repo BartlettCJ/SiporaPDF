@@ -47,6 +47,7 @@
 #include "EbookDoc.h"
 #include "MobiDoc.h"
 #include "DisplayModel.h"
+#include "UltraPresentation.h"
 #include "FileHistory.h"
 #include "PdfSync.h"
 #include "RenderCache.h"
@@ -58,7 +59,6 @@
 #include "Notifications.h"
 #include "MainWindow.h"
 #include "WindowTab.h"
-#include "UpdateCheck.h"
 #include "resource.h"
 #include "Commands.h"
 #include "Flags.h"
@@ -95,8 +95,8 @@
 
 constexpr const char* kRestrictionsFileName = "sumatrapdfrestrict.ini";
 
-constexpr const char* kSumatraWindowTitle = "SumatraPDF";
-constexpr const WCHAR* kSumatraWindowTitleW = L"SumatraPDF";
+constexpr const char* kSumatraWindowTitle = "SiporaPDF";
+constexpr const WCHAR* kSumatraWindowTitleW = L"SiporaPDF";
 
 // used to show it in debug, but is not very useful,
 // so always disable
@@ -664,30 +664,6 @@ void RebuildMenuBarForWindow(MainWindow* win) {
     DestroyMenu(oldMenu);
 }
 
-static bool ShouldSaveThumbnail(FileState* ds) {
-    // don't create thumbnails if we won't be needing them at all
-    if (!HasPermission(Perm::SavePreferences)) {
-        return false;
-    }
-
-    // don't create thumbnails for files that won't need them anytime soon
-    Vec<FileState*> list;
-    if (gGlobalPrefs->homePageSortByFrequentlyRead) {
-        gFileHistory.GetFrequencyOrder(list);
-    } else {
-        gFileHistory.GetRecentlyOpenedOrder(list);
-    }
-    int idx = list.Find(ds);
-    if (idx < 0 || kFileHistoryMaxFrequent * 2 <= idx) {
-        return false;
-    }
-
-    if (HasThumbnail(ds)) {
-        return false;
-    }
-    return true;
-}
-
 struct ControllerCallbackHandler : DocControllerCallback {
     MainWindow* win{nullptr};
 
@@ -726,58 +702,6 @@ void ControllerCallbackHandler::RenderThumbnail(DisplayModel* dm, Size size, con
     gRenderCache->Render(dm, 1, 0, zoom, pageRect, *saveThumbnail);
 }
 
-struct CreateThumbnailData {
-    char* filePath = nullptr;
-    RenderedBitmap* bmp = nullptr;
-
-    ~CreateThumbnailData() { str::Free(filePath); }
-};
-
-static void CreateThumbnailFinish(CreateThumbnailData* d) {
-    char* path = d->filePath;
-    if (d->bmp) {
-        SetThumbnail(gFileHistory.FindByPath(path), d->bmp);
-    }
-    delete d;
-}
-
-static void CreateThumbnailOnBitmapRendered(CreateThumbnailData* d, RenderedBitmap* bmp) {
-    d->bmp = bmp;
-    auto fn = MkFunc0<CreateThumbnailData>(CreateThumbnailFinish, d);
-    uitask::PostOptimized(fn, "TaskSetThumbnail");
-}
-
-static void CreateThumbnailForFile(MainWindow* win, FileState* ds) {
-    if (!ShouldSaveThumbnail(ds)) {
-        return;
-    }
-
-    ReportIf(!win->IsDocLoaded());
-    if (!win->IsDocLoaded()) {
-        return;
-    }
-
-    // don't create thumbnails for password protected documents
-    // (unless we're also remembering the decryption key anyway)
-    auto* model = win->AsFixed();
-    if (model) {
-        auto* engine = model->GetEngine();
-        bool withPwd = engine->IsPasswordProtected();
-        AutoFreeStr decrKey = engine->GetDecryptionKey();
-        if (withPwd && !decrKey) {
-            RemoveThumbnail(ds);
-            return;
-        }
-    }
-
-    auto size = Size(kThumbnailDx, kThumbnailDy);
-    auto d = new CreateThumbnailData{};
-    d->filePath = str::Dup(win->ctrl->GetFilePath());
-    auto fn = NewFunc1(CreateThumbnailOnBitmapRendered, d);
-    win->ctrl->CreateThumbnail(size, fn);
-}
-
-/* Send the request to render a given page to a rendering thread */
 void ControllerCallbackHandler::RequestRendering(int pageNo) {
     ReportIf(!win->AsFixed());
     if (!win->AsFixed()) {
@@ -1196,6 +1120,13 @@ static void ReplaceDocumentInCurrentTab(LoadArgs* args, DocController* ctrl, Fil
     tab->ctrl = ctrl;
     win->ctrl = tab->ctrl;
 
+    DisplayModel* dm = win->AsFixed();
+    if (dm) {
+        // Layout and a synchronous canvas paint can queue rendering while the
+        // startup UI still needs the same document's metadata.
+        dm->pauseRendering = true;
+    }
+
     EngineBase* engine = tab->GetEngine();
     if (engine) {
         engine->hideAnnotations = tab->hideAnnotations;
@@ -1211,7 +1142,6 @@ static void ReplaceDocumentInCurrentTab(LoadArgs* args, DocController* ctrl, Fil
     // ReportIf(win->IsAboutWindow() || win->IsDocLoaded() != (win->ctrl != nullptr));
     // TODO: https://code.google.com/p/sumatrapdf/issues/detail?id=1570
     if (win->ctrl) {
-        DisplayModel* dm = win->AsFixed();
         if (dm) {
             int dpi = gGlobalPrefs->customScreenDPI;
             if (dpi == 0) {
@@ -1347,6 +1277,10 @@ static void ReplaceDocumentInCurrentTab(LoadArgs* args, DocController* ctrl, Fil
     if (!args->isNewWindow && win->presentation && win->ctrl) {
         win->ctrl->SetInPresentation(true);
     }
+    if (dm) {
+        dm->pauseRendering = false;
+        dm->RenderVisibleParts();
+    }
 }
 
 void ReloadDocument(MainWindow* win, bool autoRefresh) {
@@ -1429,14 +1363,6 @@ void ReloadDocument(MainWindow* win, bool autoRefresh) {
     UpdateAnnotationsList(tab->editAnnotsWindow);
 
     tab->reloadOnFocus = false;
-
-    if (gGlobalPrefs->showStartPage) {
-        // refresh the thumbnail for this file
-        FileState* state = gFileHistory.FindByPath(fs->filePath);
-        if (state) {
-            CreateThumbnailForFile(win, state);
-        }
-    }
 
     if (tab->AsFixed()) {
         // save a newly remembered password into file history so that
@@ -1566,6 +1492,11 @@ static MainWindow* CreateMainWindow() {
     CreateCaption(win);
     CreateTabbar(win);
     CreateToolbar(win);
+    win->ultraChromeDpi = DpiGet(hwndFrame);
+    win->ultraChromeScale = GetUltraDpiScale(hwndFrame);
+    const Rect display = GetFullscreenRect(hwndFrame);
+    UltraTrace(UltraEvent::Chrome, 0, 0, 0, 0, win->ultraChromeDpi, win->ultraChromeScale, display.dx, display.dy,
+               WindowRect(win->hwndToolbar).dy);
     CreateSidebar(win);
     UpdateFindbox(win);
     if (CanAccessDisk() && !gPluginMode) {
@@ -1573,6 +1504,7 @@ static MainWindow* CreateMainWindow() {
     }
 
     gWindows.Append(win);
+    SetTimer(win->hwndCanvas, kUltraProofTimer, 125, nullptr);
     ShowMaybeDelayedNotifications(win->hwndCanvas);
     // needed for RTL languages
     UpdateWindowRtlLayout(win);
@@ -1889,10 +1821,7 @@ MainWindow* LoadDocumentFinish(LoadArgs* args) {
 
     if (gGlobalPrefs->rememberOpenedFiles) {
         ReportIf(!str::Eq(fullPath, path));
-        FileState* ds = gFileHistory.MarkFileLoaded(fullPath);
-        if (!lazyLoad && gGlobalPrefs->showStartPage) {
-            CreateThumbnailForFile(win, ds);
-        }
+        gFileHistory.MarkFileLoaded(fullPath);
         // TODO: this seems to save the state of file that we just opened
         // add a way to skip saving currTab?
         if (!args->noSavePrefs) {
@@ -3810,6 +3739,42 @@ static void FrameOnSize(MainWindow* win, int, int) {
     }
 }
 
+static void RefreshUltraChrome(MainWindow* win) {
+    HWND hwnd = win->hwndFrame;
+    const int dpi = DpiGet(hwnd);
+    const int scale = GetUltraDpiScale(hwnd);
+    if (win->ultraChromeDpi == dpi && win->ultraChromeScale == scale) {
+        return;
+    }
+    win->ultraChromeDpi = dpi;
+    win->ultraChromeScale = scale;
+    if (win->tabsCtrl) {
+        win->tabsCtrl->SetFont(GetAppFont(hwnd));
+        win->tabsCtrl->LayoutTabs();
+    }
+    HFONT treeFont = GetAppTreeFont(hwnd);
+    if (win->tocTreeView) {
+        win->tocTreeView->SetFont(treeFont);
+    }
+    if (win->favTreeView) {
+        win->favTreeView->SetFont(treeFont);
+    }
+    if (win->tocLabelWithClose) {
+        win->tocLabelWithClose->SetFont(GetAppFont(hwnd));
+    }
+    if (win->favLabelWithClose) {
+        win->favLabelWithClose->SetFont(GetAppFont(hwnd));
+    }
+    if (win->menu) {
+        RebuildMenuBarForWindow(win);
+    }
+    ReCreateToolbar(win);
+    RelayoutCaption(win);
+    win->RedrawAll(true);
+    const Rect display = GetFullscreenRect(hwnd);
+    UltraTrace(UltraEvent::Chrome, 0, 0, 0, 0, dpi, scale, display.dx, display.dy, WindowRect(win->hwndToolbar).dy);
+}
+
 void RelayoutWindow(MainWindow* win) {
     RelayoutFrame(win);
 }
@@ -5256,7 +5221,7 @@ OpenFileInBrowser:
         if (!gManualBrowserWindow) {
             // try to launch in our window
             SimpleBrowserCreateArgs args;
-            args.title = "SumatraPDF Documentation";
+            args.title = "SiporaPDF Help";
             args.url = url;
             // TODO: dataDir
             gManualBrowserWindow = SimpleBrowserWindowCreate(args);
@@ -5345,6 +5310,62 @@ static void SetAnnotCreateArgs(AnnotCreateArgs& args, CustomCommand* cmd) {
     }
 }
 
+static void ReviewUltraMissedPages(MainWindow* win) {
+    DisplayModel* dm = win->AsFixed();
+    if (!gGlobalPrefs->ultraMissedPageWarning || !dm || !dm->ultraProof || !dm->ultraProof->count()) {
+        ShowTemporaryNotification(win->hwndCanvas, _TRA("No pages to review."));
+        return;
+    }
+
+    auto ranges = dm->ultraProof->ranges();
+    const size_t shown = std::min(ranges.size(), (size_t)250);
+    HMENU menu = CreatePopupMenu();
+    AppendMenuW(menu, MF_STRING, 1, ToWStrTemp(_TRA("Go to first missed page")));
+    AppendMenuW(menu, MF_STRING, 2, ToWStrTemp(_TRA("Acknowledge all missed pages")));
+    AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
+    for (size_t i = 0; i < shown; ++i) {
+        auto range = ranges[i];
+        const char* reason = _TRA("not displayed");
+        switch (range.reason) {
+            case ultra::Miss::Bypassed: reason = _TRA("bypassed"); break;
+            case ultra::Miss::RenderingPending: reason = _TRA("rendering was pending"); break;
+            case ultra::Miss::RenderingFailed: reason = _TRA("rendering failed"); break;
+            default: break;
+        }
+        TempStr label = range.first == range.last ? str::FormatTemp("%d (%s)", range.first, reason) :
+                        str::FormatTemp("%d-%d (%s)", range.first, range.last, reason);
+        AppendMenuW(menu, MF_STRING, 3 + i, ToWStrTemp(label));
+    }
+    if (shown < ranges.size()) {
+        AppendMenuW(menu, MF_STRING | MF_GRAYED, 0, ToWStrTemp(_TRA("Additional ranges remain")));
+    }
+
+    POINT at{};
+    UINT alignment = TPM_BOTTOMALIGN;
+    if (win->hwndUltraMissed && IsWindowVisible(win->hwndUltraMissed)) {
+        RECT button{};
+        GetWindowRect(win->hwndUltraMissed, &button);
+        at = {button.right, button.top};
+        if (GetParent(win->hwndUltraMissed) == win->hwndToolbar) {
+            alignment = TPM_TOPALIGN;
+            at.y = button.bottom;
+        }
+    } else {
+        ClientToScreen(win->hwndCanvas, &at);
+    }
+    int action = TrackPopupMenu(menu, TPM_RETURNCMD | TPM_NONOTIFY | TPM_RIGHTALIGN | alignment,
+                                at.x, at.y, 0, win->hwndFrame, nullptr);
+    DestroyMenu(menu);
+    if (!IsMainWindowValid(win) || win->AsFixed() != dm) {
+        return;
+    }
+    if (action == 2) {
+        dm->ultraProof->acknowledge();
+    } else if (action == 1 || (action >= 3 && (size_t)(action - 3) < shown)) {
+        dm->GoToPage(ranges[action == 1 ? 0 : action - 3].first, true);
+    }
+}
+
 static LRESULT FrameOnCommand(MainWindow* win, HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
     int cmdId = LOWORD(wp);
     bool openAnnotationEdit = false;
@@ -5398,6 +5419,37 @@ static LRESULT FrameOnCommand(MainWindow* win, HWND hwnd, UINT msg, WPARAM wp, L
     }
 
     AnnotationType annotType = CmdIdToAnnotationType(cmdId);
+
+    if (cmdId == CmdUltraScaleAuto || (cmdId >= CmdUltraScaleFirst && cmdId <= CmdUltraScaleLast)) {
+        gGlobalPrefs->ultraAutoUIScale = cmdId == CmdUltraScaleAuto;
+        gGlobalPrefs->ultraUIScalePercent = gGlobalPrefs->ultraAutoUIScale ? 100 :
+                                              75 + 25 * (cmdId - CmdUltraScaleFirst);
+        SaveSettings();
+        ShowTemporaryNotification(win->hwndCanvas, _TRA("Restart SiporaPDF to apply the UI scale."));
+        return 0;
+    }
+    if (cmdId == CmdUltraToggleCache) {
+        gGlobalPrefs->ultraCacheEnabled = !gGlobalPrefs->ultraCacheEnabled;
+        if (dm) {
+            dm->UltraTouch();
+            dm->ultraPrefetchRank = 0;
+            dm->RepaintDisplay();
+        }
+        SaveSettings();
+        ShowTemporaryNotification(win->hwndCanvas, gGlobalPrefs->ultraCacheEnabled ? _TRA("Extended cache enabled") :
+                                                               _TRA("Standard cache enabled"));
+        return 0;
+    }
+    if (cmdId == CmdUltraToggleDiagnostics) {
+        gGlobalPrefs->ultraDiagnostics = !gGlobalPrefs->ultraDiagnostics;
+        SaveSettings();
+        ShowTemporaryNotification(win->hwndCanvas, _TRA("Restart SiporaPDF to apply the diagnostics setting."));
+        return 0;
+    }
+    if (cmdId == CmdUltraReview) {
+        ReviewUltraMissedPages(win);
+        return 0;
+    }
 
     // most of them require a win, the few exceptions are no-ops
     switch (cmdId) {
@@ -5891,7 +5943,6 @@ static LRESULT FrameOnCommand(MainWindow* win, HWND hwnd, UINT msg, WPARAM wp, L
             break;
 
         case CmdCheckUpdate:
-            StartAsyncUpdateCheck(win, UpdateCheck::UserInitiated);
             break;
 
         case CmdOptions:
@@ -6378,12 +6429,24 @@ LRESULT CALLBACK WndProcSumatraFrame(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) 
             }
             break;
 
+        case WM_DPICHANGED:
+            if (win && !win->isFullScreen) {
+                auto suggested = reinterpret_cast<RECT*>(lp);
+                SetWindowPos(hwnd, nullptr, suggested->left, suggested->top, suggested->right - suggested->left,
+                             suggested->bottom - suggested->top, SWP_NOZORDER | SWP_NOACTIVATE);
+                RefreshUltraChrome(win);
+            }
+            return 0;
+
         case WM_GETMINMAXINFO:
             return OnFrameGetMinMaxInfo((MINMAXINFO*)lp);
 
         case WM_MOVE:
             if (win) {
                 RememberDefaultWindowPosition(win);
+                if (!win->isFullScreen) {
+                    RefreshUltraChrome(win);
+                }
             }
             break;
 
@@ -6398,14 +6461,14 @@ LRESULT CALLBACK WndProcSumatraFrame(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) 
             return FrameOnCommand(win, hwnd, msg, wp, lp);
 
         case WM_MEASUREITEM:
-            if (ThemeColorizeControls()) {
+            if (ThemeColorizeControls() || !IsMenuFontSizeDefault(hwnd)) {
                 MenuCustomDrawMesureItem(hwnd, (MEASUREITEMSTRUCT*)lp);
                 return TRUE;
             }
             break;
 
         case WM_DRAWITEM:
-            if (ThemeColorizeControls()) {
+            if (ThemeColorizeControls() || !IsMenuFontSizeDefault(hwnd)) {
                 MenuCustomDrawItem(hwnd, (DRAWITEMSTRUCT*)lp);
                 return TRUE;
             }
@@ -6653,7 +6716,7 @@ void GetProgramInfo(str::Str& s) {
 }
 
 bool CrashHandlerCanUseNet() {
-    return HasPermission(Perm::InternetAccess);
+    return false;
 }
 
 void ShowCrashHandlerMessage() {

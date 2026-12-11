@@ -16,6 +16,7 @@ extern const char* gitCommidId;
 extern const char* preReleaseVersion;
 
 constexpr const char* kExeName = "SumatraPDF.exe";
+constexpr const WCHAR* kAppUserModelId = L"SiporaPDF.Desktop";
 
 int GetAppIconID();
 const char* GetCommitID();

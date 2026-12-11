@@ -2,6 +2,7 @@
    License: GPLv3 */
 
 #include "utils/BaseUtil.h"
+#include "UltraDiagnostics.h"
 #include "utils/ScopedWin.h"
 #include "utils/WinDynCalls.h"
 #include "utils/CmdLineArgsIter.h"
@@ -43,7 +44,6 @@
 #include "SumatraPDF.h"
 #include "MainWindow.h"
 #include "WindowTab.h"
-#include "UpdateCheck.h"
 #include "resource.h"
 #include "Commands.h"
 #include "Flags.h"
@@ -607,12 +607,6 @@ static bool ExeHasNameOfInstaller() {
     return str::FindI(exeName, "install");
 }
 
-static bool ExeHasNameOfStoreInstaller() {
-    TempStr exePath = GetSelfExePathTemp();
-    TempStr exeName = path::GetBaseNameTemp(exePath);
-    return str::FindI(exeName, "install-store");
-}
-
 static bool HasDataResource(int id) {
     auto resName = MAKEINTRESOURCEW(id);
     auto hmod = GetModuleHandleW(nullptr);
@@ -734,74 +728,6 @@ static HRESULT CALLBACK TaskdialogHandleLinkscallback(HWND hwnd, UINT msg, WPARA
     return S_OK;
 }
 
-// in Installer.cpp
-u32 GetLibmupdfDllSize();
-
-// a single exe is both an installer and the app (if libmupdf.dll has been extracted)
-// if we don't find libmupdf.dll alongside us, we assume this is installer
-// if libmupdf.dll is present but different that ours, it's a damaged installation
-static bool ForceRunningAsInstaller() {
-    if (!ExeHasInstallerResources()) {
-        // this is not a version that needs libmupdf.dll
-        return false;
-    }
-
-    u32 expectedSize = GetLibmupdfDllSize();
-    ReportIf(0 == expectedSize);
-    if (0 == expectedSize) {
-        // shouldn't happen
-        return false;
-    }
-
-    TempStr dir = GetSelfExeDirTemp();
-    TempStr path = path::JoinTemp(dir, "libmupdf.dll");
-    auto realSize = file::GetSize(path);
-    if (realSize < 0) {
-        return true;
-    }
-    if (realSize == (i64)expectedSize) {
-        return false;
-    }
-
-    constexpr const char* corruptedInstallationConsole = R"(
-Looks like corrupted installation of SumatraPDF.
-
-Learn more at https://www.sumatrapdfreader.org/docs/Corrupted-installation
-)";
-    constexpr const char* corruptedInstallation =
-        R"(Looks like corrupted installation of SumatraPDF.
-)";
-    bool ok = RedirectIOToExistingConsole();
-    if (ok) {
-        // if we're launched from console, print help to consle window
-        printf("%s", corruptedInstallationConsole);
-    }
-
-    auto title = L"SumatraPDF installer";
-    TASKDIALOGCONFIG dialogConfig{};
-
-    DWORD flags =
-        TDF_ALLOW_DIALOG_CANCELLATION | TDF_SIZE_TO_CONTENT | TDF_ENABLE_HYPERLINKS | TDF_POSITION_RELATIVE_TO_WINDOW;
-    if (trans::IsCurrLangRtl()) {
-        flags |= TDF_RTL_LAYOUT;
-    }
-    dialogConfig.cbSize = sizeof(TASKDIALOGCONFIG);
-    dialogConfig.pszWindowTitle = title;
-    dialogConfig.pszMainInstruction = ToWStrTemp(corruptedInstallation);
-    dialogConfig.pszContent =
-        LR"(Learn more at <a href="https://www.sumatrapdfreader.org/docs/Corrupted-installation">www.sumatrapdfreader.org/docs/Corrupted-installation</a>.)";
-    dialogConfig.nDefaultButton = IDOK;
-    dialogConfig.dwFlags = flags;
-    dialogConfig.cxWidth = 0;
-    dialogConfig.pfCallback = TaskdialogHandleLinkscallback;
-    dialogConfig.dwCommonButtons = TDCBF_CLOSE_BUTTON;
-    dialogConfig.pszMainIcon = TD_ERROR_ICON;
-
-    auto hr = TaskDialogIndirect(&dialogConfig, nullptr, nullptr, nullptr);
-    HandleRedirectedConsoleOnShutdown();
-    ::ExitProcess(1);
-}
-
 constexpr const char* kInstallerHelpTmpl = R"(${appName} installer options:
 [-s] [-d <path>] [-with-filter] [-with-preview] [-x]
 
@@ -875,10 +801,6 @@ static void stdNewHandler() {
 // even though we compile without exceptions, new throws std::bad_alloc and we don't want that
 static void supressThrowFromNew() {
     std::set_new_handler(stdNewHandler);
-}
-
-static void ShowNotValidInstallerError() {
-    MsgBox(nullptr, "Not a valid installer", "Error", MB_OK | MB_ICONERROR);
 }
 
 static void ShowNoAdminErrorMessage() {
@@ -2099,6 +2021,7 @@ int APIENTRY WinMain(_In_ HINSTANCE hInstance, _In_opt_ HINSTANCE, _In_ LPSTR, _
     InitDynCalls();
     NoDllHijacking();
 
+    SetCurrentProcessExplicitAppUserModelID(kAppUserModelId);
     DisableDataExecution();
     // ensure that C functions behave consistently under all OS locales
     // (use Win32 functions where localized input or output is desired)
@@ -2109,14 +2032,6 @@ int APIENTRY WinMain(_In_ HINSTANCE hInstance, _In_opt_ HINSTANCE, _In_ LPSTR, _
     SetErrorMode(SEM_NOOPENFILEERRORBOX | SEM_FAILCRITICALERRORS);
 
     srand((unsigned int)time(nullptr));
-
-    if (!gIsAsanBuild) {
-        // SetupCrashHandler()
-        TempStr symDir = GetCrashInfoDirTemp();
-        TempStr crashDumpPath = path::JoinTemp(symDir, "sumatrapdfcrash.dmp");
-        TempStr crashFilePath = path::JoinTemp(symDir, "sumatrapdfcrash.txt");
-        InstallCrashHandler(crashDumpPath, crashFilePath, symDir);
-    }
 
     ScopedOle ole;
     InitAllCommonControls();
@@ -2131,15 +2046,6 @@ int APIENTRY WinMain(_In_ HINSTANCE hInstance, _In_opt_ HINSTANCE, _In_ LPSTR, _
     }
 
     Flags flags;
-    if (ExeHasNameOfStoreInstaller()) {
-        logf("Running store installer\n");
-        flags.install = true;
-        flags.silent = true;
-        flags.storeInstaller = true;
-        gCli = &flags;
-        return RunInstaller();
-    }
-
     ParseFlags(GetCommandLineW(), flags);
     gCli = &flags;
 
@@ -2237,16 +2143,6 @@ int APIENTRY WinMain(_In_ HINSTANCE hInstance, _In_opt_ HINSTANCE, _In_ LPSTR, _
         return exitCode;
     }
 
-    if (flags.updateSelfTo) {
-        logf(" flags.updateSelfTo: '%s'\n", flags.updateSelfTo);
-        RedirectIOToExistingConsole();
-        UpdateSelfTo(flags.updateSelfTo);
-        if (flags.exitWhenDone) {
-            fastExit = !gIsDebugBuild;
-            goto Exit;
-        }
-    }
-
     if (flags.deleteFile) {
         logf(" flags.deleteFile: '%s'\n", flags.deleteFile);
         RedirectIOToExistingConsole();
@@ -2268,30 +2164,10 @@ int APIENTRY WinMain(_In_ HINSTANCE hInstance, _In_opt_ HINSTANCE, _In_ LPSTR, _
         }
     }
 
-    // must check before isInstaller becase isInstaller can be auto-deduced
-    // from -installer.exe pattern in the name, so it would ignore explit -uninstall flag
-    if (isUninstaller) {
-        exitCode = RunUninstaller();
-        ::ExitProcess(exitCode);
-    }
-
-    if (isInstaller) {
-        if (!ExeHasInstallerResources()) {
-            ShowNotValidInstallerError();
-            return 1;
-        }
-        exitCode = RunInstaller();
-        // exit immediately. for some reason exit handlers try to
-        // pull in libmupdf.dll which we don't have access to in the installer
-        ::ExitProcess(exitCode);
-    }
-
-    if (ForceRunningAsInstaller()) {
-        logf("forcing running as an installer\n");
-        exitCode = RunInstaller();
-        // exit immediately. for some reason exit handlers try to
-        // pull in libmupdf.dll which we don't have access to in the installer
-        ::ExitProcess(exitCode);
+    if (isInstaller || isUninstaller) {
+        MessageBoxW(nullptr, L"Use the portable SiporaPDF executable or its Start menu shortcut.",
+                    L"SiporaPDF", MB_OK | MB_ICONINFORMATION);
+        return 1;
     }
 
 #if defined(DEBUG)
@@ -2332,6 +2208,7 @@ int APIENTRY WinMain(_In_ HINSTANCE hInstance, _In_opt_ HINSTANCE, _In_ LPSTR, _
     }
 
     LoadSettings();
+    gRenderCache->ultraMode = gGlobalPrefs->ultraCacheEnabled && sizeof(void*) == 8;
     UpdateGlobalPrefs(flags);
     SetCurrentLang(flags.lang ? flags.lang : gGlobalPrefs->uiLanguage);
     FileWatcherInit();
@@ -2449,6 +2326,9 @@ int APIENTRY WinMain(_In_ HINSTANCE hInstance, _In_opt_ HINSTANCE, _In_ LPSTR, _
     }
 
 ContinueOpenWindow:
+    if (gGlobalPrefs->ultraDiagnostics) {
+        StartUltraDiagnostics(ToWStrTemp(GetAppDataDirTemp()));
+    }
     // keep this data alive until the end of program and ensure it's not
     // over-written by re-loading settings file while we're using it
     // and also to keep TabState forever for lazy loading of tabs
@@ -2590,7 +2470,6 @@ ContinueOpenWindow:
     //  \Documents is a good directory to use
     ChangeCurrDirToDocuments();
 
-    StartAsyncUpdateCheck(win, UpdateCheck::Automatic);
 
     BringWindowToTop(win->hwndFrame);
 
@@ -2601,6 +2480,7 @@ ContinueOpenWindow:
     CleanUpThumbnailCache();
 
 Exit:
+    StopUltraDiagnostics();
     logf("Exiting with exit code: %d\n", exitCode);
     UnregisterSettingsForFileChanges();
 

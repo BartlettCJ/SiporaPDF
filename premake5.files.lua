@@ -746,6 +746,8 @@ function sumatrapdf_files()
     "ProgressUpdateUI.*",
     "PreviewPipe.*",
     "RenderCache.*",
+    "UltraDiagnostics.*",
+    "UltraRetention.h",
     "RegistryInstaller.*",
     "RegistryPreview.*",
     "RegistrySearchFilter.*",

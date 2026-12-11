@@ -20,6 +20,8 @@ extern "C" {
 #include "EngineBase.h"
 #include "EngineAll.h"
 #include "DisplayModel.h"
+#include "RenderCache.h"
+#include "UltraPresentation.h"
 #include "FzImgReader.h"
 #include "AppColors.h"
 #include "GlobalPrefs.h"
@@ -474,8 +476,251 @@ LRESULT CALLBACK ReBarWndProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam
     return DefSubclassProc(hWnd, uMsg, wParam, lParam);
 }
 
+static const char* UltraCacheLabel(MainWindow* win, DisplayModel* dm, bool canWarm, bool recovering) {
+    if (!gGlobalPrefs->ultraCacheEnabled || !gPredictiveRender) {
+        return _TRA("Cache off");
+    }
+    if (recovering) {
+        return _TRA("Cache recovering");
+    }
+    if ((int)win->ultraCacheStatus->readyPages.size() == win->ultraCacheTotal) {
+        return _TRA("Cache ready");
+    }
+    if (!canWarm) {
+        return _TRA("Cache paused");
+    }
+    if (win->ultraCacheStatus->warming) {
+        return _TRA("Caching");
+    }
+    switch ((UltraReason)dm->ultraPrefetchReason) {
+        case UltraReason::Power:
+        case UltraReason::Inactive:
+        case UltraReason::Disabled:
+            return _TRA("Cache paused");
+        case UltraReason::Pressure:
+        case UltraReason::BitmapBudget:
+        case UltraReason::HandleBudget:
+        case UltraReason::MemoryUnavailable:
+            return _TRA("Cache limited");
+        case UltraReason::Completed:
+        case UltraReason::HighZoom:
+        case UltraReason::InvalidSize:
+            return _TRA("Cache settled");
+        default:
+            return _TRA("Caching");
+    }
+}
+
+static HWND CreateUltraCacheTooltip(MainWindow* win, HWND button) {
+    HWND tip = CreateWindowExW(WS_EX_TOPMOST, TOOLTIPS_CLASSW, nullptr, WS_POPUP | TTS_ALWAYSTIP | TTS_NOPREFIX,
+                               0, 0, 0, 0, win->hwndFrame, nullptr, GetModuleHandleW(nullptr), nullptr);
+    if (tip) {
+        TOOLINFOW tool{sizeof(TOOLINFOW)};
+        tool.uFlags = TTF_IDISHWND | TTF_SUBCLASS;
+        tool.hwnd = win->hwndFrame;
+        tool.uId = (UINT_PTR)button;
+        tool.lpszText = ToWStrTemp(_TRA("First page at left, last page at right. Outline: current view. "
+                                        "Tall teal: fully cached. Lower blue: partially cached. "
+                                        "Upper amber: queued or rendering. Gray: uncached."));
+        SendMessageW(tip, TTM_SETMAXTIPWIDTH, 0, DpiScale(win->hwndFrame, 360));
+        SendMessageW(tip, TTM_ADDTOOLW, 0, (LPARAM)&tool);
+    }
+    return tip;
+}
+
+void UpdateUltraCacheControl(MainWindow* win, DisplayModel* dm, bool canWarm, bool recovering) {
+    HWND button = win->hwndUltraMissed;
+    const bool showMisses = dm && dm->ultraProof && gGlobalPrefs->ultraMissedPageWarning;
+    const int misses = showMisses ? (int)dm->ultraProof->count() : 0;
+    const bool toolbarVisible = win->hwndToolbar && IsWindowVisible(win->hwndToolbar);
+    const Rect toolbar = toolbarVisible ? ClientRect(win->hwndToolbar) : Rect{};
+    const int pad = DpiScale(win->hwndFrame, 5);
+    const int vpad = DpiScale(win->hwndFrame, 1);
+    SIZE occupied{};
+    if (toolbarVisible) {
+        SendMessageW(win->hwndToolbar, TB_GETMAXSIZE, 0, (LPARAM)&occupied);
+    }
+    const int left = (int)occupied.cx + 2 * pad;
+    const int width = DpiScale(win->hwndFrame, 278);
+    const bool inToolbar = dm && toolbar.dx >= left + width + pad && toolbar.dy > 2 * vpad;
+    if (!inToolbar && !misses) {
+        win->ultraStatusModel = nullptr;
+        if (button && IsWindowVisible(button)) {
+            ShowWindow(button, SW_HIDE);
+        }
+        return;
+    }
+
+    HWND parent = inToolbar ? win->hwndToolbar : win->hwndCanvas;
+    if (!button) {
+        button = CreateWindowExW(0, WC_BUTTONW, L"", WS_CHILD | WS_TABSTOP | BS_OWNERDRAW, 0, 0, 0, 0, parent,
+                                 (HMENU)(UINT_PTR)CmdUltraReview, GetModuleHandleW(nullptr), nullptr);
+        win->hwndUltraMissed = button;
+        if (!button) {
+            return;
+        }
+        win->hwndUltraCacheTip = CreateUltraCacheTooltip(win, button);
+    }
+    if (GetParent(button) != parent) {
+        ShowWindow(button, SW_HIDE);
+        SetParent(button, parent);
+    }
+    if (win->hwndUltraCacheTip) {
+        SendMessageW(win->hwndUltraCacheTip, TTM_ACTIVATE, inToolbar, 0);
+    }
+
+    const HFONT font = inToolbar ? (HFONT)SendMessageW(win->hwndToolbar, WM_GETFONT, 0, 0)
+                                : GetDefaultGuiFontOfSize(DpiScale(win->hwndFrame, 14));
+    if ((HFONT)SendMessageW(button, WM_GETFONT, 0, 0) != font) {
+        HwndSetFont(button, font);
+    }
+    const u64 now = GetTickCount64();
+    bool redraw = false;
+    if (inToolbar && (now - win->ultraStatusUpdatedAt >= 750 || win->ultraStatusModel != dm)) {
+        if (!win->ultraCacheStatus) {
+            win->ultraCacheStatus = std::make_unique<UltraCacheStatus>();
+        }
+        *win->ultraCacheStatus = gRenderCache->GetUltraCacheStatus(dm);
+        win->ultraCacheTotal = dm->PageCount();
+        win->ultraStatusUpdatedAt = now;
+        win->ultraStatusModel = dm;
+        redraw = true;
+    }
+    if (inToolbar && (win->ultraCacheCurrentFirst != dm->ultraFirst || win->ultraCacheCurrentLast != dm->ultraLast)) {
+        win->ultraCacheCurrentFirst = dm->ultraFirst;
+        win->ultraCacheCurrentLast = dm->ultraLast;
+        redraw = true;
+    }
+
+    const char* missed = str::FormatTemp(_TRA("Missed: %d"), misses);
+    const char* label = missed;
+    if (inToolbar) {
+        label = str::FormatTemp(_TRA("%s %d/%d"), UltraCacheLabel(win, dm, canWarm, recovering),
+                                (int)win->ultraCacheStatus->readyPages.size(), win->ultraCacheTotal);
+        if (showMisses) {
+            label = str::FormatTemp("%s   |   %s", label, missed);
+        }
+    }
+    if (!str::Eq(HwndGetTextTemp(button), label)) {
+        HwndSetText(button, label);
+        redraw = true;
+    }
+    if (redraw) {
+        InvalidateRect(button, nullptr, FALSE);
+    }
+
+    Rect bounds(left, vpad, width, toolbar.dy - 2 * vpad);
+    if (!inToolbar) {
+        const Rect canvas = ClientRect(parent);
+        const Size size = HwndMeasureText(button, label);
+        const int dx = size.dx + 4 * pad, dy = size.dy + 2 * pad;
+        bounds = {std::max(0, canvas.dx - dx - pad), std::max(0, canvas.dy - dy - pad), dx, dy};
+    }
+    if (!IsWindowVisible(button) || MapRectToWindow(WindowRect(button), HWND_DESKTOP, parent) != bounds) {
+        SetWindowPos(button, HWND_TOP, bounds.x, bounds.y, bounds.dx, bounds.dy, SWP_NOACTIVATE | SWP_SHOWWINDOW);
+    }
+}
+
+static RECT UltraPageSpan(RECT track, int first, int last, int total) {
+    const int width = track.right - track.left;
+    const int left = track.left + MulDiv(width, first - 1, total);
+    const int right = track.left + MulDiv(width, last, total);
+    return {left, track.top, std::max(left + 1, right), track.bottom};
+}
+
+static void DrawUltraPageRuns(HDC dc, RECT track, const std::vector<int>& pages, int total, COLORREF color) {
+    if (pages.empty()) {
+        return;
+    }
+    AutoDeleteBrush brush(CreateSolidBrush(color));
+    int first = pages.front();
+    int last = first;
+    for (int page : pages) {
+        if (page - last > 1) {
+            RECT run = UltraPageSpan(track, first, last, total);
+            FillRect(dc, &run, brush);
+            first = page;
+        }
+        last = page;
+    }
+    RECT run = UltraPageSpan(track, first, last, total);
+    FillRect(dc, &run, brush);
+}
+
+static void DrawUltraCacheMap(MainWindow* win, HDC dc, RECT track, bool hc, COLORREF foreground) {
+    FillRect(dc, track, hc ? GetSysColor(COLOR_GRAYTEXT) : GetSysColor(COLOR_3DSHADOW));
+    const auto* status = win->ultraCacheStatus.get();
+    const int total = win->ultraCacheTotal;
+    if (!status || total <= 0) {
+        return;
+    }
+    const int middle = (track.top + track.bottom) / 2;
+    RECT bottom{track.left, middle, track.right, track.bottom};
+    RECT top{track.left, track.top, track.right, middle};
+    const COLORREF accent = GetSysColor(COLOR_HIGHLIGHT);
+    DrawUltraPageRuns(dc, track, status->readyPages, total, hc ? accent : RGB(17, 191, 200));
+    DrawUltraPageRuns(dc, bottom, status->partialPages, total, hc ? accent : RGB(54, 120, 242));
+    DrawUltraPageRuns(dc, top, status->pendingPages, total, hc ? accent : RGB(235, 163, 48));
+    if (win->ultraCacheCurrentFirst > 0 && win->ultraCacheCurrentLast <= total &&
+        win->ultraCacheCurrentFirst <= win->ultraCacheCurrentLast) {
+        RECT current = UltraPageSpan(track, win->ultraCacheCurrentFirst, win->ultraCacheCurrentLast, total);
+        --current.left;
+        ++current.right;
+        current.top -= 2;
+        current.bottom += 1;
+        AutoDeleteBrush marker(CreateSolidBrush(foreground));
+        FrameRect(dc, &current, marker);
+    }
+}
+
+bool DrawUltraCacheControl(MainWindow* win, const DRAWITEMSTRUCT& draw) {
+    if (!win || draw.hwndItem != win->hwndUltraMissed) {
+        return false;
+    }
+    HDC dc = draw.hDC;
+    RECT content = draw.rcItem;
+    const int pad = DpiScale(draw.hwndItem, 5);
+    const bool toolbar = GetParent(draw.hwndItem) == win->hwndToolbar;
+    HIGHCONTRASTW highContrast{sizeof(HIGHCONTRASTW)};
+    const bool hc = SystemParametersInfoW(SPI_GETHIGHCONTRAST, sizeof(highContrast), &highContrast, 0) &&
+                    (highContrast.dwFlags & HCF_HIGHCONTRASTON);
+    const bool selected = (draw.itemState & ODS_SELECTED) != 0;
+    COLORREF background = selected || hc ? GetSysColor(selected ? COLOR_HIGHLIGHT : COLOR_WINDOW)
+                                         : ThemeControlBackgroundColor();
+    COLORREF foreground = selected || hc ? GetSysColor(selected ? COLOR_HIGHLIGHTTEXT : COLOR_WINDOWTEXT)
+                                         : ThemeWindowTextColor();
+    FillRect(dc, content, background);
+    if (toolbar) {
+        const int gap = DpiScale(draw.hwndItem, 2);
+        const int bottom = content.bottom - gap;
+        RECT track{content.left + pad, bottom - pad, content.right - pad, bottom};
+        DrawUltraCacheMap(win, dc, track, hc, foreground);
+        content.bottom = track.top - 1;
+    } else {
+        HBRUSH border = CreateSolidBrush(foreground);
+        FrameRect(dc, &content, border);
+        DeleteObject(border);
+    }
+    InflateRect(&content, -pad, 0);
+    ScopedSelectObject font(dc, (HFONT)SendMessageW(draw.hwndItem, WM_GETFONT, 0, 0));
+    SetBkMode(dc, TRANSPARENT);
+    SetTextColor(dc, foreground);
+    DrawTextW(dc, ToWStrTemp(HwndGetTextTemp(draw.hwndItem)), -1, &content,
+              DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS | DT_NOPREFIX);
+    if (draw.itemState & ODS_FOCUS) {
+        RECT focus = draw.rcItem;
+        InflateRect(&focus, -1, -1);
+        DrawFocusRect(dc, &focus);
+    }
+    return true;
+}
+
 static WNDPROC DefWndProcToolbar = nullptr;
 static LRESULT CALLBACK WndProcToolbar(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
+    if (WM_DRAWITEM == msg && wp == CmdUltraReview &&
+        DrawUltraCacheControl(FindMainWindowByHwnd(hwnd), *(const DRAWITEMSTRUCT*)lp)) {
+        return TRUE;
+    }
     if (WM_CTLCOLORSTATIC == msg || WM_CTLCOLOREDIT == msg) {
         HWND hwndCtrl = (HWND)lp;
         HDC hdc = (HDC)wp;
@@ -503,7 +748,10 @@ static LRESULT CALLBACK WndProcToolbar(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp
         HWND hEdit = (HWND)lp;
         MainWindow* win = FindMainWindowByHwnd(hEdit);
         // "find as you type"
-        if (EN_UPDATE == HIWORD(wp) && hEdit == win->hwndFindEdit && gGlobalPrefs->showToolbar) {
+        if (win && LOWORD(wp) == CmdUltraReview && hEdit == win->hwndUltraMissed) {
+            return SendMessageW(win->hwndFrame, WM_COMMAND, CmdUltraReview, 0);
+        }
+        if (win && EN_UPDATE == HIWORD(wp) && hEdit == win->hwndFindEdit && gGlobalPrefs->showToolbar) {
             FindTextOnThread(win, TextSearch::Direction::Forward, false);
         }
     }
@@ -1012,6 +1260,8 @@ static int SetToolbarIconsImageList(MainWindow* win) {
     if (iconSize == kDefaultIconSize) {
         // scale if default size
         iconSize = DpiScale(hwndParent, iconSize);
+    } else {
+        iconSize = ScaleUltraPixels(iconSize, hwndParent);
     }
     // icon sizes must be multiple of 4 or else they are sheared
     // TODO: I must be doing something wrong, any size should be ok
@@ -1027,7 +1277,10 @@ static int SetToolbarIconsImageList(MainWindow* win) {
     HBITMAP hbmp = BuildIconsBitmap(dx, dx);
     ImageList_Add(himl, hbmp, nullptr);
     DeleteObject(hbmp);
-    SendMessageW(hwndToolbar, TB_SETIMAGELIST, 0, (LPARAM)himl);
+    auto oldList = (HIMAGELIST)SendMessageW(hwndToolbar, TB_SETIMAGELIST, 0, (LPARAM)himl);
+    if (oldList) {
+        ImageList_Destroy(oldList);
+    }
     return iconSize;
 }
 
@@ -1159,7 +1412,7 @@ void CreateToolbar(MainWindow* win) {
 
     SetWindowPos(win->hwndReBar, nullptr, 0, 0, 0, 0, SWP_NOZORDER);
 
-    int defFontSize = GetAppFontSize();
+    int defFontSize = GetAppFontSize(win->hwndFrame);
     // 18 was the default toolbar size, we want to scale the fonts in proportion
     int newSize = (defFontSize * gGlobalPrefs->toolbarSize) / kDefaultIconSize;
     int maxFontSize = iconSize - yPad * 2 - 2; // -2 determined empirically
@@ -1183,6 +1436,14 @@ void CreateToolbar(MainWindow* win) {
 
 void ReCreateToolbar(MainWindow* win) {
     if (win->hwndReBar) {
+        if (win->hwndUltraMissed && GetParent(win->hwndUltraMissed) == win->hwndToolbar) {
+            ShowWindow(win->hwndUltraMissed, SW_HIDE);
+            SetParent(win->hwndUltraMissed, win->hwndCanvas);
+        }
+        HIMAGELIST icons = (HIMAGELIST)SendMessageW(win->hwndToolbar, TB_SETIMAGELIST, 0, 0);
+        if (icons) {
+            ImageList_Destroy(icons);
+        }
         HwndDestroyWindowSafe(&win->hwndPageLabel);
         HwndDestroyWindowSafe(&win->hwndPageEdit);
         HwndDestroyWindowSafe(&win->hwndPageBg);
