@@ -110,3 +110,4 @@
 - `src/HtmlFormatter.cpp` advances when a glyph exceeds an empty line, preserving UTF-8 character boundaries. `src/mui/TextRender.cpp` avoids measuring an empty prefix and returns a one-character fit when appropriate.
 - `src/EngineEbook.cpp` synchronizes page element caching and checks page and image lookups.
 - `src/EngineMupdf.cpp` releases the PalmDOC conversion object after copying its HTML.
+- `mupdf/source/html/{html-layout.c,html-imp.h,html-doc.c,epub-doc.c}` count pages by drawn content, excluding trailing margins.

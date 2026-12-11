@@ -175,13 +175,6 @@ epub_parse_encryption(fz_context *ctx, epub_document *doc, fz_xml *root)
 
 static fz_html *epub_get_laid_out_html(fz_context *ctx, epub_document *doc, epub_chapter *ch);
 
-static int count_laid_out_pages(fz_html *html)
-{
-	if (html->tree.root->s.layout.b > 0)
-		return ceilf(html->tree.root->s.layout.b / html->page_h);
-	return 1;
-}
-
 static void
 invalidate_accelerator(fz_context *ctx, epub_accelerator *acc)
 {
@@ -407,7 +400,7 @@ static void
 accelerate_chapter(fz_context *ctx, epub_document *doc, epub_chapter *ch, fz_html *html)
 {
 	epub_accelerator *acc = doc->accel;
-	int p = count_laid_out_pages(html);
+	int p = fz_html_count_laid_out_pages(ctx, html);
 
 	if (ch->number < acc->num_chapters)
 	{
