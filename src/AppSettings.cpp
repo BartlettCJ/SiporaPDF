@@ -74,7 +74,7 @@ static int cmpFloat(const void* a, const void* b) {
 }
 
 TempStr GetSettingsFileNameTemp() {
-    return str::DupTemp("SumatraPDFUltra-settings.txt");
+    return str::DupTemp(SIPORA_SETTINGS_FILE);
 }
 
 // this could be virtual path when running in app store

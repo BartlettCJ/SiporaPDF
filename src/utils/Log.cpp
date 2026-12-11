@@ -7,9 +7,11 @@
 #include "utils/WinUtil.h"
 #include "utils/FileUtil.h"
 
-constexpr const WCHAR* kPipeName = L"\\\\.\\pipe\\LOCAL\\ArsLexis-Logger";
+#include "../SiporaConfig.h"
 
-const char* gLogAppName = "SumatraPDF";
+constexpr const char* kPipeName = SIPORA_LOG_PIPE;
+
+const char* gLogAppName = kAppName;
 
 Mutex gLogMutex;
 
@@ -33,7 +35,7 @@ bool gDestroyedLogging = false;
 // reduces logging but also can be confusing i.e. log lines are not showing up
 bool gSkipDuplicateLines = false;
 
-bool gLogToPipe = true;
+bool gLogToPipe = false;
 HANDLE hLogPipe = INVALID_HANDLE_VALUE;
 
 char* gLogFilePath = nullptr;
@@ -78,7 +80,7 @@ static void maybeOpenLogPipe() {
         }
     }
     QueryPerformanceCounter(&lastPipeOpenTryTime);
-    hLogPipe = CreateFileW(kPipeName, GENERIC_WRITE, 0, nullptr, OPEN_EXISTING, 0, nullptr);
+    hLogPipe = CreateFileW(ToWStrTemp(kPipeName), GENERIC_WRITE, 0, nullptr, OPEN_EXISTING, 0, nullptr);
     // TODO: retry if ERROR_PIPE_BUSY?
 }
 

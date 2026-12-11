@@ -100,8 +100,6 @@ struct Flags {
     char* installDir = nullptr;
     bool install = false;
     bool uninstall = false;
-    bool withFilter = false;
-    bool withPreview = false;
     bool justExtractFiles = false;
     bool log = false;
     bool allUsers = false;
@@ -109,12 +107,8 @@ struct Flags {
     bool storeInstaller = false;
 
     // for internal use
-    char* updateSelfTo = nullptr;
-    char* deleteFile = nullptr;
 
-    // for some commands, will sleep for sleepMs milliseconds
     // before proceeding
-    int sleepMs = 0;
 
     // for preview pipe mode (used by previewer DLL)
     char* previewPipeName = nullptr;

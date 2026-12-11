@@ -81,16 +81,13 @@ static i32 gDocumentNotOpenWhitelist[] = {
     CmdOpenFile,
     CmdExit,
     CmdNewWindow,
-    CmdContributeTranslation,
     CmdOptions,
     CmdAdvancedOptions,
     CmdAdvancedSettings,
     CmdChangeLanguage,
-    CmdCheckUpdate,
     CmdHelpOpenManual,
     CmdHelpOpenKeyboardShortcuts,
     CmdHelpAbout,
-    CmdDebugDownloadSymbols,
     CmdDebugShowNotif,
     CmdDebugStartStressTest,
     CmdDebugTestApp,
@@ -119,7 +116,6 @@ static i32 gCommandsNoActivate[] = {
     CmdHelpAbout,
     CmdHelpOpenManual,
     CmdHelpOpenKeyboardShortcuts,
-    CmdContributeTranslation,
     CmdOpenFile,
     CmdProperties,
     CmdNewWindow,
@@ -131,7 +127,6 @@ static i32 gCommandsNoActivate[] = {
 static i32 gCommandsDebugOnly[] = {
     CmdDebugCorruptMemory,
     CmdDebugCrashMe,
-    CmdDebugDownloadSymbols,
     CmdDebugTestApp,
     CmdDebugShowNotif,
     CmdDebugStartStressTest,
@@ -351,9 +346,6 @@ static bool AllowCommand(const CommandPaletteBuildCtx& ctx, i32 cmdId) {
         return ctx.hasUnsavedAnnotations;
     }
 
-    if (cmdId == CmdCheckUpdate || cmdId == CmdDebugDownloadSymbols) {
-        return false;
-    }
     if (cmdId == CmdHelpVisitWebsite || cmdId == CmdHelpOpenManualOnWebsite) {
         return false;
     }

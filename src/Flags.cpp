@@ -23,21 +23,21 @@ enum class Arg {
     PrintDialog = 4, Help = 5, Help2 = 6, Help3 = 7,
     ExitWhenDone = 8, ExitOnPrint = 9, Restrict = 10, Presentation = 11,
     FullScreen = 12, InvertColors = 13, InvertColors2 = 14, Console = 15,
-    Install = 16, UnInstall = 17, WithFilter = 18, WithSearch = 19,
-    WithPreview = 20, Rand = 21, Regress = 22, Extract = 23,
-    Tester = 24, TestApp = 25, NewWindow = 26, Log = 27,
-    CrashOnOpen = 28, ReuseInstance = 29, EscToExit = 30, ArgEnumPrinters = 31,
-    SleepMs = 32, PrintTo = 33, PrintSettings = 34, InverseSearch = 35,
-    ForwardSearch1 = 36, ForwardSearch2 = 37, NamedDest = 38, NamedDest2 = 39,
-    Page = 40, View = 41, Zoom = 42, Scroll = 43,
-    AppData = 44, Plugin = 45, StressTest = 46, N = 47,
-    Max = 48, MaxFiles = 49, Render = 50, ExtractText = 51,
-    Bench = 52, Dir = 53, InstallDir = 54, Lang = 55,
-    UpdateSelfTo = 56, ArgDeleteFile = 57, BgCol = 58, BgCol2 = 59,
-    FwdSearchOffset = 60, FwdSearchWidth = 61, FwdSearchColor = 62, FwdSearchPermanent = 63,
-    MangaMode = 64, Search = 65, AllUsers = 66, AllUsers2 = 67,
-    RunInstallNow = 68, Adobe = 69, DDE = 70, EngineDump = 71,
-    SetColorRange = 72, PreviewPipe = 73, IFilterPipe = 74, TestPreviewPipe = 75,
+    Install = 16, UnInstall = 17,
+    Rand = 18, Regress = 19, Extract = 20,
+    Tester = 21, TestApp = 22, NewWindow = 23, Log = 24,
+    CrashOnOpen = 25, ReuseInstance = 26, EscToExit = 27, ArgEnumPrinters = 28,
+    PrintTo = 29, PrintSettings = 30, InverseSearch = 31,
+    ForwardSearch1 = 32, ForwardSearch2 = 33, NamedDest = 34, NamedDest2 = 35,
+    Page = 36, View = 37, Zoom = 38, Scroll = 39,
+    AppData = 40, Plugin = 41, StressTest = 42, N = 43,
+    Max = 44, MaxFiles = 45, Render = 46, ExtractText = 47,
+    Bench = 48, Dir = 49, InstallDir = 50, Lang = 51,
+    BgCol = 52, BgCol2 = 53,
+    FwdSearchOffset = 54, FwdSearchWidth = 55, FwdSearchColor = 56, FwdSearchPermanent = 57,
+    MangaMode = 58, Search = 59, AllUsers = 60, AllUsers2 = 61,
+    RunInstallNow = 62, Adobe = 63, DDE = 64, EngineDump = 65,
+    SetColorRange = 66, PreviewPipe = 67, IFilterPipe = 68, TestPreviewPipe = 69,
 };
 
 static const char* gArgNames =
@@ -45,17 +45,17 @@ static const char* gArgNames =
     "print-dialog\0" "h\0" "?\0" "help\0"
     "exit-when-done\0" "exit-on-print\0" "restrict\0" "presentation\0"
     "fullscreen\0" "invertcolors\0" "invert-colors\0" "console\0"
-    "install\0" "uninstall\0" "with-filter\0" "with-search\0"
-    "with-preview\0" "rand\0" "regress\0" "x\0"
+    "install\0" "uninstall\0"
+    "rand\0" "regress\0" "x\0"
     "tester\0" "testapp\0" "new-window\0" "log\0"
     "crash-on-open\0" "reuse-instance\0" "esc-to-exit\0" "enum-printers\0"
-    "sleep-ms\0" "print-to\0" "print-settings\0" "inverse-search\0"
+    "print-to\0" "print-settings\0" "inverse-search\0"
     "forward-search\0" "fwdsearch\0" "nameddest\0" "named-dest\0"
     "page\0" "view\0" "zoom\0" "scroll\0"
     "appdata\0" "plugin\0" "stress-test\0" "n\0"
     "max\0" "max-files\0" "render\0" "extract-text\0"
     "bench\0" "d\0" "install-dir\0" "lang\0"
-    "update-self-to\0" "delete-file\0" "bgcolor\0" "bg-color\0"
+    "bgcolor\0" "bg-color\0"
     "fwdsearch-offset\0" "fwdsearch-width\0" "fwdsearch-color\0" "fwdsearch-permanent\0"
     "manga-mode\0" "search\0" "all-users\0" "allusers\0"
     "run-install-now\0" "a\0" "dde\0" "engine-dump\0"
@@ -79,7 +79,7 @@ static void EnumeratePrinters() {
     }
     if (ok == 0 || !info5Arr) {
         out.AppendFmt("Call to EnumPrinters failed with error %#x", GetLastError());
-        MsgBox(nullptr, out.CStr(), "SumatraPDF - EnumeratePrinters", MB_OK | MB_ICONERROR);
+        MsgBox(nullptr, out.CStr(), "SiporaPDF - EnumeratePrinters", MB_OK | MB_ICONERROR);
         free(info5Arr);
         return;
     }
@@ -114,7 +114,7 @@ static void EnumeratePrinters() {
         }
     }
     free(info5Arr);
-    MsgBox(nullptr, out.CStr(), "SumatraPDF - EnumeratePrinters", MB_OK | MB_ICONINFORMATION);
+    MsgBox(nullptr, out.CStr(), "SiporaPDF - EnumeratePrinters", MB_OK | MB_ICONINFORMATION);
 }
 
 // parses a list of page ranges such as 1,3-5,7- (i..e all but pages 2 and 6)
@@ -422,14 +422,6 @@ void ParseFlags(const WCHAR* cmdLine, Flags& i) {
             i.uninstall = true;
             continue;
         }
-        if (arg == Arg::WithFilter || arg == Arg::WithSearch) {
-            i.withFilter = true;
-            continue;
-        }
-        if (arg == Arg::WithPreview) {
-            i.withPreview = true;
-            continue;
-        }
         if (arg == Arg::Rand) {
             i.stressRandomizeFiles = true;
             continue;
@@ -473,8 +465,7 @@ void ParseFlags(const WCHAR* cmdLine, Flags& i) {
             continue;
         }
         if (arg == Arg::ReuseInstance) {
-            // for backwards compatibility, -reuse-instance reuses whatever
-            // instance has registered as DDE server
+            // Reuse a window from the same executable and profile.
             i.reuseDdeInstance = true;
             continue;
         }
@@ -498,10 +489,6 @@ void ParseFlags(const WCHAR* cmdLine, Flags& i) {
         }
         paramInt = atoi(param);
 
-        if (arg == Arg::SleepMs) {
-            i.sleepMs = paramInt;
-            continue;
-        }
 
         if (arg == Arg::PrintTo) {
             i.printerName = str::Dup(param);
@@ -644,14 +631,6 @@ void ParseFlags(const WCHAR* cmdLine, Flags& i) {
             i.lang = str::Dup(param);
             continue;
         }
-        if (arg == Arg::UpdateSelfTo) {
-            i.updateSelfTo = str::Dup(param);
-            continue;
-        }
-        if (arg == Arg::ArgDeleteFile) {
-            i.deleteFile = str::Dup(param);
-            continue;
-        }
         if (arg == Arg::Search) {
             i.search = str::Dup(param);
             continue;
@@ -725,8 +704,6 @@ Flags::~Flags() {
     str::Free(stressTestFilter);
     str::Free(stressTestRanges);
     str::Free(lang);
-    str::Free(updateSelfTo);
-    str::Free(deleteFile);
     str::Free(search);
     str::Free(dde);
     str::Free(previewPipeName);

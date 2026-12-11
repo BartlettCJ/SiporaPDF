@@ -52,6 +52,6 @@
 #define CURR_VERSION_STR TEXT(CURR_VERSION_STRA)
 
 #define kCopyrightStr      "Copyright 2006-2025 all authors (GPLv3)"
-#define kPublisherStr      "Krzysztof Kowalczyk"
+#include "SiporaConfig.h"
 
-#define kAppName        "SiporaPDF"
+#define kPublisherStr SIPORA_PUBLISHER

@@ -44,7 +44,7 @@ export const commands = [
     "CmdSearchSelectionWithWikipedia", "Search Selection with Wikipedia",
     "CmdSearchSelectionWithGoogleScholar", "Search Selection with Google Scholar",
     "CmdSelectAll", "Select All",
-    "CmdNewWindow", "Open New SumatraPDF Window",
+    "CmdNewWindow", "Open New SiporaPDF Window",
     "CmdDuplicateInNewWindow", "Open Current Document In New Window",
     "CmdDuplicateInNewTab", "Open Current Document In New Tab",
     "CmdCopyImage", "Copy Image",
@@ -98,7 +98,7 @@ export const commands = [
     "CmdZoomOut", "Zoom Out",
     "CmdZoomFitWidthAndContinuous", "Zoom: Fit Width And Continuous",
     "CmdZoomFitPageAndSinglePage", "Zoom: Fit Page and Single Page",
-    "CmdContributeTranslation", "Contribute Translation",
+    "CmdReserved296", "",
     "CmdOpenWithKnownExternalViewerFirst", "don't use",
     "CmdOpenWithExplorer", "Open Directory In Explorer",
     "CmdOpenWithDirectoryOpus", "Open Directory In Directory Opus",
@@ -125,12 +125,12 @@ export const commands = [
     "CmdAdvancedOptions", "Advanced Options...",
     "CmdAdvancedSettings", "Advanced Settings...",
     "CmdChangeLanguage", "Change Language...",
-    "CmdCheckUpdate", "Check For Updates",
+    "CmdReserved323", "",
     "CmdHelpOpenManual", "Help: Manual",
     "CmdHelpOpenManualOnWebsite", "Help: Manual On Website",
     "CmdHelpOpenKeyboardShortcuts", "Help: Keyboard Shortcuts",
-    "CmdHelpVisitWebsite", "Help: SumatraPDF Website",
-    "CmdHelpAbout", "Help: About SumatraPDF",
+    "CmdHelpVisitWebsite", "Help: SiporaPDF Website",
+    "CmdHelpAbout", "Help: About SiporaPDF",
     "CmdMoveFrameFocus", "Move Frame Focus",
     "CmdFavoriteAdd", "Add Favorite",
     "CmdFavoriteDel", "Delete Favorite",
@@ -185,7 +185,7 @@ export const commands = [
     "CmdToggleInverseSearch", "Toggle Inverse Search",
     "CmdDebugCorruptMemory", "Debug: Corrupt Memory",
     "CmdDebugCrashMe", "Debug: Crash Me",
-    "CmdDebugDownloadSymbols", "Debug: Download Symbols",
+    "CmdReserved383", "",
     "CmdDebugTestApp", "Debug: Test App",
     "CmdDebugShowNotif", "Debug: Show Notification",
     "CmdDebugStartStressTest", "Debug: Start Stress Test",
@@ -259,8 +259,9 @@ function generateEnum(): string {
 }
 
 function generateArrays(): string {
-  const names = getNames();
-  const descs = getDescs();
+  const allDescs = getDescs();
+  const names = getNames().filter((_, i) => allDescs[i] !== "");
+  const descs = allDescs.filter((description) => description !== "");
   const lines: string[] = [];
 
   lines.push("// clang-format off");

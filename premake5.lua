@@ -881,7 +881,7 @@ workspace "SumatraPDF"
     filter "platforms:x64_asan"
       linkoptions { "/INFERASANLIBS" }
     filter {}
-    dependson { "PdfFilter2", "PdfPreview2", "test_util" }
+    dependson { "test_util" }
 
   -- a dll version where most functionality is in libmupdf.dll
   project "SumatraPDF-dll"
@@ -949,8 +949,8 @@ workspace "SumatraPDF"
     -- a DLL planted next to the exe can't be side-loaded. doesn't affect
     -- delay-loaded libmupdf.dll which LoadLibmupdf() loads by full path
     linkoptions { "/DEPENDENTLOADFLAG:0x800" }
-    dependson { "PdfFilter", "PdfPreview", "test_util" }
-    prebuildcommands { "cd %{cfg.targetdir} & ..\\..\\bin\\MakeLZSA.exe InstallerData.dat libmupdf.dll:libmupdf.dll PdfFilter.dll:PdfFilter.dll PdfPreview.dll:PdfPreview.dll"  }
+    dependson { "test_util" }
+    prebuildcommands { "cd %{cfg.targetdir} & ..\\..\\bin\\MakeLZSA.exe InstallerData.dat libmupdf.dll:libmupdf.dll"  }
 
 workspace "MakeLZSA"
   configurations { "Debug", "Release" }

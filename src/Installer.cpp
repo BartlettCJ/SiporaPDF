@@ -27,8 +27,6 @@
 #include "Annotation.h"
 #include "SumatraPDF.h"
 #include "AppTools.h"
-#include "RegistryPreview.h"
-#include "RegistrySearchFilter.h"
 #include "Installer.h"
 #include "SumatraConfig.h"
 #include "Translations.h"
@@ -44,7 +42,6 @@ static lzma::SimpleArchive gArchive{};
 static bool gInstallStarted = false; // a bit of a hack
 static bool gInstallFailed = false;
 
-static PreviousInstallationInfo gPrevInstall;
 Flags gCliNew;
 
 struct InstallerWnd {
@@ -57,8 +54,6 @@ struct InstallerWnd {
     Edit* editInstallationDir = nullptr;
     Button* btnBrowseDir = nullptr;
     Checkbox* checkboxForAllUsers = nullptr;
-    Checkbox* checkboxRegisterSearchFilter = nullptr;
-    Checkbox* checkboxRegisterPreview = nullptr;
     int currProgress = 0;
     Progress* progressBar = nullptr;
     Button* btnExit = nullptr;
@@ -67,12 +62,6 @@ struct InstallerWnd {
     bool showOptions = false;
     HANDLE hThread = nullptr;
 };
-
-static bool HasPreviousInstall() {
-    bool hasPrev = (gPrevInstall.typ != PreviousInstallationType::None);
-    logf("HasPreviousInstall(): hasPrev: %d\n", hasPrev);
-    return hasPrev;
-}
 
 static void ProgressStep() {
     if (!gWnd) {
@@ -96,16 +85,6 @@ static Checkbox* CreateCheckbox(HWND hwndParent, const char* s, bool isChecked) 
     Checkbox* w = new Checkbox();
     w->Create(args);
     return w;
-}
-
-constexpr const char* kLogFileName = "sumatra-install-log.txt";
-// caller has to free()
-char* GetInstallerLogPath() {
-    TempStr dir = GetTempDirTemp();
-    if (!dir) {
-        return str::Dup(kLogFileName);
-    }
-    return path::Join(dir, kLogFileName);
 }
 
 static bool ExtractInstallerFiles(lzma::SimpleArchive* archive, const char* destDir) {
@@ -151,40 +130,29 @@ static bool CopySelfToDir(const char* destDir) {
     // strip zone identifier (if exists) to avoid windows
     // complaining when launching the file
     // https://github.com/sumatrapdfreader/sumatrapdf/issues/1782
-    file::DeleteZoneIdentifier(dstPath);
     if (!ok) {
         logf("  failed to copy '%s' to dir '%s'\n", exePath, destDir);
         return false;
     }
+    file::DeleteZoneIdentifier(dstPath);
     logf("  copied '%s' to dir '%s'\n", exePath, destDir);
     return true;
 }
 
-static void CopySettingsFile() {
-    log("CopySettingsFile()\n");
-    // up to 3.1.2 we stored settings in %APPDATA%
-    // after that we use %LOCALAPPDATA%
-    // copy the settings from old directory
-
-    // seen a crash when running elevated
-    TempStr srcDir = GetSpecialFolderTemp(CSIDL_APPDATA, false);
-    if (str::IsEmpty(srcDir)) {
-        return;
+static TempStr ReadInstalledShortcutTarget(const char* path) {
+    ScopedComPtr<IShellLinkW> link;
+    if (!link.Create(CLSID_ShellLink)) {
+        return nullptr;
     }
-    TempStr dstDir = GetSpecialFolderTemp(CSIDL_LOCAL_APPDATA, false);
-    if (str::IsEmpty(dstDir)) {
-        return;
+    ScopedComQIPtr<IPersistFile> file(link);
+    if (!file || FAILED(file->Load(ToWStrTemp(path), STGM_READ))) {
+        return nullptr;
     }
-
-    TempStr prefsFileName = GetSettingsFileNameTemp();
-    TempStr srcPath = path::JoinTemp(srcDir, kAppName, prefsFileName);
-    TempStr dstPath = path::JoinTemp(dstDir, kAppName, prefsFileName);
-
-    // don't over-write
-    bool failIfExists = true;
-    // don't care if it fails or not
-    file::Copy(dstPath, srcPath, failIfExists);
-    logf("  copied '%s' to '%s'\n", srcPath, dstPath);
+    WCHAR target[MAX_PATH]{};
+    if (link->GetPath(target, dimof(target), nullptr, SLGP_RAWPATH) != S_OK) {
+        return nullptr;
+    }
+    return ToUtf8Temp(target);
 }
 
 static bool CreateAppShortcut(int csidl, const char* installedExePath) {
@@ -194,6 +162,11 @@ static bool CreateAppShortcut(int csidl, const char* installedExePath) {
         return false;
     }
     logf("CreateAppShortcut(csidl=%d), path=%s\n", csidl, shortcutPath);
+    if (!IsSafeInstallFile(shortcutPath) ||
+        (file::Exists(shortcutPath) && !str::EqI(ReadInstalledShortcutTarget(shortcutPath), installedExePath))) {
+        NotifyFailed("A shortcut with the SiporaPDF name already points to a different application.");
+        return false;
+    }
     return CreateShortcut(shortcutPath, installedExePath);
 }
 
@@ -215,89 +188,49 @@ static void CreateAppShortcuts(bool forAllUsers, const char* installedExePath) {
     }
 }
 
-static void RemoveShortcutFile(int csidl) {
-    char* path = GetShortcutPathTemp(csidl);
-    if (!path || !file::Exists(path)) {
-        return;
+bool RemoveAppShortcuts(bool allUsers, const char* installedExePath) {
+    size_t start = allUsers ? 0 : 2;
+    bool ok = true;
+    for (size_t i = start; i < start + 2; i++) {
+        TempStr shortcut = GetShortcutPathTemp(shortcutDirs[i]);
+        TempStr target = shortcut && IsSafeInstallFile(shortcut) ? ReadInstalledShortcutTarget(shortcut) : nullptr;
+        if (str::EqI(target, installedExePath)) {
+            ok &= file::Delete(shortcut);
+        }
     }
-    file::Delete(path);
-    logf("RemoveShortcutFile: deleted '%s'\n", path);
-}
-
-// those are shortcuts created by versions before 3.4
-static int shortcutDirsPre34[] = {CSIDL_COMMON_PROGRAMS, CSIDL_PROGRAMS, CSIDL_DESKTOP};
-
-void RemoveAppShortcuts() {
-    for (int csidl : shortcutDirs) {
-        RemoveShortcutFile(csidl);
-    }
-    for (int csidl : shortcutDirsPre34) {
-        RemoveShortcutFile(csidl);
-    }
+    return ok;
 }
 
 static void InstallerThread(Flags* cli) {
-    bool ok;
-
+    ScopedOle ole;
     gInstallFailed = true;
+    TempStr dir = NormalizeSiporaInstallDirTemp(cli->installDir);
+    bool allUsers = cli->allUsers;
+    HKEY key = allUsers ? HKEY_LOCAL_MACHINE : HKEY_CURRENT_USER;
 
-    TempStr installedExePath = path::JoinTemp(cli->installDir, kExeName);
-    auto allUsers = cli->allUsers;
-    logf("InstallerThread: cli->allUsers: %d, cli->withFilter: %d, cli->withPreview: %d, installerExePath: '%s'\n",
-         (int)cli->allUsers, (int)cli->withFilter, (int)cli->withPreview, installedExePath);
-    HKEY key = cli->allUsers ? HKEY_LOCAL_MACHINE : HKEY_CURRENT_USER;
-
-    if (!ExtractInstallerFiles(cli->installDir)) {
-        log("ExtractInstallerFiles() failed\n");
-        goto Exit;
+    AutoCloseHandle lock(AcquireSiporaSetupLock());
+    if (!lock.IsValid()) {
+        NotifyFailed("Another SiporaPDF setup operation is active.");
+    } else if (!PrepareInstallDirectory(dir, allUsers)) {
+        NotifyFailed("Choose an empty folder or the existing SiporaPDF installation for this scope.");
+    } else if (ExtractInstallerFiles(dir)) {
+        TempStr installedExePath = path::JoinTemp(dir, kExeName);
+        bool ok = WriteUninstallerRegistryInfo(key, allUsers, dir);
+        if (ok) {
+            CreateAppShortcuts(allUsers, installedExePath);
+            ok = WriteExtendedFileExtensionInfo(key, installedExePath);
+        }
+        gInstallFailed = !ok;
+        if (!ok) {
+            NotifyFailed("Failed to register the SiporaPDF installation. Retry setup in the same folder.");
+        }
     }
 
-    // for cleaner upgrades, remove registry entries and shortcuts from previous installations
-    // doing it unconditionally, because deleting non-existing things doesn't hurt
-    UninstallBrowserPlugin();
-    UninstallPreviewDll();
-    UninstallSearchFilter();
-    if (gPrevInstall.allUsers) {
-        RemoveInstallRegistryKeys(HKEY_LOCAL_MACHINE);
-        RemoveUninstallerRegistryInfo(HKEY_LOCAL_MACHINE);
+    if (lock.IsValid()) {
+        ReleaseMutex(lock);
     }
-    RemoveInstallRegistryKeys(HKEY_CURRENT_USER);
-    RemoveUninstallerRegistryInfo(HKEY_CURRENT_USER);
-    RemoveAppShortcuts();
-
-    CopySettingsFile();
-
-    // mark them as uninstalled
-    gPrevInstall.searchFilterInstalled = false;
-    gPrevInstall.previewInstalled = false;
-
-    if (cli->withFilter) {
-        RegisterSearchFilter(allUsers, cli->installDir);
-    }
-
-    if (cli->withPreview) {
-        RegisterPreviewer(allUsers, cli->installDir);
-    }
-
-    CreateAppShortcuts(allUsers, installedExePath);
-
-    // consider installation a success from here on
-    // (still warn, if we've failed to create the uninstaller, though)
-    gInstallFailed = false;
-
-    ok = WriteUninstallerRegistryInfo(key, allUsers, cli->installDir);
-    if (!ok) {
-        NotifyFailed(_TRA("Failed to write the uninstallation information to the registry"));
-    }
-
-    ok = WriteExtendedFileExtensionInfo(key, installedExePath);
-    if (!ok) {
-        NotifyFailed(_TRA("Failed to write the extended file extension information to the registry"));
-    }
-
     ProgressStep();
     log("Installer thread finished\n");
-Exit:
     if (gWnd && gWnd->hwnd) {
         if (!gCli->silent) {
             Sleep(500); // allow a glimpse of the completed progress bar before hiding it
@@ -306,7 +239,7 @@ Exit:
     }
 }
 
-static void RestartElevatedForAllUsers(Flags* cli) {
+static bool RestartElevatedForAllUsers(Flags* cli) {
     char* exePath = GetSelfExePathTemp();
     const char* cmdLine = "-run-install-now";
     bool allUsersChecked = gWnd && gWnd->checkboxForAllUsers && gWnd->checkboxForAllUsers->IsChecked();
@@ -315,12 +248,6 @@ static void RestartElevatedForAllUsers(Flags* cli) {
          (int)allUsersChecked, (int)allUsers);
     if (allUsers) {
         cmdLine = str::JoinTemp(cmdLine, " -all-users");
-    }
-    if (cli->withFilter) {
-        cmdLine = str::JoinTemp(cmdLine, " -with-filter");
-    }
-    if (cli->withPreview) {
-        cmdLine = str::JoinTemp(cmdLine, " -with-preview");
     }
     if (cli->silent) {
         cmdLine = str::JoinTemp(cmdLine, " -silent");
@@ -342,6 +269,7 @@ static void RestartElevatedForAllUsers(Flags* cli) {
     } else {
         logf("LaunchElevated() ok!\n");
     }
+    return ok;
 }
 
 // in pre-release the window is wider to accommodate bigger version number
@@ -383,8 +311,6 @@ static void StartInstallation(InstallerWnd* wnd) {
     DeleteWnd(&wnd->editInstallationDir);
     DeleteWnd(&wnd->btnBrowseDir);
     DeleteWnd(&wnd->checkboxForAllUsers);
-    DeleteWnd(&wnd->checkboxRegisterSearchFilter);
-    DeleteWnd(&wnd->checkboxRegisterPreview);
     DeleteWnd(&wnd->btnOptions);
 
     SetMsg(_TRA("Installation in progress..."), COLOR_MSG_INSTALLATION);
@@ -417,38 +343,19 @@ static void OnButtonInstall(InstallerWnd* wnd) {
     }
     wnd->btnInstall->SetIsEnabled(false);
 
-    // TODO: if needs elevation, this might not have enough prermissions
-    {
-        /* if the app is running, we have to kill it so that we can over-write the executable */
-        char* exePath = GetInstalledExePathTemp(cli);
-        KillProcessesWithModule(exePath, true);
-    }
-
-    logf("OnButtonInstall: before CheckInstallUninstallPossible()\n");
-    if (!CheckInstallUninstallPossible(wnd->hwnd)) {
-        wnd->btnInstall->SetIsEnabled(true);
-        return;
-    }
-
-    logf("OnButtonInstall: after CheckInstallUninstallPossible()\n");
-    logf("OnButtonInstall: wnd: 0x%p\n", wnd);
-    logf("OnButtonInstall: wnd->editInstallationDir: 0x%p\n", wnd->editInstallationDir);
-
     char* userInstallDir = HwndGetTextTemp(wnd->editInstallationDir->hwnd);
     if (!str::IsEmpty(userInstallDir)) {
         str::ReplaceWithCopy(&cli->installDir, userInstallDir);
     }
 
     cli->allUsers = wnd->checkboxForAllUsers->IsChecked();
-    // note: this checkbox isn't created when running inside Wow64
-    cli->withFilter = wnd->checkboxRegisterSearchFilter && wnd->checkboxRegisterSearchFilter->IsChecked();
-    // note: this checkbox isn't created on Windows 2000 and XP
-    cli->withPreview = wnd->checkboxRegisterPreview && wnd->checkboxRegisterPreview->IsChecked();
-
-    bool needsElevation = cli->allUsers || gPrevInstall.allUsers;
+    bool needsElevation = cli->allUsers;
     if (needsElevation && !IsProcessRunningElevated()) {
-        RestartElevatedForAllUsers(cli);
-        ::ExitProcess(0);
+        if (RestartElevatedForAllUsers(cli)) {
+            ::ExitProcess(0);
+        }
+        wnd->btnInstall->SetIsEnabled(true);
+        return;
     }
     StartInstallation(wnd);
 }
@@ -490,14 +397,15 @@ static void OnInstallationFinished(Flags* cli) {
         gWnd->btnExit->onClick = MkFunc0Void(OnButtonExit);
         SetMsg(_TRA("Installation failed!"), COLOR_MSG_FAILED);
     } else {
-        gWnd->btnRunSumatra = CreateDefaultButton(gWnd->hwnd, _TRA("Start SumatraPDF"), isRtl);
+        gWnd->btnRunSumatra = CreateDefaultButton(gWnd->hwnd, _TRA("Start SiporaPDF"), isRtl);
         gWnd->btnRunSumatra->onClick = MkFunc0Void(OnButtonStartSumatra);
-        SetMsg(_TRA("Thank you! SumatraPDF has been installed."), COLOR_MSG_OK);
+        SetMsg(_TRA("Thank you! SiporaPDF has been installed."), COLOR_MSG_OK);
     }
     gMsgError = gFirstError;
     HwndRepaintNow(gWnd->hwnd);
 
     CloseHandle(gWnd->hThread);
+    gWnd->hThread = nullptr;
 
     if (cli->fastInstall && !gInstallFailed) {
         StartSumatra();
@@ -520,45 +428,24 @@ static Size SetButtonTextAndResize(Button* b, const char* s) {
     return size;
 }
 
-static TempStr GetDefaultInstallationDirTemp(bool forAllUsers, bool ignorePrev) {
-    logf("GetDefaultInstallationDir(forAllUsers=%d, ignorePrev=%d)\n", (int)forAllUsers, (int)ignorePrev);
-
-    char* dir;
-    char* dirPrevInstall = gPrevInstall.installationDir;
-
-    if (dirPrevInstall && !ignorePrev) {
-        logf("  using %s from previous install\n", dirPrevInstall);
-        return (TempStr)dirPrevInstall;
-    }
-
-    if (forAllUsers) {
-        TempStr dirAll = GetSpecialFolderTemp(CSIDL_PROGRAM_FILES, false);
-        dir = path::JoinTemp(dirAll, kAppName);
-        logf("  using '%s' from GetSpecialFolderTemp(CSIDL_PROGRAM_FILES)\n", dir);
-        return dir;
-    }
-
-    // %APPLOCALDATA%\SumatraPDF
-    TempStr dirUser = GetSpecialFolderTemp(CSIDL_LOCAL_APPDATA, false);
-    dir = path::JoinTemp(dirUser, kAppName);
-    logf("  using '%s' from GetSpecialFolderTemp(CSIDL_LOCAL_APPDATA)\n", dir);
-    return dir;
+static TempStr GetDefaultInstallationDirTemp(bool allUsers) {
+    TempStr registered = GetRegisteredInstallDirTemp(allUsers);
+    return registered ? registered : GetDefaultSiporaInstallDirTemp(allUsers);
 }
 
 static void SetInstallButtonElevationState() {
     bool forAllUsers = gWnd->checkboxForAllUsers->IsChecked();
-    bool mustElevate = forAllUsers || gPrevInstall.allUsers;
+    bool mustElevate = forAllUsers;
     Button_SetElevationRequiredState(gWnd->btnInstall->hwnd, mustElevate);
 }
 
 static void ForAllUsersStateChanged() {
     Flags* cli = &gCliNew;
     bool forAllUsers = gWnd->checkboxForAllUsers->IsChecked();
-    bool mustElevate = forAllUsers || gPrevInstall.allUsers;
     logf("ForAllUsersStateChanged() to %d\n", (int)forAllUsers);
     SetInstallButtonElevationState();
     cli->allUsers = forAllUsers;
-    auto dir = GetDefaultInstallationDirTemp(cli->allUsers, true);
+    auto dir = GetDefaultInstallationDirTemp(cli->allUsers);
     str::ReplacePtr(&cli->installDir, str::Dup(dir));
     gWnd->editInstallationDir->SetText(cli->installDir);
     logf("ForAllUsersStateChanged: cli->allUsers: %d, cli->installDir: '%s', forAllUsers: %d\n", (int)cli->allUsers,
@@ -574,8 +461,6 @@ static void UpdateUIForOptionsState(InstallerWnd* wnd) {
     ShowAndEnable(wnd->btnBrowseDir, showOpts);
 
     ShowAndEnable(wnd->checkboxForAllUsers, showOpts);
-    ShowAndEnable(wnd->checkboxRegisterSearchFilter, showOpts);
-    ShowAndEnable(wnd->checkboxRegisterPreview, showOpts);
 
     auto btnOptions = wnd->btnOptions;
     //[ ACCESSKEY_GROUP Installer
@@ -655,19 +540,19 @@ static void OnButtonBrowse(InstallerWnd* wnd) {
     auto editDir = wnd->editInstallationDir;
     char* installDir = HwndGetTextTemp(editDir->hwnd);
 
-    // strip a trailing "\SumatraPDF" if that directory doesn't exist (yet)
+    // strip a trailing "\SiporaPDF" if that directory doesn't exist (yet)
     if (!dir::Exists(installDir)) {
         installDir = path::GetDirTemp(installDir);
     }
 
-    auto caption = _TRA("Select the folder where SumatraPDF should be installed:");
+    auto caption = _TRA("Select the folder where SiporaPDF should be installed:");
     char* installPath = BrowseForFolderTemp(wnd->hwnd, installDir, caption);
     if (!installPath) {
         HwndSetFocus(wnd->btnBrowseDir->hwnd);
         return;
     }
 
-    // force paths that aren't entered manually to end in ...\SumatraPDF
+    // force paths that aren't entered manually to end in ...\SiporaPDF
     // to prevent unintended installations into e.g. %ProgramFiles% itself
     char* end = str::JoinTemp("\\", kAppName);
     if (!str::EndsWithI(installPath, end)) {
@@ -700,19 +585,13 @@ static void SetTabOrder(HWND* hwnds, int nHwnds) {
 
 //[ ACCESSKEY_GROUP Installer
 static void CreateInstallerWindowControls(InstallerWnd* wnd, Flags* cli) {
-    logf(
-        "CreateInstallerWindowControls: cli->allUsers: %d, cli->withPreview: %d, cli->withFilter: %d, install dir: "
-        "'%s'\n",
-        (int)cli->allUsers, (int)cli->withPreview, (int)cli->withFilter, cli->installDir);
-    // show options if user chose non-defaults via cmd-line
-    // or if previous install had them enabled
     bool showOptions = false;
 
     HWND hwnd = wnd->hwnd;
     int margin = DpiScale(hwnd, kInstallerWinMargin);
     bool isRtl = IsUIRtl();
 
-    wnd->btnInstall = CreateDefaultButton(hwnd, _TRA("Install SumatraPDF"), isRtl);
+    wnd->btnInstall = CreateDefaultButton(hwnd, _TRA("Install SiporaPDF"), isRtl);
     auto b = wnd->btnInstall;
     b->onClick = MkFunc0(OnButtonInstall, wnd);
     {
@@ -752,34 +631,6 @@ static void CreateInstallerWindowControls(InstallerWnd* wnd, Flags* cli) {
 
     RECT rc;
     int checkDy;
-    // only show this checkbox if the CPU arch of DLL and OS match
-    // (assuming that the installer has the same CPU arch as its content!)
-    if (IsProcessAndOsArchSame()) {
-        // for Windows XP, this means only basic thumbnail support
-        const char* s = _TRA("Let Windows show &previews of PDF documents");
-        bool isChecked = cli->withPreview || IsPreviewInstalled();
-        if (isChecked) {
-            showOptions = true;
-        }
-        wnd->checkboxRegisterPreview = CreateCheckbox(hwnd, s, isChecked);
-        checkDy = wnd->checkboxRegisterPreview->GetIdealSize().dy;
-
-        rc = {x, y, x + dx, y + checkDy};
-        wnd->checkboxRegisterPreview->SetPos(&rc);
-        y -= checkDy;
-
-        isChecked = cli->withFilter || IsSearchFilterInstalled();
-        if (isChecked) {
-            showOptions = true;
-        }
-        s = _TRA("Let Windows Desktop Search &search PDF documents");
-        wnd->checkboxRegisterSearchFilter = CreateCheckbox(hwnd, s, isChecked);
-        checkDy = wnd->checkboxRegisterSearchFilter->GetIdealSize().dy;
-        rc = {x, y, x + dx, y + checkDy};
-        wnd->checkboxRegisterSearchFilter->SetPos(&rc);
-        y -= checkDy;
-    }
-
     {
         const char* s = _TRA("Install for all users");
         bool isChecked = cli->allUsers;
@@ -789,10 +640,7 @@ static void CreateInstallerWindowControls(InstallerWnd* wnd, Flags* cli) {
         wnd->checkboxForAllUsers = CreateCheckbox(hwnd, s, isChecked);
         wnd->checkboxForAllUsers->onStateChanged = MkFunc0Void(ForAllUsersStateChanged);
 
-        checkDy = 0;
-        if (wnd->checkboxRegisterPreview) {
-            checkDy = wnd->checkboxRegisterPreview->GetIdealSize().dy;
-        }
+        checkDy = wnd->checkboxForAllUsers->GetIdealSize().dy;
         rc = {x, y, x + dx, y + checkDy};
         wnd->checkboxForAllUsers->SetPos(&rc);
         y -= checkDy;
@@ -829,7 +677,7 @@ static void CreateInstallerWindowControls(InstallerWnd* wnd, Flags* cli) {
 
     y -= editDy;
 
-    const char* s2 = _TRA("Install SumatraPDF in &folder:");
+    const char* s2 = _TRA("Install SiporaPDF in &folder:");
     rc = {x, y, x + r.dx, y + staticDy};
 
     Static::CreateArgs args;
@@ -850,12 +698,6 @@ static void CreateInstallerWindowControls(InstallerWnd* wnd, Flags* cli) {
     hwnds[nHwnds++] = wnd->editInstallationDir->hwnd;
     hwnds[nHwnds++] = wnd->btnBrowseDir->hwnd;
     hwnds[nHwnds++] = wnd->checkboxForAllUsers->hwnd;
-    if (wnd->checkboxRegisterSearchFilter) {
-        hwnds[nHwnds++] = wnd->checkboxRegisterSearchFilter->hwnd;
-    }
-    if (wnd->checkboxRegisterPreview) {
-        hwnds[nHwnds++] = wnd->checkboxRegisterPreview->hwnd;
-    }
     hwnds[nHwnds++] = wnd->btnOptions->hwnd;
     SetTabOrder(hwnds, nHwnds);
 
@@ -883,6 +725,12 @@ static LRESULT CALLBACK WndProcInstallerFrame(HWND hwnd, UINT msg, WPARAM wp, LP
             SetBkMode(hdc, TRANSPARENT);
             return (LRESULT)gWnd->hbrBackground;
         }
+
+        case WM_CLOSE:
+            if (gWnd && gWnd->hThread) {
+                return 0;
+            }
+            return DefWindowProc(hwnd, msg, wp, lp);
 
         case WM_DESTROY:
             PostQuitMessage(0);
@@ -942,7 +790,7 @@ static bool CreateInstallerWnd(Flags* cli) {
         }
     }
 
-    TempStr title = str::FormatTemp(_TRA("SumatraPDF %s Installer"), CURR_VERSION_STRA);
+    TempStr title = str::DupTemp("SiporaPDF Installer");
     DWORD exStyle = 0;
     if (trans::IsCurrLangRtl()) {
         exStyle = WS_EX_LAYOUTRTL;
@@ -967,7 +815,7 @@ static bool CreateInstallerWnd(Flags* cli) {
 }
 
 static bool CreateInstallerWindow(Flags* cli) {
-    gDefaultMsg = _TRA("Thank you for choosing SumatraPDF!");
+    gDefaultMsg = _TRA("Thank you for choosing SiporaPDF!");
     if (!CreateInstallerWnd(cli)) {
         return false;
     }
@@ -990,7 +838,6 @@ static bool CreateInstallerWindow(Flags* cli) {
 static int RunApp() {
     MSG msg;
     FrameTimeoutCalculator ftc(60);
-    auto t = TimeGet();
     for (;;) {
         const DWORD timeout = ftc.GetTimeoutInMilliseconds();
         DWORD res = WAIT_TIMEOUT;
@@ -1010,14 +857,6 @@ static int RunApp() {
                 TranslateMessage(&msg);
                 DispatchMessage(&msg);
             }
-        }
-        // check if there are processes that need to be closed but
-        // not more frequently than once per ten seconds and
-        // only before (un)installation starts.
-        auto dur = TimeSinceInMs(t);
-        if (!gInstallStarted && dur > 10000) {
-            CheckInstallUninstallPossible(gWnd->hwnd, true);
-            t = TimeGet();
         }
     }
 }
@@ -1050,6 +889,11 @@ static bool OpenEmbeddedFilesArchive() {
         ShowNoEmbeddedFiles("Embedded lzsa archive is corrupted");
         return false;
     }
+    if (gArchive.filesCount != 1 || !str::EqI(gArchive.files[0].name, SIPORA_INSTALL_PAYLOAD)) {
+        gArchive.filesCount = 0;
+        ShowNoEmbeddedFiles("The SiporaPDF installer payload is invalid.");
+        return false;
+    }
     log("OpenEmbeddedFilesArchive: opened archive\n");
     return true;
 }
@@ -1074,7 +918,7 @@ u32 GetLibmupdfDllSize() {
 
 bool ExtractInstallerFiles(char* dir) {
     logf("ExtractInstallerFiles() to '%s'\n", dir);
-    bool ok = dir::CreateAll(dir);
+    bool ok = OpenEmbeddedFilesArchive() && dir::CreateAll(dir);
     if (!ok) {
         log("  dir::CreateAll() failed\n");
         LogLastError();
@@ -1084,62 +928,12 @@ bool ExtractInstallerFiles(char* dir) {
 
     ok = CopySelfToDir(dir);
     if (!ok) {
+        NotifyFailed("Could not copy the SiporaPDF executable. Close SiporaPDF and try again.");
         return false;
     }
     ProgressStep();
-
-    ok = OpenEmbeddedFilesArchive();
-    if (!ok) {
-        return false;
-    }
     // on error, ExtractFiles() shows error message itself
     return ExtractInstallerFiles(&gArchive, dir);
-}
-
-static bool ShouldInstallMismatchedArch(HWND hwndParent) {
-    logf("Mismatch of the OS and executable arch\n");
-
-    constexpr int kBtnIdContinue = 100;
-    constexpr int kBtnIdHelp = 101;
-    TASKDIALOGCONFIG dialogConfig{};
-    TASKDIALOG_BUTTON buttons[2];
-
-    buttons[0].nButtonID = kBtnIdHelp;
-    const char* s = "Read about 64-bit installation";
-    buttons[0].pszButtonText = ToWStrTemp(s);
-    buttons[1].nButtonID = kBtnIdContinue;
-    s = _TRA("&Continue installing 32-bit version");
-    buttons[1].pszButtonText = ToWStrTemp(s);
-
-    DWORD flags = TDF_SIZE_TO_CONTENT | TDF_POSITION_RELATIVE_TO_WINDOW;
-    if (trans::IsCurrLangRtl()) {
-        flags |= TDF_RTL_LAYOUT;
-    }
-    dialogConfig.cbSize = sizeof(TASKDIALOGCONFIG);
-    s = _TRA("Installing 32-bit SumatraPDF on 64-bit OS");
-    dialogConfig.pszWindowTitle = ToWStrTemp(s);
-    // dialogConfig.pszMainInstruction = mainInstr;
-    s = "You're installing 32-bit SiporaPDF on 64-bit Windows.\nOpen installation help or continue.";
-    dialogConfig.pszContent = ToWStrTemp(s);
-    dialogConfig.nDefaultButton = kBtnIdContinue;
-    dialogConfig.dwFlags = flags;
-    dialogConfig.cxWidth = 0;
-    dialogConfig.pfCallback = nullptr;
-    dialogConfig.dwCommonButtons = 0;
-    dialogConfig.cButtons = dimof(buttons);
-    dialogConfig.pButtons = &buttons[0];
-    dialogConfig.pszMainIcon = TD_INFORMATION_ICON;
-    dialogConfig.hwndParent = hwndParent;
-
-    int buttonPressedId = 0;
-
-    auto hr = TaskDialogIndirect(&dialogConfig, &buttonPressedId, nullptr, nullptr);
-    ReportIf(hr == E_INVALIDARG);
-    if (buttonPressedId == kBtnIdHelp) {
-        OpenManualAtFile("Installer-cmd-line-arguments.html");
-        return false;
-    }
-    return true;
 }
 
 int RunInstaller() {
@@ -1149,17 +943,17 @@ int RunInstaller() {
 
     gCliNew.log = gCli->log;
     gCliNew.allUsers = gCli->allUsers;
-    gCliNew.withFilter = gCli->withFilter;
-    gCliNew.withPreview = gCli->withPreview;
     gCliNew.silent = gCli->silent;
     gCliNew.runInstallNow = gCli->runInstallNow;
     gCliNew.fastInstall = gCli->fastInstall;
     if (gCli->log) {
         installerLogPath = GetInstallerLogPath();
         bool removeLog = !gCli->runInstallNow;
-        StartLogToFile(installerLogPath, removeLog);
+        if (installerLogPath) {
+            StartLogToFile(installerLogPath, removeLog);
+        }
     }
-    logf("------------- Starting SumatraPDF installation\n");
+    logf("------------- Starting SiporaPDF installation\n");
     {
         DWORD parentPid = 0;
         TempStr path = GetParentProcessPath(&parentPid);
@@ -1171,33 +965,11 @@ int RunInstaller() {
             logf("Parent process: unknown\n");
         }
     }
-    if (!IsProcessAndOsArchSame()) {
-        logfa("quitting because !IsProcessAndOsArchSame()\n");
-        bool ok = ShouldInstallMismatchedArch(nullptr);
-        if (!ok) return 1;
-    }
     if (!OpenEmbeddedFilesArchive()) return 1;
-
-    GetPreviousInstallInfo(&gPrevInstall);
-    // with -run-install all values should be explicitly set
-    // otherwise we inherit values from previous install
-    if (HasPreviousInstall() && !gCli->runInstallNow) {
-        logf("!gCli->runInstallNew so inheriting prev install state\n");
-        if (!gCliNew.allUsers) {
-            gCliNew.allUsers = gPrevInstall.allUsers;
-        }
-        // if not set explicitly, default to state from previous installation
-        if (!gCliNew.withFilter) {
-            gCliNew.withFilter = gPrevInstall.searchFilterInstalled;
-        }
-        if (!gCliNew.withPreview) {
-            gCliNew.withPreview = gPrevInstall.previewInstalled;
-        }
-    }
 
     gCliNew.installDir = str::Dup(gCli->installDir);
     if (!gCliNew.installDir) {
-        auto dir = GetDefaultInstallationDirTemp(gCliNew.allUsers, false);
+        auto dir = GetDefaultInstallationDirTemp(gCliNew.allUsers);
         gCliNew.installDir = str::Dup(dir);
     }
     char* cmdLine = ToUtf8Temp(GetCommandLineW());
@@ -1212,39 +984,10 @@ int RunInstaller() {
     bool isElevated = IsProcessRunningElevated();
     logf("RunInstaller: requiresSilentElevation: %d, isElevated: %d\n", (int)requiresSilentElevation, (int)isElevated);
     if (requiresSilentElevation && !isElevated) {
-        bool needsElevation = gCliNew.allUsers || gPrevInstall.allUsers;
+        bool needsElevation = gCliNew.allUsers;
         logf("RunInstaller: needsElevation: %d\n", (int)needsElevation);
         if (needsElevation) {
-            logf(
-                "Restarting as elevated: gCli->silent: %d, gCli->fastInstall: %d, isElevated: %d, gCli->allUsers: %d, "
-                "prevInstall.needsElevation: %d\n",
-                (int)gCli->silent, (int)gCli->fastInstall, (int)isElevated, (int)gCli->allUsers,
-                (int)gPrevInstall.allUsers);
-            RestartElevatedForAllUsers(&gCliNew);
-            ::ExitProcess(0);
-        }
-    }
-
-    logf(
-        "RunInstaller: gCliNew.silent: %d, gCliNew.allUsers: %d, gCliNew.runInstallNow: %d, gCliNew.withFilter: "
-        "%d, "
-        "gCliNew.withPreview: %d, gCliNew.fastInstall: %d\n",
-        (int)gCliNew.silent, (int)gCliNew.allUsers, (int)gCliNew.runInstallNow, (int)gCliNew.withFilter,
-        (int)gCliNew.withPreview, (int)gCliNew.fastInstall);
-
-    // TODO: either tighten condition for doing it or remove
-    // with prev install we might need to elevate first
-    bool earlyUninstall = false;
-    if (earlyUninstall) {
-        // unregister search filter and previewer to reduce
-        // possibility of blocking the installation because the dlls are loaded
-        if (gPrevInstall.searchFilterInstalled) {
-            UninstallSearchFilter();
-            log("After UninstallSearchFilter\n");
-        }
-        if (gPrevInstall.previewInstalled) {
-            UninstallPreviewDll();
-            log("After UninstallPreviewDll\n");
+            return RestartElevatedForAllUsers(&gCliNew) ? 0 : 1;
         }
     }
 
@@ -1256,26 +999,19 @@ int RunInstaller() {
         log("Before CreateInstallerWindow()\n");
         if (!CreateInstallerWindow(&gCliNew)) {
             log("CreateInstallerWindow() failed\n");
+            ret = 1;
             goto Exit;
         }
         log("Before SetForegroundWindow()\n");
         SetForegroundWindow(gWnd->hwnd);
         log("Before RunApp()\n");
         ret = RunApp();
+        if (gInstallFailed) {
+            ret = 1;
+        }
         logfa("RunApp() returned %d\n", ret);
     }
 
-    if (earlyUninstall) {
-        // re-register if we un-registered but installation was cancelled
-        if (gPrevInstall.searchFilterInstalled) {
-            log("re-registering search filter\n");
-            RegisterSearchFilter(gPrevInstall.allUsers, gPrevInstall.installationDir);
-        }
-        if (gPrevInstall.previewInstalled) {
-            log("re-registering previewer\n");
-            RegisterPreviewer(gPrevInstall.allUsers, gPrevInstall.installationDir);
-        }
-    }
     log("Installer finished\n");
 Exit:
     if (installerLogPath && gInstallStarted) {
@@ -1283,7 +1019,7 @@ Exit:
     } else if (!gCli->silent && (ret != 0)) {
         // if installation failed, automatically show the log
         installerLogPath = GetInstallerLogPath();
-        bool ok = WriteCurrentLogToFile(installerLogPath);
+        bool ok = installerLogPath && WriteCurrentLogToFile(installerLogPath);
         if (ok) {
             LaunchFileIfExists(installerLogPath);
         }

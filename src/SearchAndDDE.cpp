@@ -1283,7 +1283,8 @@ LRESULT OnDDETerminate(HWND hwnd, WPARAM wp, LPARAM) {
 
 LRESULT OnCopyData(HWND hwnd, WPARAM wp, LPARAM lp) {
     COPYDATASTRUCT* cds = (COPYDATASTRUCT*)lp;
-    if (!cds || cds->dwData != 0x44646557 /* DdeW */ || wp) {
+    if (!cds || cds->dwData != SIPORA_COPYDATA_TAG || wp || !cds->lpData ||
+        cds->cbData < sizeof(WCHAR) || cds->cbData % sizeof(WCHAR) != 0) {
         return FALSE;
     }
 

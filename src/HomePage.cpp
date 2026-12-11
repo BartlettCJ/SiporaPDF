@@ -31,6 +31,7 @@
 #include "Version.h"
 #include "Theme.h"
 #include "AppSettings.h"
+#include "AppTools.h"
 #include "DarkModeSubclass.h"
 #include "utils/Log.h"
 
@@ -77,14 +78,17 @@ struct AboutLayoutInfoEl {
 
 static AboutLayoutInfoEl gAboutLayoutInfo[] = {
     {"based on", "A high-performance fork of SumatraPDF", nullptr},
+    {"publisher", SIPORA_PUBLISHER, nullptr},
     {"manual", "SiporaPDF manual", "index.html"},
     {"support", "Reporting a problem", "How-to-submit-bug-reports.html"},
-    {"SumatraPDF", "Krzysztof J. Kowalczyk, Simon Bünzli and contributors", "About-this-manual.html"},
-    {"rendering", "MuPDF", nullptr},
-    {"licenses", "Open-source notices", "About-this-manual.html"},
-#if defined(GIT_COMMIT_ID_STR)
-    {"last change", "git commit " GIT_COMMIT_ID_STR, nullptr},
-#endif
+    {"project", "SiporaPDF repository", SIPORA_REPOSITORY_URL},
+    {"issues", "SiporaPDF issue tracker", SIPORA_ISSUES_URL},
+    {"downloads", "SiporaPDF releases", SIPORA_RELEASES_URL},
+    {"upstream", SIPORA_UPSTREAM, SIPORA_UPSTREAM_URL},
+    {"upstream authors", "Krzysztof J. Kowalczyk, Simon Bünzli and contributors", SIPORA_UPSTREAM_AUTHORS_URL},
+    {"MuPDF", GetMuPdfVersion(), nullptr},
+    {"build", GetCommitID(), nullptr},
+    {"licenses", "Open-source notices", SIPORA_NOTICES_FILE},
 #if defined(PRE_RELEASE_VER)
     {"a note", "Pre-release version, for testing only!", nullptr},
 #endif
@@ -96,7 +100,7 @@ static AboutLayoutInfoEl gAboutLayoutInfo[] = {
 static Vec<StaticLink*> gStaticLinks;
 
 static TempStr GetAppVersionTemp() {
-    char* s = str::DupTemp("v" CURR_VERSION_STRA);
+    char* s = str::DupTemp(SIPORA_RELEASE_VERSION);
     if (IsProcess64()) {
         s = str::JoinTemp(s, " 64-bit");
     }
@@ -231,15 +235,6 @@ static void DrawSiporaAboutHeader(HDC hdc, Rect rect) {
     DrawTextW(hdc, ToWStrTemp(GetAppVersionTemp()), -1, &caption, format);
 }
 
-static TempStr TrimGitTemp(char* s) {
-    if (gitCommidId && str::EndsWith(s, gitCommidId)) {
-        auto sLen = str::Len(s);
-        auto gitLen = str::Len(gitCommidId);
-        s = str::DupTemp(s, sLen - gitLen - 7);
-    }
-    return s;
-}
-
 /* Draws the about screen and remembers some state for hyperlinking.
    It transcribes the design I did in graphics software - hopeless
    to understand without seeing the design. */
@@ -309,7 +304,6 @@ static void DrawAbout(HWND hwnd, HDC hdc, Rect rect, Vec<StaticLink*>& staticLin
         }
         SetTextColor(hdc, col);
         char* s = (char*)el->rightTxt;
-        s = TrimGitTemp(s);
         auto& pos = el->rightPos;
         HdcDrawText(hdc, s, pos, fmt);
 
@@ -358,7 +352,6 @@ static void UpdateAboutLayoutInfo(HWND hwnd, HDC hdc, Rect* rect) {
     int rightDy = 0;
     for (AboutLayoutInfoEl* el = gAboutLayoutInfo; el->leftTxt; el++) {
         char* s = (char*)el->rightTxt;
-        s = TrimGitTemp(s);
         Size txtSize = HdcMeasureText(hdc, s, fmt, fontRightTxt);
         el->rightPos.dx = txtSize.dx;
         el->rightPos.dy = txtSize.dy;
@@ -424,13 +417,41 @@ static void OnSizeAbout(HWND hwnd) {
     // TODO: do I need anything here?
 }
 
+static void OpenShippedNotices() {
+    if (!CanAccessDisk()) {
+        return;
+    }
+    static constexpr struct {
+        int id;
+        const char* title;
+    } notices[] = {
+#define SIPORA_NOTICE(id, title, file) {id, title},
+#include "SiporaNotices.inc"
+#undef SIPORA_NOTICE
+    };
+    str::Str contents;
+    contents.Append(kAppName " open-source notices\r\n");
+    for (const auto& notice : notices) {
+        LoadedDataResource data;
+        if (!LockDataResource(notice.id, &data)) {
+            return;
+        }
+        contents.AppendFmt("\r\n---- %s ----\r\n\r\n", notice.title);
+        contents.AppendSlice(ByteSlice((const u8*)data.data, (size_t)data.dataSize));
+        contents.Append("\r\n");
+    }
+    TempStr dir = GetNotImportantDataDirTemp();
+    if (dir && dir::CreateAll(dir)) {
+        TempStr file = path::JoinTemp(dir, SIPORA_NOTICES_FILE);
+        if (file::WriteFile(file, contents.AsByteSlice())) {
+            LaunchFileIfExists(file);
+        }
+    }
+}
+
 static void CopyAboutInfoToClipboard() {
     str::Str info(512);
-    char* ver = GetAppVersionTemp();
-    info.AppendFmt("%s %s\r\n", kAppName, ver);
-    for (int i = info.Size() - 2; i > 0; i--) {
-        info.AppendChar('-');
-    }
+    info.Append(GetBuildInfoTemp());
     info.Append("\r\n");
     // concatenate all the information into a single string
     // (cf. CopyPropertiesToClipboard in SumatraProperties.cpp)
@@ -537,7 +558,13 @@ LRESULT CALLBACK WndProcAbout(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         case WM_LBUTTONUP:
             url = GetStaticLinkAtTemp(gStaticLinks, x, y, nullptr);
             if (url && str::Eq(url, gClickedURL)) {
-                OpenManualAtFile(url);
+                if (str::Eq(url, SIPORA_NOTICES_FILE)) {
+                    OpenShippedNotices();
+                } else if (str::StartsWith(url, "https://")) {
+                    SumatraLaunchBrowser(url);
+                } else {
+                    OpenManualAtFile(url);
+                }
             }
             break;
 

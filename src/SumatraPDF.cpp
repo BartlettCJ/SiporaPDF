@@ -93,7 +93,7 @@
 
 #include "utils/Log.h"
 
-constexpr const char* kRestrictionsFileName = "sumatrapdfrestrict.ini";
+constexpr const char* kRestrictionsFileName = SIPORA_RESTRICTIONS_FILE;
 
 constexpr const char* kSumatraWindowTitle = "SiporaPDF";
 constexpr const WCHAR* kSumatraWindowTitleW = L"SiporaPDF";
@@ -193,13 +193,12 @@ void InitializePolicies(bool restrict) {
     ReportIf(gPolicyRestrictions != Perm::RestrictedUse);
     ReportIf(gAllowedLinkProtocols.Size() != 0 || gAllowedFileTypes.Size() != 0);
 
-    // the -restrict command line flag overrides any sumatrapdfrestrict.ini configuration
+    // the -restrict command line flag overrides any SiporaPDF-restrict.ini configuration
     if (restrict) {
         return;
     }
 
-    // allow to restrict SumatraPDF's functionality from an INI file in the
-    // same directory as SumatraPDF.exe (see ../docs/sumatrapdfrestrict.ini)
+    // Restriction settings are read from the file beside the executable.
     // (if the file isn't there, everything is allowed)
     TempStr restrictPath = GetPathInExeDirTemp(kRestrictionsFileName);
     if (!file::Exists(restrictPath)) {
@@ -223,7 +222,7 @@ void InitializePolicies(bool restrict) {
     static SeqStrings permNames =
         "InternetAccess\0DiskAccess\0SavePreferences\0RegistryAccess\0PrinterAccess\0CopySelection\0FullscreenAccess\0";
 
-    // enable policies as indicated in sumatrapdfrestrict.ini
+    // enable policies as indicated in SiporaPDF-restrict.ini
     for (int i = 0; i < dimofi(perms); i++) {
         const char* name = seqstrings::IdxToStr(permNames, i);
         const char* val = polsec->GetValue(name);
@@ -4996,7 +4995,7 @@ TempStr GetNotImportantDataDirTemp() {
     if (!dir) {
         return nullptr;
     }
-    return path::JoinTemp(dir, "SumatraPDF-data");
+    return path::JoinTemp(dir, SIPORA_SUPPORT_DIR);
 }
 
 TempStr GetLogFilePathTemp() {
@@ -5005,7 +5004,7 @@ TempStr GetLogFilePathTemp() {
         return nullptr;
     }
     // TODO: maybe use unique name
-    return path::JoinTemp(dir, "sumatra-log.txt");
+    return path::JoinTemp(dir, SIPORA_LOG_FILE);
 }
 
 // separate directory for each build number / type
@@ -5018,7 +5017,7 @@ TempStr GetVerDirNameTemp(const char* prefix) {
     if (IsArmBuild()) {
         bits = "arm64";
     }
-    auto ver = CURR_VERSION_STRA; // 3.6.16105 for pre-release,  3.5.2 for release
+    auto ver = SIPORA_VERSION;
     // TODO: something different for store build?
     return str::FormatTemp("%s%s-%s-%s", prefix, variant, ver, bits);
 }
@@ -5134,27 +5133,6 @@ static void TogglePredictiveRender(MainWindow* win) {
     args.msg = gPredictiveRender ? "Enabled predictive render" : "Disabled predictie render";
     args.timeoutMs = 3000;
     ShowNotification(args);
-}
-
-static void DownloadDebugSymbols() {
-    TempStr msg = (TempStr) "Symbols were already downloaded";
-
-    bool ok = AreSymbolsDownloaded(gSymbolsDir);
-    if (ok) {
-        goto ShowMessage;
-    }
-    ok = CrashHandlerDownloadSymbols();
-    if (!ok) {
-        msg = (TempStr) "Failed to download symbols";
-        goto ShowMessage;
-    }
-    msg = str::FormatTemp("Downloaded symbols to %s", gSymbolsDir);
-    {
-        bool didInitializeDbgHelp = InitializeDbgHelp(false);
-        ReportIfFast(!didInitializeDbgHelp);
-    }
-ShowMessage:
-    MessageBoxWarning(nullptr, msg, "Downloading symbols");
 }
 
 // try to trigger a crash due to corrupting allocator
@@ -6021,15 +5999,8 @@ static LRESULT FrameOnCommand(MainWindow* win, HWND hwnd, UINT msg, WPARAM wp, L
             OpenManualAtFile(kManualKeyboard);
             break;
 
-        case CmdContributeTranslation:
-            OpenManualAtFile("Contribute-translation.html");
-            break;
-
         case CmdHelpAbout:
             ShowAboutWindow(win);
-            break;
-
-        case CmdCheckUpdate:
             break;
 
         case CmdOptions:
@@ -6106,10 +6077,6 @@ static LRESULT FrameOnCommand(MainWindow* win, HWND hwnd, UINT msg, WPARAM wp, L
             for (auto w : gWindows) {
                 UpdateWindowRtlLayout(w);
             }
-            break;
-
-        case CmdDebugDownloadSymbols:
-            DownloadDebugSymbols();
             break;
 
         case CmdDebugTogglePredictiveRender:
@@ -6775,63 +6742,24 @@ void GetProgramInfo(str::Str& s) {
     const char* exeType = IsDllBuild() ? "dll" : "static";
     const char* instType = IsRunningInPortableMode() ? "portable" : "installed";
     s.AppendFmt("ExeType: %s, %s\r\n", exeType, instType);
-    s.AppendFmt("Ver: %s", currentVersion);
-    if (gIsPreReleaseBuild) {
-        s.AppendFmt(" pre-release");
-    }
-    if (IsProcess64()) {
-        s.Append(" 64-bit");
-    } else {
-        s.Append(" 32-bit");
-        if (IsRunningInWow64()) {
-            s.Append(" Wow64");
-        }
-    }
-    if (gIsDebugBuild) {
-        if (!str::Find(s.Get(), " (dbg)")) {
-            s.Append(" (dbg)");
-        }
-    }
-    if (gPluginMode) {
-        s.Append(" [plugin]");
-    }
-    s.Append("\r\n");
-
-    if (gitCommidId != nullptr) {
-        s.AppendFmt("Git: %s (https://github.com/sumatrapdfreader/sumatrapdf/commit/%s)\r\n", gitCommidId, gitCommidId);
-    }
-}
-
-bool CrashHandlerCanUseNet() {
-    return false;
+    s.Append(GetBuildInfoTemp());
 }
 
 void ShowCrashHandlerMessage() {
-    log("ShowCrashHandlerMessage\n");
-    // don't show a message box in restricted use, as the user most likely won't be
-    // able to do anything about it anyway and it's up to the application provider
-    // to fix the unexpected behavior (of which for a restricted set of documents
-    // there should be much less, anyway)
     if (!CanAccessDisk()) {
-        log("ShowCrashHandlerMessage: skipping beacuse !CanAccessDisk()\n");
         return;
     }
-
-    const char* msg = "We're sorry, SumatraPDF crashed.\n\nPress 'Cancel' to see crash report.";
-    uint flags = MB_ICONERROR | MB_OK | MB_OKCANCEL | MbRtlReadingMaybe();
-    flags |= MB_SETFOREGROUND | MB_TOPMOST;
-
-    int res = MsgBox(nullptr, msg, "SumatraPDF crashed", flags);
-    if (IDCANCEL != res) {
-        log("ShowCrashHandlerMessage: res != IDCANCEL\n");
-        return;
+    const char* msg = "SiporaPDF crashed.";
+    if (gCrashFilePath && file::Exists(gCrashFilePath)) {
+        int result = MsgBox(nullptr, "SiporaPDF crashed. Open the local report?", kAppName,
+                            MB_ICONERROR | MB_YESNO | MB_SETFOREGROUND | MbRtlReadingMaybe());
+        if (result == IDYES) {
+            LaunchFileIfExists(gCrashFilePath);
+            OpenManualAtFile("Submit-crash-report.html");
+        }
+    } else {
+        MsgBox(nullptr, msg, kAppName, MB_ICONERROR | MB_OK | MB_SETFOREGROUND | MbRtlReadingMaybe());
     }
-    if (!gCrashFilePath) {
-        log("ShowCrashHandlerMessage: !gCrashFilePath\n");
-        return;
-    }
-    LaunchFileIfExists(gCrashFilePath);
-    OpenManualAtFile("Submit-crash-report.html");
 }
 
 void ShutdownCleanup() {

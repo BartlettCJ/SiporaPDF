@@ -52,3 +52,19 @@ When the view has horizontal overflow, Shift+wheel scrolls horizontally. Otherwi
 Fit Page uses the largest zoom that fits the complete grid, subject to the normal zoom limits of 8.33% to 6400%. A document that still overflows at 8.33% can be scrolled. Fit Width and Fit Content keep the current spread column count where the zoom limits allow and fit the width of that grid. At numeric zooms the grid reflows automatically. Ctrl+wheel anchors at the pointer. Zoom commands use the pointer when applicable or the centre of the view. The canvas edges can limit how far the anchor follows the pointer.
 
 Page Up and Page Down scroll one screen. Previous and next page commands move by one spread. Horizontal scrolling is available when a single spread cell exceeds the viewport. Double-click a page to open it in the regular view. Ctrl+9 or choosing a view mode also returns to the regular view at the current page and restores the previous zoom. Reopening uses the regular layout and prior normal zoom. The overview is available for fixed-page documents outside presentation mode. Page rendering and cache warm-up continue normally, and the overview does not add or clear missed-page records.
+
+## Privacy page facts
+
+- Search and translation commands URL-encode the selected document text and pass it to the default browser.
+  Built-in destinations are Google, Bing, Wikipedia, Google Scholar, Google Translate and DeepL. Most use a query
+  string. DeepL receives the text in a URL fragment that its browser-side code can read. A custom selection
+  handler can send the selection to its configured URL.
+- **Send by Email** gives the system mail client the selected document as an attachment by file path. The client
+  opens a compose window through Simple MAPI, or receives the file through its drop handler.
+- Opening a network file or restoring it from a previous session can access a UNC path or mapped drive through
+  Windows file I/O. An explicit profile path can also be on a network share. File contents and ordinary file
+  operation metadata are exchanged with the share when Windows reads or watches the file.
+- Printing to a network printer, including a network default printer invoked through the command line, passes
+  rendered pages and print-job metadata to the Windows print spooler.
+- New profiles have local performance tracing off. A copied settings file retains its saved UltraDiagnostics
+  value. The viewer starts with the developer logging pipe turned off.
