@@ -59,6 +59,10 @@ Kind kindEngineComicBooks = "engineComicBooks";
 // number of decoded bitmaps to cache for quicker rendering
 #define MAX_IMAGE_PAGE_CACHE 10
 
+static RectF UnreadableImageMediabox() {
+    return RectF(0, 0, 595, 842);
+}
+
 ///// EngineImages methods apply to all types of engines handling full-page images /////
 
 struct ImagePage {
@@ -170,6 +174,7 @@ RenderedBitmap* EngineImages::RenderPage(RenderPageArgs& args) {
     if (!page) {
         return nullptr;
     }
+    defer { DropPage(page, false); };
 
     auto timeStart = TimeGet();
     defer {
@@ -184,10 +189,27 @@ RenderedBitmap* EngineImages::RenderPage(RenderPageArgs& args) {
     Point screenTL = screen.TL();
     screen.Offset(-screen.x, -screen.y);
 
+    if (screen.dx <= 0 || screen.dy <= 0 || screen.dx > INT_MAX / 4 / screen.dy) {
+        return nullptr;
+    }
     HANDLE hMap = nullptr;
     HBITMAP hbmp = CreateMemoryBitmap(screen.Size(), &hMap);
+    auto rendered = std::make_unique<RenderedBitmap>(hbmp, screen.Size(), hMap);
+    if (!hbmp) {
+        return nullptr;
+    }
     HDC hDC = CreateCompatibleDC(nullptr);
-    DeleteObject(SelectObject(hDC, hbmp));
+    HGDIOBJ previous = hDC ? SelectObject(hDC, hbmp) : nullptr;
+    if (!previous || previous == HGDI_ERROR) {
+        if (hDC) {
+            DeleteDC(hDC);
+        }
+        return nullptr;
+    }
+    defer {
+        SelectObject(hDC, previous);
+        DeleteDC(hDC);
+    };
 
     Graphics g(hDC);
     g.SetCompositingQuality(CompositingQualityHighQuality);
@@ -201,6 +223,18 @@ RenderedBitmap* EngineImages::RenderPage(RenderPageArgs& args) {
     screenR.Inflate(1, 1);
     g.FillRectangle(&tmpBrush, screenR);
 
+    if (!page->bmp) {
+        Gdiplus::Font font(L"Arial", 14.0f * zoom);
+        SolidBrush textBrush(Color(0xFF, 0xCC, 0, 0));
+        Gdiplus::StringFormat format;
+        format.SetAlignment(Gdiplus::StringAlignmentCenter);
+        format.SetLineAlignment(Gdiplus::StringAlignmentCenter);
+        Gdiplus::RectF layout(0, 0, (float)screen.dx, (float)screen.dy);
+        TempWStr message = ToWStrTemp(str::FormatTemp("Failed to load page %d", pageNo));
+        g.DrawString(message, -1, &font, layout, &format, &textBrush);
+        return rendered.release();
+    }
+
     Matrix m;
     GetTransform(m, pageNo, zoom, rotation);
     m.Translate((float)-screenTL.x, (float)-screenTL.y, MatrixOrderAppend);
@@ -212,16 +246,11 @@ RenderedBitmap* EngineImages::RenderPage(RenderPageArgs& args) {
     Status ok =
         g.DrawImage(page->bmp, ToGdipRect(pageRcI), pageRcI.x, pageRcI.y, pageRcI.dx, pageRcI.dy, UnitPixel, &imgAttrs);
 
-    DropPage(page, false);
-    DeleteDC(hDC);
-
     if (ok != Ok) {
-        DeleteObject(hbmp);
-        CloseHandle(hMap);
         return nullptr;
     }
 
-    return new RenderedBitmap(hbmp, screen.Size(), hMap);
+    return rendered.release();
 }
 
 void EngineImages::GetTransform(Matrix& m, int pageNo, float zoom, int rotation) {
@@ -291,14 +320,17 @@ RenderedBitmap* EngineImages::GetImageForPageElement(IPageElement* pel) {
     if (!page) {
         return nullptr;
     }
+    defer { DropPage(page, false); };
 
     HBITMAP hbmp;
     auto bmp = page->bmp;
+    if (!bmp) {
+        return nullptr;
+    }
     int dx = bmp->GetWidth();
     int dy = bmp->GetHeight();
     Size s{dx, dy};
     auto status = bmp->GetHBITMAP((ARGB)Color::White, &hbmp);
-    DropPage(page, false);
     if (status != Ok) {
         return nullptr;
     }
@@ -353,14 +385,7 @@ ImagePage* EngineImages::GetPage(int pageNo, bool tryOnly) {
         pageCache.Remove(result);
         pageCache.InsertAt(0, result);
     }
-    // return nullptr if a page failed to load
-    if (result && !result->bmp) {
-        return nullptr;
-    }
-    if (!result) {
-        return nullptr;
-    }
-
+    // Cache failed decodes too. Callers can use the page as a placeholder.
     result->refs++;
     return result;
 }
@@ -727,9 +752,10 @@ RectF EngineImage::LoadMediabox(int pageNo) {
     // fill the cache to prevent the first few frames from being unpacked twice
     ImagePage* page = GetPage(pageNo, MAX_IMAGE_PAGE_CACHE == pageCache.size());
     if (page) {
-        RectF mbox(0, 0, (float)page->bmp->GetWidth(), (float)page->bmp->GetHeight());
-        DropPage(page, false);
-        return mbox;
+        defer { DropPage(page, false); };
+        if (page->bmp) {
+            return RectF(0, 0, (float)page->bmp->GetWidth(), (float)page->bmp->GetHeight());
+        }
     }
     ReportIfNotMultiImage(this);
     RectF mbox = RectF(0, 0, (float)image->GetWidth(), (float)image->GetHeight());
@@ -870,7 +896,9 @@ static bool LoadImageDir(EngineImageDir* e, const char* dir) {
     // TODO: better handle the case where images have different resolutions
     ImagePage* page = e->GetPage(1);
     if (page) {
-        e->fileDPI = page->bmp->GetHorizontalResolution();
+        if (page->bmp) {
+            e->fileDPI = page->bmp->GetHorizontalResolution();
+        }
         e->DropPage(page, false);
     }
     return true;
@@ -965,9 +993,11 @@ RectF EngineImageDir::LoadMediabox(int pageNo) {
     if (bmpData) {
         Size size = BitmapSizeFromData(bmpData);
         bmpData.Free();
-        return RectF(0, 0, (float)size.dx, (float)size.dy);
+        if (!size.IsEmpty()) {
+            return RectF(0, 0, (float)size.dx, (float)size.dy);
+        }
     }
-    return RectF();
+    return UnreadableImageMediabox();
 }
 
 EngineBase* EngineImageDir::CreateFromFile(const char* fileName) {
@@ -1349,22 +1379,20 @@ RectF EngineCbx::LoadMediabox(int pageNo) {
     if (!img.empty()) {
         Size size = BitmapSizeFromData(img);
         img.Free();
-        if (size.IsEmpty()) {
-            ;
-            logf("EngineCbx::LoadMediabox: empty media box for page: %d\n", pageNo);
+        if (!size.IsEmpty()) {
+            return RectF(0, 0, (float)size.dx, (float)size.dy);
         }
-        return RectF(0, 0, (float)size.dx, (float)size.dy);
     }
-    img.Free();
 
     ImagePage* page = GetPage(pageNo, MAX_IMAGE_PAGE_CACHE == pageCache.size());
     if (page) {
-        RectF mbox(0, 0, (float)page->bmp->GetWidth(), (float)page->bmp->GetHeight());
-        DropPage(page, false);
-        return mbox;
+        defer { DropPage(page, false); };
+        if (page->bmp) {
+            return RectF(0, 0, (float)page->bmp->GetWidth(), (float)page->bmp->GetHeight());
+        }
     }
 
-    return RectF();
+    return UnreadableImageMediabox();
 }
 
 EngineBase* EngineCbx::CreateFromFile(const char* path) {
