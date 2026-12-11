@@ -669,6 +669,9 @@ workspace "SumatraPDF"
     kind "SharedLib"
     language "C"
     optimized_conf()
+    filter "configurations:Release"
+      linkoptions { "/PDBALTPATH:%_PDB%" }
+    filter {}
     disablewarnings { "4206", "4702" }
     defines { "FZ_ENABLE_SVG=1", "FZ_ENABLE_BROTLI=1", "FZ_ENABLE_BARCODE=0", "FZ_ENABLE_JS=0", "FZ_ENABLE_HYPHEN=0", "FZ_ENABLE_MD=0" }
 
@@ -822,6 +825,9 @@ workspace "SumatraPDF"
     language "C++"
     cppdialect "C++latest"
     mixed_dbg_rel_conf()
+    filter "configurations:Release"
+      linkoptions { "/PDBALTPATH:%_PDB%" }
+    filter {}
     warnings_as_errors()
     entrypoint "WinMainCRTStartup"
     manifest ("Off")
@@ -887,6 +893,9 @@ workspace "SumatraPDF"
     language "C++"
     cppdialect "C++latest"
     mixed_dbg_rel_conf()
+    filter "configurations:Release"
+      linkoptions { "/PDBALTPATH:%_PDB%" }
+    filter {}
     warnings_as_errors()
     entrypoint "WinMainCRTStartup"
     manifest ("Off")

@@ -703,7 +703,7 @@
       <ImportLibrary>..\out\rel32\libmupdf.lib</ImportLibrary>
       <GenerateMapFile>true</GenerateMapFile>
       <ModuleDefinitionFile>../src/libmupdf.def</ModuleDefinitionFile>
-      <AdditionalOptions>-IGNORE:4702 %(AdditionalOptions)</AdditionalOptions>
+      <AdditionalOptions>-IGNORE:4702 /PDBALTPATH:%_PDB% %(AdditionalOptions)</AdditionalOptions>
     </Link>
     <ProjectReference>
     </ProjectReference>
@@ -740,7 +740,7 @@
       <ImportLibrary>..\out\rel64\libmupdf.lib</ImportLibrary>
       <GenerateMapFile>true</GenerateMapFile>
       <ModuleDefinitionFile>../src/libmupdf.def</ModuleDefinitionFile>
-      <AdditionalOptions>-IGNORE:4702 %(AdditionalOptions)</AdditionalOptions>
+      <AdditionalOptions>-IGNORE:4702 /PDBALTPATH:%_PDB% %(AdditionalOptions)</AdditionalOptions>
     </Link>
     <ProjectReference>
     </ProjectReference>
@@ -777,7 +777,7 @@
       <ImportLibrary>..\out\arm64\libmupdf.lib</ImportLibrary>
       <GenerateMapFile>true</GenerateMapFile>
       <ModuleDefinitionFile>../src/libmupdf.def</ModuleDefinitionFile>
-      <AdditionalOptions>-IGNORE:4702 %(AdditionalOptions)</AdditionalOptions>
+      <AdditionalOptions>-IGNORE:4702 /PDBALTPATH:%_PDB% %(AdditionalOptions)</AdditionalOptions>
     </Link>
     <ProjectReference>
     </ProjectReference>

@@ -35,6 +35,7 @@
 #define MINIEXP_IMPLEMENTATION
 
 #include "miniexp.h"
+#include "GSourceName.h"
 
 #ifdef HAVE_NAMESPACES
 # define BEGIN_ANONYMOUS_NAMESPACE namespace {
@@ -63,7 +64,7 @@ assertfail(const char *fn, int ln)
 }
 
 #define ASSERT(x) \
-  do { if (!(x)) assertfail(__FILE__,__LINE__); } while(0)
+  do { if (!(x)) assertfail(DJVU_SOURCE_NAME,__LINE__); } while(0)
 
 
 /* -------------------------------------------------- */

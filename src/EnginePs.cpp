@@ -164,9 +164,8 @@ static EngineBase* ps2pdf(const char* path) {
         gswin32c, tmpFile, shortPath);
 
     {
-        TempStr fileName = path::GetBaseNameTemp(__FILE__);
         TempStr tmpFileName = path::GetBaseNameTemp(tmpFile);
-        logf("- %s:%d: using '%s' for creating '%%TEMP%%\\%s'\n", fileName, __LINE__, gswin32c, tmpFileName);
+        logf("- EnginePs.cpp:%d: using '%s' for creating '%%TEMP%%\\%s'\n", __LINE__, gswin32c, tmpFileName);
     }
 
     // TODO: the PS-to-PDF conversion can hang the UI for several seconds

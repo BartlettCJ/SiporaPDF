@@ -1,5 +1,10 @@
 # SiporaPDF changes to upstream files
 
+## Release packaging
+
+- `premake5.lua` and both Visual Studio versions of `SumatraPDF.vcxproj`, `SumatraPDF-dll.vcxproj` and `libmupdf.vcxproj` record only the PDB basename in Release binaries.
+- `ext/libdjvu/GException.h`, `ext/libdjvu/ddjvuapi.cpp` and `ext/libdjvu/miniexp.cpp` use filename-only diagnostics in Release builds. `src/EnginePs.cpp` logs the source filename directly.
+
 ## Kindle Print Replica
 
 - `src/EngineCreate.cpp` probes for Kindle Print Replica before dispatching by extension. `src/MobiDoc.cpp` reads the Kindle records with the existing PalmDOC decoder and rejects encrypted wrappers. The `src/SiporaPrintReplica.*` adapter validates the wrapper and selects the embedded PDF, following upstream `c191dc5c8c`, `8862ae401a`, `c12daff862` and `c5f9746c61`.
