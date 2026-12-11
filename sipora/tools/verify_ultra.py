@@ -721,7 +721,7 @@ def main():
     args = parser.parse_args()
     if args.baseline and args.exe is None:
         parser.error("--baseline requires the path to an upstream SumatraPDF build")
-    args.exe = (args.exe or REPO_ROOT / "out" / "rel64" / "SumatraPDF.exe").resolve()
+    args.exe = (args.exe or REPO_ROOT / "out" / "rel64" / "SiporaPDF.exe").resolve()
     if not args.exe.is_file():
         parser.error("the viewer executable does not exist")
     if args.restore_profile:
