@@ -21,7 +21,30 @@ There are many ways to navigate around the document.
 * `Shift` + click on scrollbar : scrolls to that position
 * scroll up / down with mouse scroll wheel or touch pad scrolling gesture
 * press `Alt` while scrolling : scrolls faster (by half page instead of by line)
+* press `Shift` while scrolling : scrolls several times faster, see [fast scrolling](#fast-scrolling) below
 * mouse over scrollbar : scrolls faster (by half page instead of by line)
+
+## Fast scrolling
+
+Hold `Shift` while turning the mouse wheel to move through the document several times faster than usual. It is a quick way to skim a long document without letting go of the mouse.
+
+With the default speed of 3:
+
+* where the wheel scrolls the page, each notch scrolls three times as far as usual
+* where the wheel turns whole pages (in a non-continuous view where the page fits the window), each notch turns three pages, or three spreads
+
+When the page is wider than the window, so that there is something to scroll sideways, `Shift` + wheel scrolls sideways instead, as it always has.
+
+Set the speed with the `ShiftScrollSpeed` [advanced setting](Advanced-options-settings.md):
+
+```
+ShiftScrollSpeed = 3
+```
+
+* `2` to `10` : how many times faster than usual. Values above `10` count as `10`.
+* `1` or less : turns fast scrolling off, so `Shift` + wheel always scrolls sideways, as in SumatraPDF
+
+Other wheel actions are unchanged: `Ctrl` + wheel still zooms, `Alt` + wheel still scrolls by half a page, and tilting the wheel sideways still scrolls sideways. Scrolling that Windows recognizes as a touchpad gesture is not affected. Some touchpad drivers pass their scrolling to Windows as mouse-wheel turns, and then `Shift` + touchpad scrolling behaves like the mouse wheel.
 
 # Zooming and changing view
 
@@ -38,6 +61,7 @@ There are many ways to navigate around the document.
 * `Ctrl + 6` : single page view i.e. single column
 * `Ctrl + 7` : facing view i.e. 2 columns (pages)
 * `Ctrl + 8` : 2 columns (pages) but offset by one page
+* `Ctrl + 9` : [spread overview](Spread-overview.md), the whole document as a grid of two-page spreads (press again to go back)
 
 ## With mouse
 
@@ -102,3 +126,4 @@ Zooming and view commands:
 * `CmdZoomActualSize`
 * `CmdZoomFitWidth`
 * `CmdZoomFitContent`
+* `CmdSpreadOverview`
