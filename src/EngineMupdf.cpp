@@ -2959,8 +2959,8 @@ FzPageInfo* EngineMupdf::GetFzPageInfo(int pageNo, bool loadQuick, fz_cookie* co
         return pageInfo;
     }
 
-    // The text converter skips image blocks. Reuse the same glyphs and
-    // coordinates for proofing instead of interpreting the page a second time.
+    // The text converter skips image blocks. Reuse the glyphs and coordinates
+    // from the first text pass.
     PageText text;
     text.text = FzTextPageToStr(stext, &text.coords);
     text.len = (int)str::Len(text.text);

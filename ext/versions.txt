@@ -4,7 +4,7 @@ brotli          1.2.1
   https://github.com/google/brotli
   Artifex commit 05d2263409056fde56805e9cdabd2d31a1f1d427
 
-bzip2           1.0.8      2019-07-21
+bzip2           1.0.8      2019-07-13
   https://www.sourceware.org/bzip2/
 
 CHMLib          0.40a      2009-07-02
@@ -37,7 +37,7 @@ jxldec          dist       2026-12-07
   commit 664a760e3b1bf9c4e32f054d11a4a38807ca418d
   amalgamated dist/jxl.c + dist/jxl.h only
 
-libdjvu         master     2025-12-25 (with DataPool stream lifetime fix)
+libdjvu         3.5.28     master snapshot 2025-12-25 (with DataPool stream lifetime fix)
   https://djvu.sourceforge.net/
   https://github.com/barak/djvulibre
 
@@ -45,17 +45,14 @@ libwebp         1.6.0
   https://github.com/webmproject/libwebp/releases/tag/v1.6.0
   commit 4fa21912338357f89e4fd51cf2368325b59e9bd9
 
-lzma            9.22b      2011-04-19
+lzma            9.22b      2011-04-18
   https://www.7-zip.org/sdk.html
 
 lcms2           2.19.1 (lcms2mt fork)
   https://github.com/ArtifexSoftware/thirdparty-lcms2
   commit d69c64417c4a33a4629957fc0e08f4f4c5abcc3d
 
-MinHook         master     20201-01-1
-  https://github.com/TsudaKageyu/minhook
-
-mujs            1.3.10 (vendored; document JavaScript disabled)
+mujs            Artifex snapshot (header reports 1.3.8; document JavaScript disabled)
   https://mujs.com/
   commit 2c61a7bed7e7625c03c6e82e644a711ac4471c1e
 
@@ -66,8 +63,9 @@ mujs            1.3.10 (vendored; document JavaScript disabled)
 
 openjpeg        2.5.4 (post-release Artifex snapshot)
   commit 957029eb875eee1118743f200cb86da9d8289de2
+  Runtime package version 2.5.4; the public configuration header reports 2.5.3.
 
-synctex         1.16       2011-06-14
+synctex         1.21
   https://itexmac.sourceforge.net/SyncTeX.html
 
 unarr           trunk
@@ -85,7 +83,7 @@ extract         Artifex snapshot
   https://github.com/ArtifexSoftware/extract
   commit 8750ac39c30a0d65119b426b5a491c5b8e8bf674
 
-windrawlib      trunk
+windrawlib      trunk      src/utils/windrawlib.cpp and src/utils/windrawlib.h
   https://github.com/mity/windrawlib
 
 dav1d           1.5.5      2026-11-17
@@ -98,6 +96,6 @@ heicdec         dist       2026-12-02
   commit 8f1de636dc5e3deb5b3d805e36781f193242a78e
   HEVC in C, AV1 via dav1d, unci with zlib and Brotli support.
 
-darkmodelib     trunk      2026-01-16
+darkmodelib     0.47.0     snapshot 2026-01-16
   https://github.com/ozone10/darkmodelib
   https://github.com/ozone10/darkmodelib/commit/57cc10c819d17c47b6afd295b424153082144193

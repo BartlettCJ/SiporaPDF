@@ -60,15 +60,13 @@ def bump_version(header: Path) -> str:
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--msbuild", default=os.environ.get("SIPORA_MSBUILD"), help="Path to MSBuild.exe")
-    parser.add_argument("--gentle-priority", type=Path,
-                        default=Path.home() / ".local/bin/gentle_priority.py",
-                        help="Path to the local gentle_priority.py helper")
+    parser.add_argument("--gentle-priority", type=Path, help="Optional path to a gentle_priority.py launcher")
     args = parser.parse_args()
     try:
         msbuild = args.msbuild or find_msbuild()
         if not Path(msbuild).is_file() and not shutil.which(msbuild):
             raise FileNotFoundError(msbuild)
-        if not args.gentle_priority.is_file():
+        if args.gentle_priority and not args.gentle_priority.is_file():
             raise FileNotFoundError(args.gentle_priority)
 
         windows = ctypes.WinDLL("kernel32", use_last_error=True)
@@ -85,12 +83,11 @@ def main() -> int:
         try:
             version = bump_version(SOURCE / "src/SiporaVersion.h")
             print(f"SiporaPDF {version}", flush=True)
-            result = subprocess.run(
-                [sys.executable, args.gentle_priority, "--run", msbuild, "vs2022/SumatraPDF.sln",
-                 "/t:SumatraPDF;SumatraPDF-dll", "/p:Configuration=Release", "/p:Platform=x64",
-                 "/m:3", "/nr:false", "/v:minimal"],
-                cwd=SOURCE,
-            )
+            command = [msbuild, "vs2022/SumatraPDF.sln", "/t:SumatraPDF;SumatraPDF-dll",
+                       "/p:Configuration=Release", "/p:Platform=x64", "/m:3", "/nr:false", "/v:minimal"]
+            if args.gentle_priority:
+                command = [sys.executable, args.gentle_priority.resolve(), "--run", *command]
+            result = subprocess.run(command, cwd=SOURCE)
             print(f"SiporaPDF {version} {'built' if result.returncode == 0 else 'build failed'}")
             return result.returncode
         finally:
