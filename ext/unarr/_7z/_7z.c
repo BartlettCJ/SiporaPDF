@@ -5,7 +5,12 @@
 
 #ifdef HAVE_7Z
 
-static void *gSzAlloc_Alloc(void *self, size_t size) { (void)self; return malloc(size); }
+static void *gSzAlloc_Alloc(void *self, size_t size)
+{
+    (void)self;
+    /* The SDK expands encoded headers and entire solid folders in one allocation. */
+    return size <= 256u * 1024 * 1024 ? malloc(size) : NULL;
+}
 static void gSzAlloc_Free(void *self, void *ptr) { (void)self; free(ptr); }
 static ISzAlloc gSzAlloc = { gSzAlloc_Alloc, gSzAlloc_Free };
 
@@ -52,17 +57,20 @@ static const char *_7z_get_name(ar_archive *ar);
 static bool _7z_parse_entry(ar_archive *ar, off64_t offset)
 {
     ar_archive_7z *_7z = (ar_archive_7z *)ar;
-    const CSzFileItem *item = _7z->data.db.Files + offset;
-
     if (offset < 0 || offset > _7z->data.db.NumFiles) {
         warn("Offsets must be between 0 and %u", _7z->data.db.NumFiles);
         return false;
     }
+    while (offset < _7z->data.db.NumFiles && _7z->data.db.Files[offset].IsDir)
+        offset++;
     if (offset == _7z->data.db.NumFiles) {
         ar->at_eof = true;
         return false;
     }
 
+    const CSzFileItem *item = _7z->data.db.Files + offset;
+    if (item->Size > 256u * 1024 * 1024)
+        return false;
     ar->entry_offset = offset;
     ar->entry_offset_next = offset + 1;
     ar->entry_size_uncompressed = (size_t)item->Size;
@@ -71,11 +79,6 @@ static bool _7z_parse_entry(ar_archive *ar, off64_t offset)
     free(_7z->entry_name);
     _7z->entry_name = NULL;
     _7z->uncomp.initialized = false;
-
-    if (item->IsDir) {
-        log("Skipping directory entry \"%s\"", _7z_get_name(ar));
-        return _7z_parse_entry(ar, offset + 1);
-    }
 
     return true;
 }
@@ -177,6 +180,10 @@ ar_archive *ar_open_7z_archive(ar_stream *stream)
         if (res != SZ_ERROR_NO_ARCHIVE)
             warn("Invalid 7z archive (failed with error %d)", res);
         free(ar);
+        return NULL;
+    }
+    if (_7z->data.db.NumFiles > 100000) {
+        ar_close_archive(ar);
         return NULL;
     }
 

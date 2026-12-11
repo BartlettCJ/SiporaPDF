@@ -41,6 +41,7 @@ struct ar_archive_tar_s {
     struct tar_entry entry;
     size_t bytes_done;
     off64_t last_seen_dir;
+    unsigned int metadata_depth;
 };
 
 #endif

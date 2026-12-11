@@ -8,6 +8,9 @@
 - `src/wingui/HtmlWindow.cpp` checks legacy resource lookup IDs and owns the response buffer through COM reads.
 - `src/utils/ByteReader.cpp` and `src/utils/ByteReader.h` bound reads and structure unpacking without offset wraparound.
 - `src/utils/GdiPlusUtil.cpp` validates EXIF Orientation properties and bounds JPEG segments, TIFF directories and JPEG 2000 boxes.
+- `src/utils/Archive.cpp` and `src/SiporaRar5.cpp` share entry-count, per-member and total expansion limits.
+- `ext/unarr/_7z/_7z.c`, `ext/unarr/rar/rar.c`, `ext/unarr/tar/tar.c`, `ext/unarr/tar/tar.h` and `ext/unarr/tar/parse-tar.c` bound allocations, sizes and skipped metadata before they reach the wrapper.
+- `src/tools/test_util.cpp` verifies archive budget boundaries without allocating expanded payloads.
 
 ## Spread overview and fast scrolling
 

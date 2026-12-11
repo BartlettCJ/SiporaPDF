@@ -2,6 +2,7 @@
 #include "utils/FileUtil.h"
 #include "utils/Log.h"
 #include "utils/WinDynCalls.h"
+#include "SiporaArchiveLimits.h"
 #include "SiporaInstall.h"
 
 // must be last due to assert() over-write
@@ -99,6 +100,31 @@ static void TestSetupLogEncoding() {
     saved.Free();
 }
 
+static void TestArchiveBudget() {
+    using Limits = SiporaArchiveBudget;
+    Limits eager(true);
+    utassert(!eager.Add(UINT64_MAX));
+    utassert(eager.Add(Limits::MaxEagerBytes));
+    utassert(!eager.Add(1));
+    utassert(eager.Add(0));
+
+    Limits indexed(false);
+    uint64_t count = Limits::MaxIndexedBytes / Limits::MaxMemberBytes;
+    for (uint64_t i = 0; i < count; ++i) {
+        utassert(indexed.Add(Limits::MaxMemberBytes));
+    }
+    utassert(!indexed.Add(1));
+    utassert(indexed.Add(0));
+
+    Limits entryCount(false);
+    bool allFit = true;
+    for (uint32_t i = 0; i < Limits::MaxEntries; ++i) {
+        allFit &= entryCount.Add(0);
+    }
+    utassert(allFit);
+    utassert(!entryCount.Add(0));
+}
+
 int main(int, char**) {
     printf("Running unit tests\n");
 
@@ -125,6 +151,7 @@ int main(int, char**) {
     TestSiporaIdentity();
     TestMissingInstallPath();
     TestSetupLogEncoding();
+    TestArchiveBudget();
 
     int res = utassert_print_results();
     DestroyTempAllocator();

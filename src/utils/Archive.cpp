@@ -7,6 +7,7 @@
 #include "utils/WinUtil.h"
 
 #include "utils/Archive.h"
+#include "SiporaArchiveLimits.h"
 
 extern "C" {
 #include <unarr.h>
@@ -39,24 +40,33 @@ bool MultiFormatArchive::Open(ar_stream* data) {
         return false;
     }
 
-    size_t fileId = 0;
+    SiporaArchiveBudget budget(loadOnOpen);
     while (ar_parse_entry(ar_)) {
+        size_t size = ar_entry_get_size(ar_);
+        if (!budget.Add(size)) {
+            return false;
+        }
         const char* name = ar_entry_get_name(ar_);
         if (!name) {
             name = "";
         }
         FileInfo* i = allocator_.AllocStruct<FileInfo>();
-        i->fileId = fileId;
-        i->fileSizeUncompressed = ar_entry_get_size(ar_);
+        if (!i) {
+            return false;
+        }
+        i->fileId = fileInfos_.size();
+        i->fileSizeUncompressed = size;
         i->filePos = ar_entry_get_offset(ar_);
         i->fileTime = ar_entry_get_filetime(ar_);
         i->name = str::Dup(&allocator_, name);
+        if (!i->name) {
+            return false;
+        }
         i->data = nullptr;
         fileInfos_.Append(i);
         // doesn't benchmark faster for .zip files but not much slower either
         // is probably faster for .tar.gz files
         if (loadOnOpen) {
-            size_t size = i->fileSizeUncompressed;
             i->data = AllocArray<char>(size + ZERO_PADDING_COUNT);
             if (i->data) {
                 bool ok = ar_entry_uncompress(ar_, (void*)i->data, size);
@@ -66,10 +76,8 @@ bool MultiFormatArchive::Open(ar_stream* data) {
                 }
             }
         }
-
-        fileId++;
     }
-    return true;
+    return ar_at_eof(ar_);
 }
 
 MultiFormatArchive::~MultiFormatArchive() {
@@ -104,10 +112,9 @@ ByteSlice MultiFormatArchive::GetFileDataByName(const char* fileName) {
 
 // the caller must free()
 ByteSlice MultiFormatArchive::GetFileDataById(size_t fileId) {
-    if (fileId == (size_t)-1) {
+    if (fileId >= fileInfos_.size()) {
         return {};
     }
-    ReportIf(fileId >= fileInfos_.size());
 
     auto* fileInfo = fileInfos_[fileId];
     ReportIf(fileInfo->fileId != fileId);
@@ -124,11 +131,9 @@ ByteSlice MultiFormatArchive::GetFileDataById(size_t fileId) {
     }
 
     auto filePos = fileInfo->filePos;
-    if (!readRarFallback_ && !ar_parse_entry_at(ar_, filePos)) {
-        return {};
-    }
     size_t size = fileInfo->fileSizeUncompressed;
-    if (addOverflows<size_t>(size, ZERO_PADDING_COUNT)) {
+    if (size > SiporaArchiveBudget::MaxMemberBytes ||
+        (!readRarFallback_ && (!ar_parse_entry_at(ar_, filePos) || ar_entry_get_size(ar_) != size))) {
         return {};
     }
     u8* data = AllocArray<u8>(size + ZERO_PADDING_COUNT);
@@ -174,7 +179,8 @@ static ar_archive* ar_open_zip_archive_deflated(ar_stream* stream) {
 }
 
 static MultiFormatArchive* open(MultiFormatArchive* archive, ar_stream* stream, RarArchiveFallback fallback) {
-    bool ok = archive->Open(stream) || (stream && fallback && fallback(archive, stream));
+    bool ok = archive->Open(stream) ||
+              (stream && fallback && archive->GetFileInfos().size() == 0 && fallback(archive, stream));
     if (!ok) {
         delete archive;
         return nullptr;
