@@ -1,4 +1,4 @@
-// Original standalone proof-navigation policy, not a Win32 implementation.
+// Platform-independent tracking of page presentation during navigation.
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 #include <algorithm>

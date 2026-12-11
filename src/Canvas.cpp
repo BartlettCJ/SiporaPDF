@@ -2375,8 +2375,8 @@ static bool IsUltraCanvasExposed(MainWindow* win) {
     }
     MapWindowPoints(win->hwndCanvas, HWND_DESKTOP, reinterpret_cast<POINT*>(&canvas), 2);
 
-    // Work in screen coordinates and exclude gaps between monitors. Unknown
-    // or translucent occluders err toward retaining the proof.
+    // Work in screen coordinates and exclude gaps between monitors. Retain
+    // cached pages behind unknown or translucent occluders.
     HRGN remaining = CreateRectRgn(0, 0, 0, 0);
     HRGN part = CreateRectRgn(0, 0, 0, 0);
     defer {
@@ -2396,7 +2396,7 @@ static bool IsUltraCanvasExposed(MainWindow* win) {
     }
 
     // Desktop enumeration includes topmost and regular top-level windows.
-    // Stop at the proof frame; windows lower in the z-order cannot cover it.
+    // Stop at the document window. Windows lower in the z-order cannot cover it.
     UltraOcclusion occlusion{frame, clip};
     EnumWindows(SubtractOpaqueCover, (LPARAM)&occlusion);
     return occlusion.exposed;
@@ -2463,8 +2463,8 @@ static void MaintainUltraWindows(MainWindow* timerWindow) {
             standDownAt = std::max(standDownAt, deadline);
             views.Append(UltraCacheView{dm, exposed, dm->ultraFirst, dm->ultraLast});
 
-            // Prefer a foreground proof, then one still visible beside the
-            // active application, then the last-used covered proof.
+            // Prefer the foreground document window, then a visible document
+            // window, then the most recently active covered window.
             const int rank = focused ? 2 : exposed ? 1 : 0;
             const u64 activity = std::max(candidate->ultraFocusAt, dm->ultraActivity);
             if (!preferred || rank > preferredRank || (rank == preferredRank && activity > preferredActivity)) {

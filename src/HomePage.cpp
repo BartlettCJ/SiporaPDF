@@ -611,7 +611,7 @@ void ShowAboutWindow(MainWindow* win) {
 
     TempWStr title = ToWStrTemp(_TRA("About SiporaPDF"));
     DWORD style = WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU;
-    // Start on the owner's monitor so measurement uses the same DPI as painting.
+    // Create the dialog on the parent window's monitor so layout and painting use the same DPI.
     const Rect owner = WindowRect(win->hwndFrame);
     const Point center(owner.x + owner.dx / 2, owner.y + owner.dy / 2);
     HINSTANCE h = GetModuleHandleW(nullptr);

@@ -214,7 +214,7 @@ constexpr const char* kCmdArgToolbarText = "toolbartext";
 constexpr const char* kCmdArgFocusEdit = "focusedit";
 constexpr const char* kCmdArgFocusList = "focuslist";
 
-// Private WM_COMMAND IDs for the local proofing controls.
+// Internal WM_COMMAND IDs for the cache, page review and UI scale controls.
 constexpr int CmdUltraScaleFirst = CmdLast + 1;
 constexpr int CmdUltraScaleLast = CmdUltraScaleFirst + 7;
 constexpr int CmdUltraReview = CmdUltraScaleLast + 1;
