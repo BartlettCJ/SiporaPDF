@@ -204,12 +204,12 @@ static Size CalcSumatraVersionSize(HDC hdc) {
 constexpr int kAboutCaptionDy = 24;
 
 static Size CalcSiporaAboutHeaderSize(HDC hdc) {
-    return {DpiScale(hdc, 480), DpiScale(hdc, 185) + 2 * DpiScale(hdc, kAboutCaptionDy)};
+    return {DpiScale(hdc, 480), DpiScale(hdc, 185) + DpiScale(hdc, kAboutCaptionDy)};
 }
 
 static void DrawSiporaAboutHeader(HDC hdc, Rect rect) {
     const int captionHeight = DpiScale(hdc, kAboutCaptionDy);
-    const Rect artwork(rect.x, rect.y, rect.dx, rect.dy - 2 * captionHeight);
+    const Rect artwork(rect.x, rect.y, rect.dx, rect.dy - captionHeight);
     HIGHCONTRASTW highContrast{sizeof(HIGHCONTRASTW)};
     const bool hc = SystemParametersInfoW(SPI_GETHIGHCONTRAST, sizeof(highContrast), &highContrast, 0) &&
                     (highContrast.dwFlags & HCF_HIGHCONTRASTON);
@@ -230,15 +230,21 @@ static void DrawSiporaAboutHeader(HDC hdc, Rect rect) {
     SetTextColor(hdc, ThemeWindowTextColor());
     SetBkMode(hdc, TRANSPARENT);
     constexpr uint format = DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX;
+    HFONT captionFont = CreateSimpleFont(hdc, kRightTextFont, kRightTextFontSize);
+    ScopedSelectObject font(hdc, captionFont);
     if (!drewArtwork) {
-        RECT title{artwork.x, artwork.y, artwork.x + artwork.dx, artwork.y + artwork.dy};
-        ScopedSelectObject font(hdc, CreateSimpleFont(hdc, kSumatraTxtFont, kSumatraTxtFontSize));
-        DrawTextW(hdc, ToWStrTemp(kAppName), -1, &title, format);
+        HFONT titleFont = CreateSimpleFont(hdc, kSumatraTxtFont, kSumatraTxtFontSize);
+        int titleHeight = HdcMeasureText(hdc, kAppName, titleFont).dy;
+        int titleY = artwork.y + (artwork.dy - titleHeight - captionHeight) / 2;
+        RECT title{artwork.x, titleY, artwork.x + artwork.dx, titleY + titleHeight};
+        {
+            ScopedSelectObject selectTitleFont(hdc, titleFont);
+            DrawTextW(hdc, ToWStrTemp(kAppName), -1, &title, format);
+        }
+        RECT description{title.left, title.bottom, title.right, title.bottom + captionHeight};
+        DrawTextW(hdc, L"A high-performance fork of SumatraPDF", -1, &description, format);
     }
-    RECT caption{rect.x, rect.y + artwork.dy, rect.x + rect.dx, rect.y + artwork.dy + captionHeight};
-    ScopedSelectObject font(hdc, CreateSimpleFont(hdc, kRightTextFont, kRightTextFontSize));
-    DrawTextW(hdc, L"A high-performance fork of SumatraPDF", -1, &caption, format);
-    OffsetRect(&caption, 0, captionHeight);
+    RECT caption{rect.x, rect.y + artwork.dy, rect.x + rect.dx, rect.y + rect.dy};
     DrawTextW(hdc, ToWStrTemp(GetAppVersionTemp()), -1, &caption, format);
 }
 
