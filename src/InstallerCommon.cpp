@@ -11,8 +11,9 @@
 
 #include "Translations.h"
 
-#include "RegistryPreview.h"
-#include "RegistrySearchFilter.h"
+#include <sddl.h>
+
+#include "SiporaInstall.h"
 
 #include "Settings.h"
 #include "SumatraConfig.h"
@@ -76,15 +77,6 @@ const char* gDefaultMsg = nullptr; // Note: translation, not freeing
 static AutoFreeStr gMsg;
 static Color gMsgColor;
 
-static StrVec gProcessesToClose;
-
-PreviousInstallationInfo::~PreviousInstallationInfo() {
-    str::Free(installationDir);
-}
-
-// This is in HKLM. Note that on 64bit windows, if installing 32bit app
-// the installer has to be 32bit as well, so that it goes into proper
-// place in registry (under Software\Wow6432Node\Microsoft\Windows\...
 TempStr GetRegPathUninstTemp(const char* appName) {
     return str::JoinTemp("Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\", appName);
 }
@@ -101,68 +93,153 @@ void SetMsg(const char* msg, Color color) {
     gMsgColor = color;
 }
 
-char* gCachedExistingInstallationDir = nullptr;
+TempStr GetRegisteredInstallDirTemp(bool allUsers) {
+    HKEY hive = allUsers ? HKEY_LOCAL_MACHINE : HKEY_CURRENT_USER;
+    return LoggedReadRegStrTemp(hive, GetRegPathUninstTemp(kAppName), "InstallLocation");
+}
 
-// caller has to free()
-char* GetExistingInstallationDir() {
-    if (gCachedExistingInstallationDir) {
-        // no logging if returning cached
-        return str::Dup(gCachedExistingInstallationDir);
-    }
-    log("GetExistingInstallationDir()\n");
-    TempStr regPathUninst = GetRegPathUninstTemp(kAppName);
-    TempStr dir = LoggedReadRegStr2Temp(regPathUninst, "InstallLocation");
-    if (!dir) {
+TempStr GetDefaultSiporaInstallDirTemp(bool allUsers) {
+    int folder = allUsers ? CSIDL_PROGRAM_FILES : CSIDL_LOCAL_APPDATA;
+    TempStr root = GetSpecialFolderTemp(folder, false);
+    if (!root) {
         return nullptr;
     }
-    if (str::EndsWithI(dir, ".exe")) {
-        dir = path::GetDirTemp(dir);
-    }
-    if (!str::IsEmpty(dir) && dir::Exists(dir)) {
-        gCachedExistingInstallationDir = str::Dup(dir);
-        return str::Dup(dir);
-    }
-    return nullptr;
+    return allUsers ? path::JoinTemp(root, kAppName) : path::JoinTemp(root, "Programs", kAppName);
 }
 
-void GetPreviousInstallInfo(PreviousInstallationInfo* info) {
-    info->installationDir = GetExistingInstallationDir();
-    if (!info->installationDir) {
-        info->typ = PreviousInstallationType::None;
-        log("GetPreviousInstallInfo: not installed\n");
-        return;
-    }
-    info->searchFilterInstalled = IsSearchFilterInstalled();
-    info->previewInstalled = IsPreviewInstalled();
-    char* regPathUninst = GetRegPathUninstTemp(kAppName);
-    char* dirLM = LoggedReadRegStrTemp(HKEY_LOCAL_MACHINE, regPathUninst, "InstallLocation");
-    char* dirCU = LoggedReadRegStrTemp(HKEY_CURRENT_USER, regPathUninst, "InstallLocation");
-    if (dirLM && dirCU) {
-        info->typ = PreviousInstallationType::Both;
-        info->allUsers = true;
-    } else if (dirLM) {
-        info->typ = PreviousInstallationType::Machine;
-        info->allUsers = true;
-    } else {
-        info->typ = PreviousInstallationType::User;
-    }
-    logf("GetPreviousInstallInfo: dir '%s', search filter: %d, preview: %d, typ: %d, needsElevation: %d\n",
-         info->installationDir, (int)info->searchFilterInstalled, (int)info->previewInstalled, (int)info->typ,
-         (int)info->allUsers);
+static bool IsMissing(DWORD error) {
+    return error == ERROR_FILE_NOT_FOUND || error == ERROR_PATH_NOT_FOUND;
 }
 
-static char* GetExistingInstallationFilePathTemp(const char* name) {
-    char* dir = GetExistingInstallationDir();
-    if (!dir) {
+static bool CheckInstallDirectory(const char* dir, bool allowMissing) {
+    if (!IsSiporaInstallPath(dir) || GetDriveTypeW(ToWStrTemp(str::DupTemp(dir, 3))) != DRIVE_FIXED) {
+        return false;
+    }
+    // Reject directory junctions and symlinks at any level, including the install folder.
+    for (TempStr p = str::DupTemp(dir); str::Len(p) > 3; p = path::GetDirTemp(p)) {
+        DWORD attrs = GetFileAttributesW(ToWStrTemp(p));
+        if (attrs == INVALID_FILE_ATTRIBUTES) {
+            if (!allowMissing || !IsMissing(GetLastError())) {
+                return false;
+            }
+        } else if (!(attrs & FILE_ATTRIBUTE_DIRECTORY) || (attrs & FILE_ATTRIBUTE_REPARSE_POINT)) {
+            return false;
+        }
+    }
+    return true;
+}
+
+bool IsSafeInstallFile(const char* path) {
+    HANDLE file = CreateFileW(ToWStrTemp(path), FILE_READ_ATTRIBUTES, FILE_SHARE_READ | FILE_SHARE_WRITE |
+                              FILE_SHARE_DELETE, nullptr, OPEN_EXISTING, FILE_FLAG_OPEN_REPARSE_POINT, nullptr);
+    if (file == INVALID_HANDLE_VALUE) {
+        return IsMissing(GetLastError());
+    }
+    BY_HANDLE_FILE_INFORMATION info{};
+    BOOL ok = GetFileInformationByHandle(file, &info);
+    CloseHandle(file);
+    return ok && info.nNumberOfLinks == 1 &&
+           !(info.dwFileAttributes & (FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_REPARSE_POINT));
+}
+
+static bool HasInstallMarker(const char* dir, bool allUsers) {
+    TempStr marker = path::JoinTemp(dir, SIPORA_INSTALL_MARKER);
+    if (!IsSafeInstallFile(marker) || !file::Exists(marker)) {
+        return false;
+    }
+    TempStr expected = str::JoinTemp(SiporaInstallMarkerPrefix(allUsers), dir);
+    if (file::GetSize(marker) != (i64)str::Len(expected)) {
+        return false;
+    }
+    ByteSlice data = file::ReadFile(marker);
+    bool matches = data.size() == str::Len(expected) && str::EqNI((const char*)data.data(), expected, data.size());
+    data.Free();
+    return matches;
+}
+
+bool IsOwnedInstallDirectory(const char* dir, bool allUsers) {
+    TempStr registered = GetRegisteredInstallDirTemp(allUsers);
+    return CheckInstallDirectory(dir, false) && str::EqI(registered, dir) && HasInstallMarker(dir, allUsers);
+}
+
+bool IsEmptyInstallDirectory(const char* dir) {
+    if (!CheckInstallDirectory(dir, true)) {
+        return false;
+    }
+    WIN32_FIND_DATAW entry{};
+    TempStr pattern = path::JoinTemp(dir, "*");
+    HANDLE search = FindFirstFileW(ToWStrTemp(pattern), &entry);
+    if (search == INVALID_HANDLE_VALUE) {
+        return IsMissing(GetLastError());
+    }
+    bool empty = true;
+    do {
+        if (!str::Eq(entry.cFileName, L".") && !str::Eq(entry.cFileName, L"..")) {
+            empty = false;
+            break;
+        }
+    } while (FindNextFileW(search, &entry));
+    empty = empty && GetLastError() == ERROR_NO_MORE_FILES;
+    FindClose(search);
+    return empty;
+}
+
+bool PrepareInstallDirectory(const char* dir, bool allUsers) {
+    TempStr registered = GetRegisteredInstallDirTemp(allUsers);
+    if (registered && !str::EqI(registered, dir)) {
+        return false;
+    }
+    if (allUsers && !str::EqI(dir, GetDefaultSiporaInstallDirTemp(true))) {
+        return false;
+    }
+    if (!CheckInstallDirectory(dir, true)) {
+        return false;
+    }
+    if (HasInstallMarker(dir, allUsers)) {
+        return IsSafeInstallFile(path::JoinTemp(dir, kExeName)) &&
+               IsSafeInstallFile(path::JoinTemp(dir, SIPORA_INSTALL_PAYLOAD));
+    }
+    if (!IsEmptyInstallDirectory(dir) || !dir::CreateAll(dir) || !CheckInstallDirectory(dir, false)) {
+        return false;
+    }
+    TempStr path = path::JoinTemp(dir, SIPORA_INSTALL_MARKER);
+    HANDLE marker = CreateFileW(ToWStrTemp(path), GENERIC_WRITE, 0, nullptr, CREATE_NEW, FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (marker == INVALID_HANDLE_VALUE) {
+        return false;
+    }
+    TempStr contents = str::JoinTemp(SiporaInstallMarkerPrefix(allUsers), dir);
+    DWORD written = 0;
+    DWORD size = (DWORD)str::Len(contents);
+    bool ok = WriteFile(marker, contents, size, &written, nullptr) && written == size;
+    CloseHandle(marker);
+    if (!ok) {
+        file::Delete(path);
+    }
+    return ok;
+}
+
+TempStr CreateSiporaSetupTempDir() {
+    TempStr parent = GetTempDirTemp();
+    GUID guid{};
+    WCHAR id[40]{};
+    if (!parent || FAILED(CoCreateGuid(&guid)) || !StringFromGUID2(guid, id, dimof(id))) {
         return nullptr;
     }
-    return path::JoinTemp(dir, name);
+    TempStr dir = path::JoinTemp(parent, str::JoinTemp(SIPORA_SETUP_TEMP_PREFIX, ToUtf8Temp(id)));
+    SECURITY_ATTRIBUTES security{sizeof(security)};
+    if (IsProcessRunningElevated() &&
+        !ConvertStringSecurityDescriptorToSecurityDescriptorW(
+            L"D:P(A;OICI;FA;;;BA)(A;OICI;FA;;;SY)", SDDL_REVISION_1, &security.lpSecurityDescriptor, nullptr)) {
+        return nullptr;
+    }
+    BOOL created = CreateDirectoryW(ToWStrTemp(dir), security.lpSecurityDescriptor ? &security : nullptr);
+    LocalFree(security.lpSecurityDescriptor);
+    return created ? dir : nullptr;
 }
 
-char* GetInstallationFilePathTemp(const char* installDir, const char* name) {
-    TempStr res = path::JoinTemp(installDir, name);
-    logf("GetInstallationFilePath(%s) = > %s\n", name, res);
-    return res;
+char* GetInstallerLogPath() {
+    TempStr dir = CreateSiporaSetupTempDir();
+    return dir ? path::Join(dir, SIPORA_SETUP_LOG_FILE) : nullptr;
 }
 
 TempStr GetShortcutPathTemp(int csidl) {
@@ -174,362 +251,12 @@ TempStr GetShortcutPathTemp(int csidl) {
     return path::JoinTemp(dir, lnkName);
 }
 
-static char* GetInstalledBrowserPluginPathTemp() {
-#ifndef _WIN64
-    const char* kRegPathPlugin = "Software\\MozillaPlugins\\@mozilla.zeniko.ch/SumatraPDF_Browser_Plugin";
-#else
-    const char* kRegPathPlugin = "Software\\MozillaPlugins\\@mozilla.zeniko.ch/SumatraPDF_Browser_Plugin_x64";
-#endif
-    return LoggedReadRegStr2Temp(kRegPathPlugin, "Path");
-}
-
-static bool IsProcessUsingFiles(DWORD procId, const char* file1, const char* file2) {
-    // Note: don't know why procId 0 shows up as using our files
-    if (procId == 0 || procId == GetCurrentProcessId()) {
-        return false;
-    }
-    if (!file1 && !file2) {
-        return false;
-    }
-    AutoCloseHandle snap = CreateToolhelp32Snapshot(TH32CS_SNAPMODULE, procId);
-    if (snap == INVALID_HANDLE_VALUE) {
-        return false;
-    }
-
-    MODULEENTRY32 mod{};
-    mod.dwSize = sizeof(mod);
-    BOOL cont = Module32First(snap, &mod);
-    while (cont) {
-        WCHAR* exePathW = mod.szExePath;
-        char* exePath = ToUtf8Temp(exePathW);
-        if (file1 && path::IsSame(file1, exePath)) {
-            return true;
-        }
-        if (file2 && path::IsSame(file2, exePath)) {
-            return true;
-        }
-        cont = Module32Next(snap, &mod);
-    }
-    return false;
-}
-
-constexpr const char* kBrowserPluginName = "npPdfViewer.dll";
-
-void UninstallBrowserPlugin() {
-    log("UninstallBrowserPlugin()\n");
-    char* dllPath = GetExistingInstallationFilePathTemp(kBrowserPluginName);
-    if (!file::Exists(dllPath)) {
-        // uninstall the detected plugin, even if it isn't in the target installation path
-        dllPath = GetInstalledBrowserPluginPathTemp();
-        if (!file::Exists(dllPath)) {
-            return;
-        }
-    }
-    bool ok = UnRegisterServerDLL(dllPath);
-    if (ok) {
-        log("  did uninstall browser plugin\n");
-        return;
-    }
-    log("  failed to uninstall browser plugin\n");
-    NotifyFailed(_TRA("Couldn't uninstall browser plugin"));
-}
-
-constexpr const char* kSearchFilterDllName = "PdfFilter.dll";
-
-void RegisterSearchFilter(bool allUsers, const char* installDir) {
-    char* dllPath = GetInstallationFilePathTemp(installDir, kSearchFilterDllName);
-    logf("RegisterSearchFilter() dllPath=%s\n", dllPath);
-    bool ok = InstallSearchFilter(dllPath, allUsers);
-    if (ok) {
-        log("  did register\n");
-        return;
-    }
-    log("  failed to register\n");
-    NotifyFailed(_TRA("Couldn't install PDF search filter"));
-}
-
-void UnRegisterSearchFilter() {
-    char* dllPath = GetExistingInstallationFilePathTemp(kSearchFilterDllName);
-    logf("UnRegisterSearchFilter() dllPath=%s\n", dllPath);
-    bool ok = UninstallSearchFilter();
-    if (ok) {
-        log("  did unregister\n");
-        return;
-    }
-    log("  failed to unregister\n");
-    NotifyFailed(_TRA("Couldn't uninstall Sumatra search filter"));
-}
-
-constexpr const char* kPreviewDllName = "PdfPreview.dll";
-
-void RegisterPreviewer(bool allUsers, const char* installDir) {
-    char* dllPath = GetInstallationFilePathTemp(installDir, kPreviewDllName);
-    logf("RegisterPreviewer() dllPath=%s\n", dllPath);
-    bool ok = InstallPreviewDll(dllPath, allUsers);
-    if (ok) {
-        log("  did register\n");
-        return;
-    }
-    log("  failed to register\n");
-    NotifyFailed(_TRA("Couldn't install PDF previewer"));
-}
-
-void UnRegisterPreviewer() {
-    char* dllPath = GetExistingInstallationFilePathTemp(kPreviewDllName);
-    logf("UnRegisterPreviewer() dllPath=%s\n", dllPath);
-    bool ok = UninstallPreviewDll();
-    if (ok) {
-        log("  did unregister\n");
-        return;
-    }
-    log(" failed to unregister\n");
-    NotifyFailed(_TRA("Couldn't uninstall PDF previewer"));
-}
-
-static bool IsProcWithModule(DWORD processId, const char* modulePath) {
-    AutoCloseHandle hModSnapshot(CreateToolhelp32Snapshot(TH32CS_SNAPMODULE, processId));
-    if (!hModSnapshot.IsValid()) {
-        return false;
-    }
-
-    MODULEENTRY32W me32{};
-    me32.dwSize = sizeof(me32);
-    BOOL ok = Module32FirstW(hModSnapshot, &me32);
-    char* path;
-    while (ok) {
-        path = ToUtf8Temp(me32.szExePath);
-        if (path::IsSame(modulePath, path)) {
-            return true;
-        }
-        ok = Module32NextW(hModSnapshot, &me32);
-    }
-    return false;
-}
-
-static bool KillProcWithId(DWORD processId, bool waitUntilTerminated) {
-    logf("KillProcWithId(processId=%d)\n", (int)processId);
-    BOOL inheritHandle = FALSE;
-    // Note: do I need PROCESS_QUERY_INFORMATION and PROCESS_VM_READ?
-    DWORD dwAccess = PROCESS_QUERY_INFORMATION | PROCESS_VM_READ | PROCESS_TERMINATE;
-    AutoCloseHandle hProcess = OpenProcess(dwAccess, inheritHandle, processId);
-    if (!hProcess.IsValid()) {
-        return false;
-    }
-
-    BOOL killed = TerminateProcess(hProcess, 0);
-    if (!killed) {
-        return false;
-    }
-
-    if (waitUntilTerminated) {
-        WaitForSingleObject(hProcess, kTenSecondsInMs);
-    }
-
-    return true;
-}
-
-// Kill a process with given <processId> if it has a module (dll or exe) <modulePath>.
-// If <waitUntilTerminated> is true, will wait until process is fully killed.
-// Returns TRUE if killed a process
-static bool KillProcWithIdAndModule(DWORD processId, const char* modulePath, bool waitUntilTerminated) {
-    if (!IsProcWithModule(processId, modulePath)) {
-        return false;
-    }
-    logf("KillProcWithIdAndModule() processId=%d, modulePath=%s\n", processId, modulePath);
-
-    BOOL inheritHandle = FALSE;
-    // Note: do I need PROCESS_QUERY_INFORMATION and PROCESS_VM_READ?
-    DWORD dwAccess = PROCESS_QUERY_INFORMATION | PROCESS_VM_READ | PROCESS_TERMINATE;
-    AutoCloseHandle hProcess = OpenProcess(dwAccess, inheritHandle, processId);
-    if (!hProcess.IsValid()) {
-        return false;
-    }
-
-    BOOL killed = TerminateProcess(hProcess, 0);
-    if (!killed) {
-        return false;
-    }
-
-    if (waitUntilTerminated) {
-        WaitForSingleObject(hProcess, kTenSecondsInMs);
-    }
-
-    return true;
-}
-
-// returns number of killed processes that have a module (exe or dll) with a given
-// modulePath
-// returns -1 on error, 0 if no matching processes
-int KillProcessesWithModule(const char* modulePath, bool waitUntilTerminated) {
-    logf("KillProcessesWithModule: '%s'\n", modulePath);
-    AutoCloseHandle hProcSnapshot = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
-    if (INVALID_HANDLE_VALUE == hProcSnapshot) {
-        return -1;
-    }
-
-    PROCESSENTRY32W pe32;
-    pe32.dwSize = sizeof(pe32);
-    if (!Process32First(hProcSnapshot, &pe32)) {
-        return -1;
-    }
-
-    int killCount = 0;
-    do {
-        if (KillProcWithIdAndModule(pe32.th32ProcessID, modulePath, waitUntilTerminated)) {
-            logf("  killed process with id %d\n", (int)pe32.th32ProcessID);
-            killCount++;
-        }
-    } while (Process32Next(hProcSnapshot, &pe32));
-
-    if (killCount > 0) {
-        UpdateWindow(FindWindow(nullptr, L"Shell_TrayWnd"));
-        UpdateWindow(GetDesktopWindow());
-    }
-    return killCount;
-}
-
-// In order to install over existing installation or uninstall
-// we need to kill all processes that that use files from
-// installation directory. We only need to check processes that
-// have libmupdf.dll from installation directory loaded
-// because that covers SumatraPDF.exe and processes like dllhost.exe
-// that load PdfPreview.dll or PdfFilter.dll (which link to libmupdf.dll)
-// returns false if there are processes and we failed to kill them
-static bool KillProcessesUsingInstallation() {
-    log("KillProcessesUsingInstallation()\n");
-    AutoFreeStr dir = GetExistingInstallationDir();
-    if (dir.empty()) {
-        return true;
-    }
-    TempStr libmupdf = path::JoinTemp(dir, "libmupdf.dll");
-    TempStr browserPlugin = path::JoinTemp(dir, kBrowserPluginName);
-
-    AutoCloseHandle snap = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
-    if (INVALID_HANDLE_VALUE == snap) {
-        return false;
-    }
-
-    bool killedAllProcesses = true;
-    PROCESSENTRY32W proc{};
-    proc.dwSize = sizeof(proc);
-    BOOL ok = Process32First(snap, &proc);
-    while (ok) {
-        DWORD procID = proc.th32ProcessID;
-        if (IsProcessUsingFiles(procID, libmupdf, browserPlugin)) {
-            char* s = ToUtf8Temp(proc.szExeFile);
-            logf("  attempting to kill process %d '%s'\n", (int)procID, s);
-            bool didKill = KillProcWithId(procID, true);
-            logf("  KillProcWithId(%d) returned %d\n", procID, (int)didKill);
-            if (!didKill) {
-                killedAllProcesses = false;
-            }
-        }
-        proc.dwSize = sizeof(proc);
-        ok = Process32Next(snap, &proc);
-    }
-    return killedAllProcesses;
-}
-
-// return names of processes that are running part of the installation
-// (i.e. have libmupdf.dll or npPdfViewer.dll loaded)
-static void ProcessesUsingInstallation(StrVec& names) {
-    log("ProcessesUsingInstallation()\n");
-    AutoFreeStr dir = GetExistingInstallationDir();
-    if (dir.empty()) {
-        return;
-    }
-    char* libmupdf = path::JoinTemp(dir, "libmupdf.dll");
-    char* browserPlugin = path::JoinTemp(dir, kBrowserPluginName);
-
-    AutoCloseHandle snap = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
-    if (INVALID_HANDLE_VALUE == snap) {
-        return;
-    }
-
-    PROCESSENTRY32W proc{};
-    proc.dwSize = sizeof(proc);
-    BOOL ok = Process32First(snap, &proc);
-    while (ok) {
-        DWORD procID = proc.th32ProcessID;
-        if (IsProcessUsingFiles(procID, libmupdf, browserPlugin)) {
-            // TODO: this kils ReadableProcName logic
-            TempStr s = ToUtf8Temp(proc.szExeFile);
-            TempStr name = str::FormatTemp("%s (%d)", s, (int)procID);
-            names.Append(name);
-        }
-        proc.dwSize = sizeof(proc);
-        ok = Process32Next(snap, &proc);
-    }
-}
-
-// clang-format off
-static const char* readableProcessNames[] = {
-    nullptr, nullptr, // to be filled with our process
-    "plugin-container.exe", "Mozilla Firefox",
-    "chrome.exe", "Google Chrome",
-    "prevhost.exe", "Windows Explorer",
-    "dllhost.exe", "Windows Explorer"
-};
-// clang-format on
-
-static const char* ReadableProcName(const char* procPath) {
-    readableProcessNames[0] = kExeName;
-    readableProcessNames[1] = kAppName;
-    TempStr procName = path::GetBaseNameTemp(procPath);
-    for (size_t i = 0; i < dimof(readableProcessNames); i += 2) {
-        if (str::EqI(procName, readableProcessNames[i])) {
-            return readableProcessNames[i + 1];
-        }
-    }
-    return procName;
-}
-
-static void SetCloseProcessMsg() {
-    int n = gProcessesToClose.Size();
-    const char* procNames = ReadableProcName(gProcessesToClose.At(0));
-    for (int i = 1; i < n; i++) {
-        const char* name = ReadableProcName(gProcessesToClose.At(i));
-        if (i < n - 1) {
-            procNames = str::JoinTemp(procNames, ", ", name);
-        } else {
-            procNames = str::JoinTemp(procNames, " and ", name);
-        }
-    }
-    TempStr s = str::FormatTemp(_TRA("Please close %s to proceed!"), procNames);
-    SetMsg(s, COLOR_MSG_FAILED);
-}
-
 void SetDefaultMsg() {
     SetMsg(gDefaultMsg, COLOR_MSG_WELCOME);
 }
 
 void InvalidateFrame() {
     HwndRepaintNow(gHwndFrame);
-}
-
-bool CheckInstallUninstallPossible(HWND hwnd, bool silent) {
-    logf("CheckInstallUninstallPossible(silent=%d)\n", silent);
-    KillProcessesUsingInstallation();
-    // logf("CheckInstallUninstallPossible: KillProcessesUsingInstallation() returned %d\n", ok);
-
-    // now determine which processes are using installation files
-    // and ask user to close them.
-    // shouldn't be necessary given KillProcessesUsingInstallation(), we
-    // do it just in case
-    gProcessesToClose.Reset();
-    ProcessesUsingInstallation(gProcessesToClose);
-
-    bool possible = gProcessesToClose.Size() == 0;
-    if (possible) {
-        SetDefaultMsg();
-    } else {
-        SetCloseProcessMsg();
-        if (!silent) {
-            MessageBeep(MB_ICONEXCLAMATION);
-        }
-    }
-    HwndRepaintNow(hwnd);
-    return possible;
 }
 
 // This display is inspired by http://letteringjs.com/

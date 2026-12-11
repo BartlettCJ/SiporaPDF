@@ -23,21 +23,21 @@ enum class Arg {
     PrintDialog = 4, Help = 5, Help2 = 6, Help3 = 7,
     ExitWhenDone = 8, ExitOnPrint = 9, Restrict = 10, Presentation = 11,
     FullScreen = 12, InvertColors = 13, InvertColors2 = 14, Console = 15,
-    Install = 16, UnInstall = 17, WithFilter = 18, WithSearch = 19,
-    WithPreview = 20, Rand = 21, Regress = 22, Extract = 23,
-    Tester = 24, TestApp = 25, NewWindow = 26, Log = 27,
-    CrashOnOpen = 28, ReuseInstance = 29, EscToExit = 30, ArgEnumPrinters = 31,
-    SleepMs = 32, PrintTo = 33, PrintSettings = 34, InverseSearch = 35,
-    ForwardSearch1 = 36, ForwardSearch2 = 37, NamedDest = 38, NamedDest2 = 39,
-    Page = 40, View = 41, Zoom = 42, Scroll = 43,
-    AppData = 44, Plugin = 45, StressTest = 46, N = 47,
-    Max = 48, MaxFiles = 49, Render = 50, ExtractText = 51,
-    Bench = 52, Dir = 53, InstallDir = 54, Lang = 55,
-    UpdateSelfTo = 56, ArgDeleteFile = 57, BgCol = 58, BgCol2 = 59,
-    FwdSearchOffset = 60, FwdSearchWidth = 61, FwdSearchColor = 62, FwdSearchPermanent = 63,
-    MangaMode = 64, Search = 65, AllUsers = 66, AllUsers2 = 67,
-    RunInstallNow = 68, Adobe = 69, DDE = 70, EngineDump = 71,
-    SetColorRange = 72, PreviewPipe = 73, IFilterPipe = 74, TestPreviewPipe = 75,
+    Install = 16, UnInstall = 17, WithSearch = 19,
+    Rand = 18, Regress = 19, Extract = 20,
+    Tester = 21, TestApp = 22, NewWindow = 23, Log = 24,
+    CrashOnOpen = 25, ReuseInstance = 26, EscToExit = 27, ArgEnumPrinters = 28,
+    SleepMs = 29, PrintTo = 30, PrintSettings = 31, InverseSearch = 32,
+    ForwardSearch1 = 33, ForwardSearch2 = 34, NamedDest = 35, NamedDest2 = 36,
+    Page = 37, View = 38, Zoom = 39, Scroll = 40,
+    AppData = 41, Plugin = 42, StressTest = 43, N = 44,
+    Max = 45, MaxFiles = 46, Render = 47, ExtractText = 48,
+    Bench = 49, Dir = 50, InstallDir = 51, Lang = 52,
+    UpdateSelfTo = 53, ArgDeleteFile = 54, BgCol = 55, BgCol2 = 56,
+    FwdSearchOffset = 57, FwdSearchWidth = 58, FwdSearchColor = 59, FwdSearchPermanent = 60,
+    MangaMode = 61, Search = 62, AllUsers = 63, AllUsers2 = 64,
+    RunInstallNow = 65, Adobe = 66, DDE = 67, EngineDump = 68,
+    SetColorRange = 69, PreviewPipe = 70, IFilterPipe = 71, TestPreviewPipe = 72,
 };
 
 static const char* gArgNames =
@@ -45,8 +45,8 @@ static const char* gArgNames =
     "print-dialog\0" "h\0" "?\0" "help\0"
     "exit-when-done\0" "exit-on-print\0" "restrict\0" "presentation\0"
     "fullscreen\0" "invertcolors\0" "invert-colors\0" "console\0"
-    "install\0" "uninstall\0" "with-filter\0" "with-search\0"
-    "with-preview\0" "rand\0" "regress\0" "x\0"
+    "install\0" "uninstall\0"
+    "rand\0" "regress\0" "x\0"
     "tester\0" "testapp\0" "new-window\0" "log\0"
     "crash-on-open\0" "reuse-instance\0" "esc-to-exit\0" "enum-printers\0"
     "sleep-ms\0" "print-to\0" "print-settings\0" "inverse-search\0"
@@ -420,14 +420,6 @@ void ParseFlags(const WCHAR* cmdLine, Flags& i) {
         }
         if (arg == Arg::UnInstall) {
             i.uninstall = true;
-            continue;
-        }
-        if (arg == Arg::WithFilter || arg == Arg::WithSearch) {
-            i.withFilter = true;
-            continue;
-        }
-        if (arg == Arg::WithPreview) {
-            i.withPreview = true;
             continue;
         }
         if (arg == Arg::Rand) {

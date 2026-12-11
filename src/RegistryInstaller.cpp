@@ -71,11 +71,11 @@ bool WriteUninstallerRegistryInfo(HKEY hkey, bool allUsers, const char* installD
     ok &= LoggedWriteRegStr(hkey, regPathUninst, "DisplayIcon", installedExePath);
     ok &= LoggedWriteRegStr(hkey, regPathUninst, "DisplayName", kAppName);
     // version format: "1.2"
-    ok &= LoggedWriteRegStr(hkey, regPathUninst, "DisplayVersion", CURR_VERSION_STRA);
+    ok &= LoggedWriteRegStr(hkey, regPathUninst, "DisplayVersion", SIPORA_VERSION);
     // Windows XP doesn't allow to view the version number at a glance,
     // so include it in the DisplayName
     if (!IsWindowsVistaOrGreater()) {
-        char* key = str::JoinTemp(kAppName, " ", CURR_VERSION_STRA);
+        char* key = str::JoinTemp(kAppName, " ", SIPORA_VERSION);
         ok &= LoggedWriteRegStr(hkey, regPathUninst, "DisplayName", key);
     }
     // non-recursive because we don't want to count space used for thumbnails
@@ -93,26 +93,34 @@ bool WriteUninstallerRegistryInfo(HKEY hkey, bool allUsers, const char* installD
     ok &= LoggedWriteRegStr(hkey, regPathUninst, "UninstallString", uninstallCmdLine);
     TempStr uninstallCmdLineSilent = str::JoinTemp(uninstallCmdLine, " -silent");
     ok &= LoggedWriteRegStr(hkey, regPathUninst, "QuietUninstallString", uninstallCmdLineSilent);
-    ok &= LoggedWriteRegStr(hkey, regPathUninst, "URLInfoAbout", "https://www.sumatrapdfreader.org/");
+    ok &= LoggedWriteRegStr(hkey, regPathUninst, "URLInfoAbout", SIPORA_REPOSITORY_URL);
     ok &= LoggedWriteRegStr(hkey, regPathUninst, "URLUpdateInfo",
-                            "https://www.sumatrapdfreader.org/docs/Version-history.html");
+                            SIPORA_RELEASES_URL);
     if (!ok) {
         log("WriteUninstallerRegistryInfo() failed\n");
     }
     return ok;
 }
 
-// https://msdn.microsoft.com/en-us/library/windows/desktop/cc144154(v=vs.85).aspx
-// http://www.tenforums.com/software-apps/23509-how-add-my-own-program-list-default-programs.html#post407794
+static constexpr const char* kCapabilitiesKey = "SOFTWARE\\" kAppName "\\Capabilities";
+
+static TempStr GetProgIdTemp(const char* extension) {
+    return str::JoinTemp(kAppName, extension);
+}
+
+static TempStr GetOpenCommandTemp(const char* exePath) {
+    return str::FormatTemp(R"("%s" "%%1" "%%2" "%%3" "%%4")", exePath);
+}
+
 static bool RegisterForDefaultPrograms(HKEY hkey) {
     bool ok = true;
 
     // L"SOFTWARE\\SumatraPDF\\Capabilities"
-    char* appCapabilityPath = str::JoinTemp("SOFTWARE\\", kAppName, "\\Capabilities");
+    const char* appCapabilityPath = kCapabilitiesKey;
 
-    const char* desc = "SumatraPDF is a PDF reader.";
+    const char* desc = kAppName " is a document reader.";
     ok &= LoggedWriteRegStr(hkey, appCapabilityPath, "ApplicationDescription", desc);
-    const char* appLongName = "SumatraPDF Reader";
+    const char* appLongName = kAppName;
     ok &= LoggedWriteRegStr(hkey, appCapabilityPath, "ApplicationName", appLongName);
 
     // L"SOFTWARE\\SumatraPDF\\Capabilities\\FileAssociations"
@@ -120,7 +128,7 @@ static bool RegisterForDefaultPrograms(HKEY hkey) {
 
     auto ext = gSupportedExts;
     while (ext) {
-        ok &= LoggedWriteRegStr(hkey, keyAssoc, ext, kAppName);
+        ok &= LoggedWriteRegStr(hkey, keyAssoc, ext, GetProgIdTemp(ext));
         seqstrings::Next(ext);
     }
 
@@ -128,30 +136,9 @@ static bool RegisterForDefaultPrograms(HKEY hkey) {
     return ok;
 }
 
-/*
-ShCtx is either HKCU or HKLM
-
-For each extension, create a progid:
-ShCtx\Software\Classes\SumatraPDF.${ext}
-  Application
-    ApplicationCompany = Krzysztof Kowalczyk
-    ApplicationName = SumatraPDF
-  DefaultIcon
-    (Default) = ${SumatraExePath},${OptIconIndex}
-  shell\open
-    AppUserModelID = ???
-    Icon = ${SumatraExePath}
-  shell\open\command
-    (Default) = "${SumatraExePath}" "%1"
-  shell\print\command
-
-Then in:
-ShCtx\Software\Classes\${ext}\OpenWithProgids
-  SumatraPDF.${ext} = "" (empty REG_SZ value)
-*/
 static bool RegisterForOpenWith(HKEY hkey, const char* installedExePath) {
     char* exePathQuoted = str::JoinTemp(R"(")", installedExePath, R"(")");
-    char* cmdOpen = str::JoinTemp(exePathQuoted, R"( "%1" "%2" "%3" "%4")");
+    TempStr cmdOpen = GetOpenCommandTemp(installedExePath);
     char* cmdPrint = str::JoinTemp(exePathQuoted, " -print-to-default \"%1\"");
     char* cmdPrintTo = str::JoinTemp(exePathQuoted, " -print-to \"%2\" \"%1\"");
     char* key;
@@ -159,7 +146,7 @@ static bool RegisterForOpenWith(HKEY hkey, const char* installedExePath) {
     bool ok = true;
     while (exts) {
         const char* ext = exts;
-        char* progIDName = str::JoinTemp(kAppName, ext);
+        char* progIDName = GetProgIdTemp(ext);
         char* progIDKey = str::JoinTemp("Software\\Classes\\", progIDName);
         // ok &= CreateRegKey(hkey, progIDKey);
 
@@ -182,7 +169,7 @@ static bool RegisterForOpenWith(HKEY hkey, const char* installedExePath) {
         }
 
         key = str::JoinTemp(progIDKey, "\\Application");
-        ok &= LoggedWriteRegStr(hkey, key, "ApplicationCompany", "Krzysztof Kowalczyk");
+        ok &= LoggedWriteRegStr(hkey, key, "ApplicationCompany", SIPORA_PUBLISHER);
         ok &= LoggedWriteRegStr(hkey, key, "ApplicationName", kAppName);
 
         key = str::JoinTemp(progIDKey, "\\DefaultIcon");
@@ -212,415 +199,41 @@ static bool RegisterForOpenWith(HKEY hkey, const char* installedExePath) {
 }
 
 #if 0
-bool ListAsDefaultProgramPreWin10(HKEY hkey) {
-    // add the installed SumatraPDF.exe to the Open With lists of the supported file extensions
-    // TODO: per http://msdn.microsoft.com/en-us/library/cc144148(v=vs.85).aspx we shouldn't be
-    // using OpenWithList but OpenWithProgIds. Also, it doesn't seem to work on my win7 32bit
-    // (HKLM\Software\Classes\.mobi\OpenWithList\SumatraPDF.exe key is present but "Open With"
-    // menu item doesn't even exist for .mobi files
-    // It's not so easy, though, because if we just set it to SumatraPDF,
-    // all GetSupportedExts() will be reported as "PDF Document" by Explorer, so this needs
-    // to be more intelligent. We should probably mimic Windows Media Player scheme i.e.
-    // set OpenWithProgIds to SumatraPDF.AssocFile.Mobi etc. and create apropriate
-    // \SOFTWARE\Classes\CLSID\{GUID}\ProgID etc. entries
-    // Also, if Sumatra is the only program handling those docs, our
-    // PDF icon will be shown (we need icons and properly configure them)
-    bool ok = true;
-
-    WCHAR* openWithVal = str::JoinTemp(L"\\OpenWithList\\", kExeName);
-    auto exts = gSupportedExts;
-    while (exts) {
-        WCHAR* ext = ToWStrTemp(exts);
-        WCHAR* name = str::JoinTemp(L"Software\\Classes\\", ext, openWithVal);
-        ok &= CreateRegKey(hkey, name);
-        seqstrings::Next(exts);
-    }
-    return ok;
-}
-#endif
-
-/*
-Structure of registry entries for associating Sumatra with PDF files.
-
-The following paths exist under both HKEY_LOCAL_MACHINE and HKEY_CURRENT_USER.
-HKCU has precedence over HKLM.
-
-Software\Classes\.pdf default key is name of reg entry describing the app
-  handling opening PDF files. In our case it's SumatraPDF
-Software\Classes\.pdf\OpenWithProgids
-  should contain SumatraPDF so that it's easier for the user to later
-  restore SumatraPDF to become the default app through Windows Explorer,
-  cf. http://msdn.microsoft.com/en-us/library/cc144148(v=vs.85).aspx
-
-Software\Classes\SumatraPDF\DefaultIcon = $exePath,1
-  1 means the second icon resource within the executable
-Software\Classes\SumatraPDF\shell\open\command = "$exePath" "%1"
-  tells how to call sumatra to open PDF file. %1 is replaced by PDF file path
-
-Software\Microsoft\Windows\CurrentVersion\Explorer\FileExts\.pdf\Progid
-  should be SumatraPDF (Foxit takes it over); only needed for HKEY_CURRENT_USER
-  TODO: No other app seems to set this one, and only UserChoice seems to make
-        a difference - is this still required for Windows XP?
-
-Software\Microsoft\Windows\CurrentVersion\Explorer\FileExts\.pdf\Application
-  should be SumatraPDF.exe; only needed for HKEY_CURRENT_USER
-  Windows XP seems to use this instead of:
-
-Software\Microsoft\Windows\CurrentVersion\Explorer\FileExts\.pdf\UserChoice\Progid
-  should be SumatraPDF as well (also only needed for HKEY_CURRENT_USER);
-  this key is used for remembering a user's choice with Explorer's Open With dialog
-  and can't be written to - so we delete it instead!
-
-HKEY_CLASSES_ROOT\.pdf\OpenWithList
-  list of all apps that can be used to open PDF files. We don't touch that.
-
-HKEY_CLASSES_ROOT\.pdf default comes from either HKCU\Software\Classes\.pdf or
-HKLM\Software\Classes\.pdf (HKCU has priority over HKLM)
-
-Note: When making changes below, please also adjust WriteExtendedFileExtensionInfo(),
-UnregisterFromBeingDefaultViewer() and RemoveInstallRegistryKeys() in Installer.cpp.
-*/
-
-#define kRegExplorerPdfExt "Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\FileExts\\.pdf"
-#define kRegClassesPdf "Software\\Classes\\.pdf"
-
-// TODO: this method no longer valid
-#if 0
-void DoAssociateExeWithPdfExtension(HKEY hkey) {
-    auto exePath = GetSelfExePathTemp();
-    if (exePath.empty()) {
-        return;
-    }
-
-    AutoFreeWStr regClassesApp = str::Join(LR"(Software\Classes\)", kAppName);
-
-    AutoFreeWStr prevHandler;
-    // Remember the previous default app for the Uninstaller
-    prevHandler.Set(LoggedReadRegStr(hkey, kRegClassesPdf, nullptr));
-
-    bool ok = false;
-    if (prevHandler && !str::Eq(prevHandler, kAppName)) {
-        LoggedWriteRegStr(hkey, regClassesApp, L"previous.pdf", prevHandler);
-    }
-
-    LoggedWriteRegStr(hkey, regClassesApp, nullptr, _TRA("PDF Document"));
-    AutoFreeWStr icon_path = str::Join(exePath, L",1");
-    {
-        AutoFreeWStr key = str::Join(regClassesApp, LR"(\DefaultIcon)");
-        LoggedWriteRegStr(hkey, key, nullptr, icon_path);
-    }
-
-    {
-        AutoFreeWStr key = str::Join(regClassesApp, LR"(\shell)");
-        LoggedWriteRegStr(hkey, key, nullptr, L"open");
-    }
-
-    // "${exePath}" "%1" %*
-    AutoFreeWStr cmdPath = str::Format(LR"("%s" "%%1" %%*)", exePath.Get());
-    {
-        AutoFreeWStr key = str::Join(regClassesApp, LR"(\shell\open\command)");
-        ok = LoggedWriteRegStr(hkey, key, nullptr, cmdPath);
-    }
-
-    // register for printing: "${exePath}" -print-to-default "%1"
-    cmdPath.Set(str::Format(LR"("%s" -print-to-default "%%1")", exePath.Get()));
-    {
-        AutoFreeWStr key = str::Join(regClassesApp, LR"(\shell\print\command)");
-        LoggedWriteRegStr(hkey, key, nullptr, cmdPath);
-    }
-
-    // register for printing to specific printer:
-    // "${exePath}" -print-to "%2" "%1"
-    cmdPath.Set(str::Format(LR"("%s" -print-to "%%2" "%%1")", exePath.Get()));
-    {
-        AutoFreeWStr key = str::Join(regClassesApp, LR"(\shell\printto\command)");
-        LoggedWriteRegStr(hkey, key, nullptr, cmdPath);
-    };
-
-    // Only change the association if we're confident, that we've registered ourselves well enough
-    if (!ok) {
-        return;
-    }
-
-    LoggedWriteRegStr(hkey, kRegClassesPdf, nullptr, appName);
-    // TODO: also add SumatraPDF to the Open With lists for the other supported extensions?
-    LoggedWriteRegStr(hkey, kRegClassesPdf LR"(\OpenWithProgids)", appName, L"");
-    if (hkey == HKEY_CURRENT_USER) {
-        LoggedWriteRegStr(hkey, kRegExplorerPdfExt, L"Progid", appName);
-        ReportIf(hkey == nullptr); // to appease prefast
-        LoggedDeleteRegValue(hkey, kRegExplorerPdfExt, L"Application");
-        LoggedDeleteRegKey(hkey, kRegExplorerPdfExt LR"(\UserChoice)", true);
-    }
-}
-#endif
-
-// TODO: this method no longer valid
-#if 0
-// verify that all registry entries that need to be set in order to associate
-// Sumatra with .pdf files exist and have the right values
-bool IsExeAssociatedWithPdfExtension() {
-    // this one doesn't have to exist but if it does, it must be kAppName
-    const WCHAR* appName = kAppName;
-
-    AutoFreeWStr tmp(LoggedReadRegStr(HKEY_CURRENT_USER, kRegExplorerPdfExt, L"Progid"));
-    if (tmp && !str::Eq(tmp, appName)) {
-        return false;
-    }
-
-    // this one doesn't have to exist but if it does, it must be ${kAppName}.exe
-    tmp.Set(LoggedReadRegStr(HKEY_CURRENT_USER, kRegExplorerPdfExt, L"Application"));
-    AutoFreeWStr exeName = str::Join(appName, L".exe");
-    if (tmp && !str::EqI(tmp, exeName)) {
-        return false;
-    }
-
-    // this one doesn't have to exist but if it does, it must be kAppName
-    tmp.Set(LoggedReadRegStr(HKEY_CURRENT_USER, kRegExplorerPdfExt LR"(\UserChoice)", L"Progid"));
-    if (tmp && !str::Eq(tmp, appName)) {
-        return false;
-    }
-
-    // HKEY_CLASSES_ROOT\.pdf default key must exist and be equal to kAppName
-    tmp.Set(LoggedReadRegStr(HKEY_CLASSES_ROOT, L".pdf", nullptr));
-    if (!str::Eq(tmp, appName)) {
-        return false;
-    }
-
-    // HKEY_CLASSES_ROOT\SumatraPDF\shell\open default key must be: open
-    {
-        AutoFreeWStr key = str::Join(appName, LR"(\shell)");
-        tmp.Set(LoggedReadRegStr(HKEY_CLASSES_ROOT, key, nullptr));
-    }
-    if (!str::EqI(tmp, L"open")) {
-        return false;
-    }
-
-    // HKEY_CLASSES_ROOT\SumatraPDF\shell\open\command default key must be: "${exe_path}" "%1"
-    {
-        AutoFreeWStr key = str::Join(appName, LR"(\shell\open\command)");
-        tmp.Set(LoggedReadRegStr(HKEY_CLASSES_ROOT, key, nullptr));
-    }
-    if (!tmp) {
-        return false;
-    }
-
-    auto exePath = GetSelfExePathTemp().Get();
-    if (!exePath || !str::Find(tmp, LR"("%1")")) {
-        return false;
-    }
-
-    CmdLineArgsIter argList(tmp);
-    bool hasPerc1 = false;
-    for (int i = 1; i < argList.nArgs; i++) {
-        if (str::Eq(argList.args[i], L"%1")) {
-            hasPerc1 = true;
-        }
-    }
-    if (!hasPerc1) {
-        return false;
-    }
-
-    return path::IsSame(exePath, argList.at(0));
-}
-#endif
-
-TempStr GetRegClassesAppsTemp(const char* appName) {
-    return str::JoinTemp("Software\\Classes\\Applications\\", appName, ".exe");
-}
-
-// pre-3.4, for reference so that we know what to delete
-#if 0
-bool OldWriteFileAssoc(HKEY hkey) {
-    bool ok = true;
-    WCHAR* exePath = GetInstalledExePathTemp();
-    const WCHAR* key;
-    if (HKEY_LOCAL_MACHINE == hkey) {
-        key = str::JoinTemp(L"Software\\Microsoft\\Windows\\CurrentVersion\\App Paths\\", kExeName);
-        ok &= LoggedWriteRegStr(hkey, key, nullptr, exePath);
-    }
-    WCHAR* regPath = GetRegClassesAppsTemp(kAppName);
-
-    // mirroring some of what DoAssociateExeWithPdfExtension() does (cf. AppTools.cpp)
-    WCHAR* iconPath = str::JoinTemp(exePath, L",1");
-    {
-        key = str::JoinTemp(regPath, L"\\DefaultIcon");
-        ok &= LoggedWriteRegStr(hkey, key, nullptr, iconPath);
-    }
-    AutoFreeWStr cmdPath = str::Format(L"\"%s\" \"%%1\" %%*", exePath);
-    {
-        key = str::JoinTemp(regPath, L"\\Shell\\Open\\Command");
-        ok &= LoggedWriteRegStr(hkey, key, nullptr, cmdPath);
-    }
-    AutoFreeWStr printPath = str::Format(L"\"%s\" -print-to-default \"%%1\"", exePath);
-    {
-        key = str::JoinTemp(regPath, L"\\Shell\\Print\\Command");
-        ok &= LoggedWriteRegStr(hkey, key, nullptr, printPath);
-    }
-    AutoFreeWStr printToPath = str::Format(L"\"%s\" -print-to \"%%2\" \"%%1\"", exePath);
-    {
-        key = str::JoinTemp(regPath, L"\\Shell\\PrintTo\\Command");
-        ok &= LoggedWriteRegStr(hkey, key, nullptr, printToPath);
-    }
-    return ok;
-}
-#endif
-
-// http://msdn.microsoft.com/en-us/library/cc144148(v=vs.85).aspx
 bool WriteExtendedFileExtensionInfo(HKEY hkey, const char* installedExePath) {
-    logf("WriteExtendedFileExtensionInfo('%s')\n", RegKeyNameTemp(hkey));
-    bool ok = true;
-    const char* key;
-
-    // ok &= OldWriteFileAssoc(hkey);
-
-    if (IsWindows10OrGreater()) {
-        ok &= RegisterForDefaultPrograms(hkey);
+    bool ok = RegisterForOpenWith(hkey, installedExePath);
+    if (ok) {
+        ok = RegisterForDefaultPrograms(hkey);
     }
-    ok &= RegisterForOpenWith(hkey, installedExePath);
-
-    // in case these values don't exist yet (we won't delete these at uninstallation)
-    ok &= LoggedWriteRegStr(hkey, kRegClassesPdf, "Content Type", "application/pdf");
-    key = "Software\\Classes\\MIME\\Database\\Content Type\\application/pdf";
-    ok &= LoggedWriteRegStr(hkey, key, "Extension", ".pdf");
-
-    if (!ok) {
-        log("WriteExtendedFileExtensionInfo() failed\n");
-    }
-
     ShellNotifyAssociationsChanged();
     return ok;
 }
 
 bool RemoveUninstallerRegistryInfo(HKEY hkey) {
-    logf("RemoveUninstallerRegistryInfo(%s)\n", RegKeyNameTemp(hkey));
-    char* regPathUninst = GetRegPathUninstTemp(kAppName);
-    bool ok1 = LoggedDeleteRegKey(hkey, regPathUninst);
-    // legacy, this key was added by installers up to version 1.8
-    char* key = str::JoinTemp("Software\\", kAppName);
-    bool ok2 = LoggedDeleteRegKey(hkey, key);
-    return ok1 && ok2;
+    return LoggedDeleteRegKey(hkey, GetRegPathUninstTemp(kAppName));
 }
 
-static const char* GetRegClassesAppTemp(const char* appName) {
-    return str::JoinTemp("Software\\Classes\\", appName);
-}
-
-// Undo what DoAssociateExeWithPdfExtension() in AppTools.cpp did.
-// Used in pre-3.4
-static void UnregisterFromBeingDefaultViewer(HKEY hkey) {
-    log("UnregisterFromBeingDefaultViewer()\n");
-    char* curr = LoggedReadRegStrTemp(hkey, kRegClassesPdf, nullptr);
-    if (!curr || !str::Eq(curr, kAppName)) {
-        // not the default, do nothing
-    } else {
-        // TODO: is nullptr valid here?
-        LoggedDeleteRegValue(hkey, kRegClassesPdf, nullptr);
-    }
-
-    // the following settings overrule HKEY_CLASSES_ROOT\.pdf
-    char* buf = LoggedReadRegStrTemp(hkey, kRegExplorerPdfExt, "ProgId");
-    if (str::Eq(buf, kAppName)) {
-        LoggedDeleteRegKey(hkey, kRegExplorerPdfExt "ProgId", true);
-    }
-    buf = LoggedReadRegStrTemp(hkey, kRegExplorerPdfExt, "Application");
-    if (str::EqI(buf, kExeName)) {
-        LoggedDeleteRegKey(hkey, kRegExplorerPdfExt "Application", true);
-    }
-    buf = LoggedReadRegStrTemp(hkey, kRegExplorerPdfExt "\\UserChoice", "ProgId");
-    if (str::Eq(buf, kAppName)) {
-        LoggedDeleteRegKey(hkey, kRegExplorerPdfExt "\\UserChoice", true);
-    }
-}
-
-// delete registry key but only if it's empty
-static bool DeleteEmptyRegKey(HKEY root, const char* keyName) {
-    HKEY hkey;
-    WCHAR* keyNameW = ToWStrTemp(keyName);
-    LSTATUS status = RegOpenKeyExW(root, keyNameW, 0, KEY_READ, &hkey);
-    if (status != ERROR_SUCCESS) {
-        return true;
-    }
-
-    DWORD subkeys, values;
-    bool isEmpty = false;
-    status = RegQueryInfoKeyW(hkey, nullptr, nullptr, nullptr, &subkeys, nullptr, nullptr, &values, nullptr, nullptr,
-                              nullptr, nullptr);
-    if (status == ERROR_SUCCESS) {
-        isEmpty = 0 == subkeys && 0 == values;
-    }
-    RegCloseKey(hkey);
-    if (!isEmpty) {
-        return isEmpty;
-    }
-
-    LoggedDeleteRegKey(root, keyName);
-    return isEmpty;
-}
-
-void RemoveInstallRegistryKeys(HKEY hkey) {
-    logf("RemoveInstallRegistryKeys(%s)\n", RegKeyNameTemp(hkey));
-    UnregisterFromBeingDefaultViewer(hkey);
-
-    // those are registry keys written before 3.4
-    const char* regClassApp = GetRegClassesAppTemp(kAppName);
-    LoggedDeleteRegKey(hkey, regClassApp);
-    char* regPath = GetRegClassesAppsTemp(kAppName);
-    LoggedDeleteRegKey(hkey, regPath);
-    {
-        char* key = str::JoinTemp(kRegClassesPdf, "\\OpenWithProgids");
-        LoggedDeleteRegValue(hkey, key, kAppName);
-    }
-
-    if (HKEY_LOCAL_MACHINE == hkey) {
-        char* key = str::JoinTemp("Software\\Microsoft\\Windows\\CurrentVersion\\App Paths\\", kExeName);
-        LoggedDeleteRegKey(hkey, key);
-    }
-
-    // those are registry keys written before 3.4
-    SeqStrings exts = gSupportedExts;
-    char* openWithVal = str::JoinTemp("\\OpenWithList\\", kExeName);
-    char* p;
+bool RemoveInstallRegistryKeys(HKEY hkey, const char* installedExePath) {
+    bool ok = true;
+    TempStr openCommand = GetOpenCommandTemp(installedExePath);
+    auto exts = gSupportedExts;
     while (exts) {
-        const char* ext = exts;
-        char* keyname = str::JoinTemp("Software\\Classes\\", ext, "\\OpenWithProgids");
-        LoggedDeleteRegValue(hkey, keyname, kAppName);
-        DeleteEmptyRegKey(hkey, keyname);
-
-        keyname = str::JoinTemp("Software\\Classes\\", ext, openWithVal);
-        if (!LoggedDeleteRegKey(hkey, keyname)) {
-            goto Next;
+        TempStr progId = GetProgIdTemp(exts);
+        TempStr progKey = str::JoinTemp("Software\\Classes\\", progId);
+        TempStr commandKey = str::JoinTemp(progKey, "\\shell\\open\\command");
+        TempStr command = LoggedReadRegStrTemp(hkey, commandKey, nullptr);
+        if (str::EqI(command, openCommand)) {
+            TempStr openWith = str::JoinTemp("Software\\Classes\\", exts, "\\OpenWithProgids");
+            LoggedDeleteRegValue(hkey, openWith, progId);
+            ok &= LoggedDeleteRegKey(hkey, progKey);
         }
-        // remove empty keys that the installer might have created
-        p = str::FindCharLast(keyname, '\\');
-        *p = 0;
-        if (!DeleteEmptyRegKey(hkey, keyname)) {
-            goto Next;
-        }
-        p = str::FindCharLast(keyname, '\\');
-        *p = 0;
-        DeleteEmptyRegKey(hkey, keyname);
-    Next:
         seqstrings::Next(exts);
     }
 
-    // those were introduced in 3.4
-    exts = gSupportedExts;
-    while (exts) {
-        TempStr progIDName = str::JoinTemp(kAppName, exts);
-        TempStr key = str::JoinTemp("Software\\Classes\\", progIDName);
-
-        LoggedDeleteRegKey(hkey, key);
-
-        key = str::JoinTemp("Software\\Classes\\", exts, "\\OpenWithProgids");
-        LoggedDeleteRegValue(hkey, key, progIDName);
-
-        seqstrings::Next(exts);
+    TempStr app = LoggedReadRegStrTemp(hkey, "SOFTWARE\\RegisteredApplications", kAppName);
+    if (str::EqI(app, kCapabilitiesKey)) {
+        ok &= LoggedDeleteRegValue(hkey, "SOFTWARE\\RegisteredApplications", kAppName);
     }
-
-    // delete keys written in ListAsDefaultProgramWin10()
-    LoggedDeleteRegValue(hkey, "SOFTWARE\\RegisteredApplications", kAppName);
-    TempStr keyName = str::FormatTemp("SOFTWARE\\%s\\Capabilities", kAppName);
-    LoggedDeleteRegKey(hkey, keyName);
-
+    ok &= LoggedDeleteRegKey(hkey, kCapabilitiesKey);
     ShellNotifyAssociationsChanged();
+    return ok;
 }

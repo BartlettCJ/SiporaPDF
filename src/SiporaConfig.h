@@ -19,6 +19,7 @@
 #define SIPORA_SUPPORT_DIR kAppName "-data"
 #define SIPORA_LOG_FILE kAppName "-log.txt"
 #define SIPORA_SETUP_LOG_FILE kAppName "-setup.log"
+#define SIPORA_SETUP_TEMP_PREFIX kAppName "-setup-"
 #define SIPORA_UNINSTALLER_FILE kAppName "-uninstaller.exe"
 #define SIPORA_INSTALL_MARKER ".SiporaPDF-install"
 #define SIPORA_INSTALL_PAYLOAD "libmupdf.dll"

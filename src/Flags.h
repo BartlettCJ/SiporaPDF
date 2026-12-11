@@ -100,8 +100,6 @@ struct Flags {
     char* installDir = nullptr;
     bool install = false;
     bool uninstall = false;
-    bool withFilter = false;
-    bool withPreview = false;
     bool justExtractFiles = false;
     bool log = false;
     bool allUsers = false;

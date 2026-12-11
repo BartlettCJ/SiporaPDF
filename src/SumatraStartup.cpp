@@ -617,20 +617,11 @@ static bool IsInstallerAndNamedAsSuch() {
     return ExeHasNameOfInstaller();
 }
 
-static bool IsOurExeInstalled() {
-    AutoFreeStr installedDir = GetExistingInstallationDir();
-    if (!installedDir.Get()) {
-        return false;
-    }
-    TempStr exeDir = GetSelfExeDirTemp();
-    return str::EqI(installedDir.Get(), exeDir);
-}
-
 static bool IsInstallerButNotInstalled() {
     if (!ExeHasInstallerResources()) {
         return false;
     }
-    return !IsOurExeInstalled();
+    return !HasBeenInstalled();
 }
 
 // we delay load libmupdf.dll but it seems in some cases it fails to load
@@ -638,7 +629,7 @@ static bool IsInstallerButNotInstalled() {
 // here I'm trying to explicitly LoadLibrary() to hopefully fix that
 // if not, at least I can add logging to figure out why it fails
 constexpr int kBtnIdLearnMore = 100;
-constexpr const char* kFailedToLoadURL = "https://www.sumatrapdfreader.org/docs/Failed-to-load-libmpdf";
+constexpr const char* kFailedToLoadURL = SIPORA_ISSUES_URL;
 
 static HRESULT CALLBACK LoadLibmupdfDialogCallback(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam,
                                                    LONG_PTR lpRefData) {
@@ -683,9 +674,9 @@ static bool LoadLibmupdf(bool showErrorDialog) {
     }
 
     TempStr msg = str::FormatTemp(
-        "SumatraPDF.exe failed to load libmupdf.dll.\nError code: %d\nError message: %s\n"
+        "SiporaPDF.exe failed to load libmupdf.dll.\nError code: %d\nError message: %s\n"
         "We can't proceed.\n"
-        "For more information see <a href=\"%s\">SumatraPDF docs</a>.",
+        "For more information see <a href=\"%s\">SiporaPDF issues</a>.",
         (int)err, errStr ? errStr : "unknown", kFailedToLoadURL);
 
     TASKDIALOG_BUTTON buttons[2];
@@ -700,7 +691,7 @@ static bool LoadLibmupdf(bool showErrorDialog) {
         flags |= TDF_RTL_LAYOUT;
     }
     dialogConfig.cbSize = sizeof(TASKDIALOGCONFIG);
-    dialogConfig.pszWindowTitle = L"SumatraPDF";
+    dialogConfig.pszWindowTitle = L"SiporaPDF";
     dialogConfig.pszMainInstruction = L"Failed to load libmupdf.dll";
     dialogConfig.pszContent = ToWStrTemp(msg);
     dialogConfig.nDefaultButton = IDOK;
@@ -727,20 +718,18 @@ static HRESULT CALLBACK TaskdialogHandleLinkscallback(HWND hwnd, UINT msg, WPARA
 }
 
 constexpr const char* kInstallerHelpTmpl = R"(${appName} installer options:
-[-s] [-d <path>] [-with-filter] [-with-preview] [-x]
+[-s] [-all-users] [-d <path>] [-x] [-log]
 
 -s
     installs ${appName} silently (without user interaction)
 -d
-    set installation directory
--with-filter
-    install search filter
--with-preview
-    install shell preview
+    set per-user installation directory
+-all-users
+    install for all users under Program Files
 -x
     extracts the files, doesn't install
 -log
-    writes installation log to %LOCALAPPDATA%\sumatra-install-log.txt
+    writes installation log to %TEMP%\SiporaPDF-setup-{id}\SiporaPDF-setup.log
 )";
 
 static void ShowInstallerHelp() {
@@ -750,11 +739,11 @@ static void ShowInstallerHelp() {
     bool ok = RedirectIOToExistingConsole();
     if (ok) {
         // if we're launched from console, print help to consle window
-        printf("%s\n%s\n", msg, "See more at https://www.sumatrapdfreader.org/docs/Installer-cmd-line-arguments");
+        printf("%s\n%s\n", msg, "See " SIPORA_REPOSITORY_URL);
         return;
     }
 
-    const WCHAR* title = L"SumatraPDF installer usage";
+    const WCHAR* title = L"SiporaPDF installer usage";
     TASKDIALOGCONFIG dialogConfig{};
 
     DWORD flags =
@@ -766,7 +755,7 @@ static void ShowInstallerHelp() {
     dialogConfig.pszWindowTitle = title;
     dialogConfig.pszMainInstruction = ToWStrTemp(msg);
     dialogConfig.pszContent =
-        LR"(<a href="https://www.sumatrapdfreader.org/docs/Installer-cmd-line-arguments">Read more on website</a>)";
+        ToWStrTemp("<a href=\"" SIPORA_REPOSITORY_URL "\">SiporaPDF project</a>");
     dialogConfig.nDefaultButton = IDOK;
     dialogConfig.dwFlags = flags;
     dialogConfig.pfCallback = TaskdialogHandleLinkscallback;
@@ -806,11 +795,11 @@ static void ShowNoAdminErrorMessage() {
     DWORD flags = TDF_ALLOW_DIALOG_CANCELLATION | TDF_POSITION_RELATIVE_TO_WINDOW | TDF_ENABLE_HYPERLINKS;
     dialogConfig.cbSize = sizeof(TASKDIALOGCONFIG);
     dialogConfig.cxWidth = 340;
-    dialogConfig.pszWindowTitle = L"SumatraPDF";
-    dialogConfig.pszMainInstruction = L"SumatraPDF is running as admin and cannot open files from a non-admin process";
+    dialogConfig.pszWindowTitle = L"SiporaPDF";
+    dialogConfig.pszMainInstruction = L"SiporaPDF is running as admin and cannot open files from a non-admin process";
     ;
     dialogConfig.pszContent =
-        LR"(<a href="https://github.com/sumatrapdfreader/sumatrapdf/discussions/2316">Read more about this error</a>)";
+        LR"(<a href=SIPORA_ISSUES_URL>Read more about this error</a>)";
     dialogConfig.nDefaultButton = IDOK;
     dialogConfig.dwFlags = flags;
     dialogConfig.pfCallback = TaskdialogHandleLinkscallback;
@@ -1378,7 +1367,7 @@ static void RunTestPreviewPipe(const char* filePath) {
         HANDLE hProcess = LaunchSumatraForPreview(pipeName);
         if (!hProcess) {
             logf("RunTestPreviewPipe: V1 failed to launch SumatraPDF\n");
-            resultText.AppendFmt("ERROR: Failed to launch SumatraPDF.exe\n");
+            resultText.AppendFmt("ERROR: Failed to launch SiporaPDF.exe\n");
             CloseHandle(hPipe);
             str::Free(pipeName);
             fileData.Free();
@@ -1476,7 +1465,7 @@ static void RunTestPreviewPipe(const char* filePath) {
         // Launch SumatraPDF.exe
         HANDLE hProcess = LaunchSumatraForPreview(pipeName);
         if (!hProcess) {
-            resultText.AppendFmt("ERROR: Failed to launch SumatraPDF.exe\n");
+            resultText.AppendFmt("ERROR: Failed to launch SiporaPDF.exe\n");
             CloseHandle(hPipe);
             str::Free(pipeName);
             fileData.Free();
@@ -2082,7 +2071,7 @@ int APIENTRY WinMain(_In_ HINSTANCE hInstance, _In_opt_ HINSTANCE, _In_ LPSTR, _
     }
 #endif
 
-    if (flags.showHelp && IsInstallerButNotInstalled()) {
+    if (flags.showHelp && !isUninstaller && IsInstallerButNotInstalled()) {
         ShowInstallerHelp();
         HandleRedirectedConsoleOnShutdown();
         return 0;
@@ -2091,12 +2080,13 @@ int APIENTRY WinMain(_In_ HINSTANCE hInstance, _In_opt_ HINSTANCE, _In_ LPSTR, _
     if (flags.justExtractFiles) {
         RedirectIOToExistingConsole();
         if (!ExeHasInstallerResources()) {
-            log("this is not a SumatraPDF installer, -x option not available\n");
+            log("this is not a SiporaPDF installer, -x option not available\n");
             HandleRedirectedConsoleOnShutdown();
             return 1;
         }
         exitCode = 0;
-        if (!ExtractInstallerFiles(gCli->installDir)) {
+        TempStr dir = gCli->installDir ? path::NormalizeTemp(gCli->installDir) : nullptr;
+        if (!IsEmptyInstallDirectory(dir) || !ExtractInstallerFiles(dir)) {
             log("failed to extract files");
             LogLastError();
             exitCode = 1;
@@ -2126,10 +2116,11 @@ int APIENTRY WinMain(_In_ HINSTANCE hInstance, _In_opt_ HINSTANCE, _In_ LPSTR, _
         }
     }
 
-    if (isInstaller || isUninstaller) {
-        MessageBoxW(nullptr, L"Use the portable SiporaPDF executable or its Start menu shortcut.",
-                    L"SiporaPDF", MB_OK | MB_ICONINFORMATION);
-        return 1;
+    if (isUninstaller) {
+        return RunUninstaller();
+    }
+    if (isInstaller) {
+        return RunInstaller();
     }
 
     // load libmupdf.dll eagerly before any code path that might call into it.
