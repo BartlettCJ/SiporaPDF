@@ -1017,6 +1017,7 @@
     <ClCompile Include="..\mupdf\source\fitz\pool.c" />
     <ClCompile Include="..\mupdf\source\fitz\printf.c" />
     <ClCompile Include="..\mupdf\source\fitz\random.c" />
+    <ClCompile Include="..\mupdf\source\fitz\regexp.c" />
     <ClCompile Include="..\mupdf\source\fitz\separation.c" />
     <ClCompile Include="..\mupdf\source\fitz\shade.c" />
     <ClCompile Include="..\mupdf\source\fitz\skew.c" />

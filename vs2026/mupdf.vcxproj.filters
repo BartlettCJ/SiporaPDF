@@ -743,6 +743,9 @@
     <ClCompile Include="..\mupdf\source\fitz\random.c">
       <Filter>mupdf\source\fitz</Filter>
     </ClCompile>
+    <ClCompile Include="..\mupdf\source\fitz\regexp.c">
+      <Filter>mupdf\source\fitz</Filter>
+    </ClCompile>
     <ClCompile Include="..\mupdf\source\fitz\separation.c">
       <Filter>mupdf\source\fitz</Filter>
     </ClCompile>

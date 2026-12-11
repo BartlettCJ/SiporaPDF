@@ -830,6 +830,7 @@ function mupdf_files()
     "pool.c",
     "printf.c",
     "random.c",
+    "regexp.c",
     "skew.c",
     "separation.c",
     "shade.c",
