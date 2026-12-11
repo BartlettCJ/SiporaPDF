@@ -22,6 +22,7 @@
 
 ## Setup and Windows launch
 
+- `src/MuPDF_Exports.cpp` uses MuPDF's current infinite rectangle bounds for the DLL-backed viewer's first-page display-list replay.
 - `src/utils/LzmaSimpleArchive.cpp` validates member paths before extraction and publishes entries only after the archive passes validation. `src/tools/test_util.cpp` covers the Windows name rules.
 - `src/Installer.h` and `src/InstallerCommon.cpp` define and create protected staging directories for temporary uninstall workers.
 - `src/Uninstaller.cpp` launches the worker from protected staging, schedules its removal and preserves a retry path when an installed file is locked.
