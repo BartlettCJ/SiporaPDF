@@ -110,6 +110,7 @@
 //@{
 
 #include "DjVuGlobal.h"
+#include "GSourceName.h"
 
 // Check if compiler supports native exceptions
 #ifdef HAVE_CONFIG_H
@@ -229,9 +230,9 @@ private:
 # define G_ENDCATCH    } 
 # define G_RETHROW     throw
 # ifdef __GNUG__
-#  define G_THROW(msg) throw GException(msg,__FILE__,__LINE__,__PRETTY_FUNCTION__)
+#  define G_THROW(msg) throw GException(msg,DJVU_SOURCE_NAME,__LINE__,__PRETTY_FUNCTION__)
 # else
-#  define G_THROW(msg) throw GException(msg,__FILE__,__LINE__)
+#  define G_THROW(msg) throw GException(msg,DJVU_SOURCE_NAME,__LINE__)
 # endif
 
 #endif

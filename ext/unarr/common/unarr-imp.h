@@ -44,13 +44,13 @@ ar_stream *ar_open_stream(void *data, ar_stream_close_fn close, ar_stream_read_f
 
 /***** unarr *****/
 
-#define warn(...) ar_log("!", __FILE__, __LINE__, __VA_ARGS__)
+#define warn(...) ar_log("!", __func__, __LINE__, __VA_ARGS__)
 #ifndef NDEBUG
-#define log(...) ar_log("-", __FILE__, __LINE__, __VA_ARGS__)
+#define log(...) ar_log("-", __func__, __LINE__, __VA_ARGS__)
 #else
 #define log(...) ((void)0)
 #endif
-void ar_log(const char *prefix, const char *file, int line, const char *msg, ...);
+void ar_log(const char *prefix, const char *function, int line, const char *msg, ...);
 
 typedef void (* ar_archive_close_fn)(ar_archive *ar);
 typedef bool (* ar_parse_entry_fn)(ar_archive *ar, off64_t offset);
