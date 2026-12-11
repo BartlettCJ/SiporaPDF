@@ -15626,6 +15626,7 @@ int ZLIB_INTERNAL _tr_tally(deflate_state *s, unsigned dist, unsigned lc) {
 
 #define LOOK 0
 #define COPY 1
+#undef GZIP /* The deflate section used this as a feature flag. */
 #define GZIP 2
 
 typedef struct {

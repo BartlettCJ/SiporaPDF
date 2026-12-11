@@ -4356,6 +4356,8 @@ static void draw_list_mark(fz_context *ctx, fz_html_box *box, float page_top, fl
 		fz_rethrow(ctx);
 }
 
+#define MAX_BACKGROUND_TILES 4096
+
 static void draw_background_image(fz_context *ctx, fz_device *dev, fz_matrix ctm, float page_top, fz_html_box *box, float x0, float y0, float x1, float y1)
 {
 	const fz_css_style *style = box->style;
