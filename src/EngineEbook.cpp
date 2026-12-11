@@ -380,6 +380,9 @@ PageText EngineEbook::ExtractPageText(int pageNo) {
     bool insertSpace = false;
 
     Vec<DrawInstr>* pageInstrs = GetHtmlPage(pageNo);
+    if (!pageInstrs) {
+        return {};
+    }
     for (DrawInstr& i : *pageInstrs) {
         Rect bbox = GetInstrBbox(i, pageBorder);
         switch (i.type) {
@@ -472,7 +475,11 @@ IPageElement* EngineEbook::CreatePageLink(DrawInstr* link, Rect rect, int pageNo
 }
 
 Vec<IPageElement*> EngineEbook::GetElements(int pageNo) {
+    ScopedCritSec scope(&pagesAccess);
     HtmlPage* pi = GetHtmlPage2(pageNo);
+    if (!pi) {
+        return Vec<IPageElement*>();
+    }
     if (pi->gotElements) {
         return pi->elements;
     }
@@ -516,8 +523,13 @@ RenderedBitmap* EngineEbook::GetImageForPageElement(IPageElement* iel) {
     int pageNo = el->pageNo;
     int idx = el->imageID;
     Vec<DrawInstr>* pageInstrs = GetHtmlPage(pageNo);
+    if (!pageInstrs || idx < 0 || (size_t)idx >= pageInstrs->size()) {
+        return nullptr;
+    }
     auto&& i = pageInstrs->at(idx);
-    ReportIf(i.type != DrawInstrType::Image);
+    if (i.type != DrawInstrType::Image) {
+        return nullptr;
+    }
     return getImageFromData(i.GetImage());
 }
 
