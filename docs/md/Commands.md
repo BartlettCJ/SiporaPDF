@@ -72,6 +72,7 @@ CmdInvertColors,i,Invert Colors,
 CmdRotateLeft,"[, Shift + Ctrl + Subtract",Rotate Left,
 CmdRotateRight,"], Shift + Ctrl + Add",Rotate Right,
 CmdSinglePageView,Ctrl + 6,Single Page View,
+CmdSpreadOverview,Ctrl + 9,Spread overview,Toggle the spread grid
 CmdToggleContinuousView,c,Toggle Continuous View,
 CmdToggleFullscreen,"f, Shift + Ctrl + L, F11",Toggle Fullscreen,
 CmdToggleMangaMode,,Toggle Manga Mode,

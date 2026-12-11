@@ -34,6 +34,7 @@ You can [customize keyboard shortcuts](Customizing-keyboard-shortcuts.md). Also 
 - `Ctrl + 6` Single Page
 - `Ctrl + 7` Facing
 - `Ctrl + 8` Book View
+- `Ctrl + 9` Toggle Spread overview
 - `Ctrl + Shift + -`, `[`- Rotate Left (anti-clockwise)
 - `Ctrl + Shift + +`, `]`- Rotate Right (clockwise)
 - `F5` Enter / Exit Presentation
@@ -120,7 +121,7 @@ You can [customize keyboard shortcuts](Customizing-keyboard-shortcuts.md). Also 
 - `Ctrl + B` Add current page to favorites
 - `Right Mouse` Grab and pan page in any direction
 - `Alt + Scroll Wheel` Increase vertical scroll wheel steps (faster)
-- `Shift + Scroll Wheel` Pan horizontally with scroll wheel
+- `Shift + Scroll Wheel` Scroll vertically faster when the page fits the window width. Pan horizontally when the page overflows sideways. See [ShiftScrollSpeed](Advanced-options-settings.md#siporapdf-settings).
 - `Ctrl + Y` Show dropdown zoom control
 - `F1` Open the local SiporaPDF manual
 - `Ctrl + Shift + M` Review missed pages
