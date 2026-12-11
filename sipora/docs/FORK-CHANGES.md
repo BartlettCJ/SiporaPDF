@@ -34,6 +34,7 @@
 | src/SumatraStartup.cpp | Dispatch setup safely, print version information and scope instance reuse. |
 | src/Uninstaller.cpp | Prove scope and ownership before narrow file and registration removal. |
 | src/Version.h | Include SiporaPDF constants while preserving the upstream version macros. |
+| src/libmupdf.def | Export the annotation runner already called by the maintenance viewer. |
 | src/libmupdf.rc | Stamp the DLL's SiporaPDF product metadata. |
 | src/tools/test_util.cpp | Check directory-path validation, names and version formatting. |
 | src/utils/Log.cpp | Namespace and disable the developer pipe by default. |
