@@ -38,7 +38,7 @@ Portions of this software are copyright © 2026 The FreeType Project (www.freety
 | `ext/libjpeg-turbo` | libjpeg-turbo 3.2.1, IJG v8 API | IJG, zlib for SIMD, Modified BSD for other upstream components | [IJG](licenses/libjpeg-IJG.txt), [libjpeg-turbo](licenses/libjpeg-turbo.txt), [SIMD](licenses/libjpeg-turbo-SIMD.txt) |
 | `ext/libwebp` | libwebp 1.6.0 | BSD-3-Clause | [Licence](licenses/libwebp.txt), [patent grant](licenses/libwebp-patents.txt) |
 | `ext/lzma` | 7-Zip LZMA SDK 9.22 beta | Public domain | [SDK notice](licenses/LZMA-SDK.txt) |
-| `ext/mujs` | MuJS 1.3.10, vendored optional dependency. SiporaPDF disables PDF JavaScript. | ISC-style licence | [Licence](licenses/MuJS.txt) |
+| `ext/mujs` | MuJS Artifex snapshot `2c61a7bed7e7625c03c6e82e644a711ac4471c1e`, with 1.3.8 in the vendored header. SiporaPDF disables PDF JavaScript. | ISC-style licence | [Licence](licenses/MuJS.txt) |
 | `ext/openjpeg` | OpenJPEG 2.5.4, post-release Artifex snapshot `957029eb875eee1118743f200cb86da9d8289de2` | BSD-2-Clause | [Licence](licenses/OpenJPEG.txt) |
 | `ext/synctex` | SyncTeX 1.21, as declared by `synctex_version.h` | MIT | [Licence](licenses/SyncTeX.txt) |
 | `ext/unarr` | unarr, vendored trunk snapshot, version unspecified, with bundled 7-Zip PPMd code | LGPL-3.0, with public-domain exceptions identified by AUTHORS | [LGPLv3](licenses/LGPL-3.0.txt), [GPLv3](licenses/GPL-3.0.txt), [authors and exceptions](licenses/unarr-authors.txt) |

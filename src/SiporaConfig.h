@@ -1,6 +1,7 @@
 #pragma once
 
 // Shared by C++ and the Windows resource compiler.
+// See sipora/branding/LICENSE.md for the GPLv3 section 7(e) term on the SiporaPDF name and icon.
 #define kAppName "SiporaPDF"
 #define SIPORA_EXE_NAME kAppName ".exe"
 #include "SiporaVersion.h"
