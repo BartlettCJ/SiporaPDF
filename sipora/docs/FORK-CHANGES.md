@@ -1,5 +1,32 @@
 # SiporaPDF changes to upstream files
 
+## Page cache, warm-up and presentation tracking
+
+- `src/RenderCache.cpp` and `src/RenderCache.h` manage bitmap and memory budgets, prioritize visible render requests, prefetch spreads, track completed tiles and reclaim cached pages during idle periods or memory pressure.
+- `src/DisplayModel.cpp` and `src/DisplayModel.h` schedule warm-up when the active view is ready, track viewport changes, and record visible presentation and missed pages.
+- `src/Canvas.cpp`, `src/Canvas.h` and `src/MainWindow.cpp` connect the cache to painting and timed maintenance, rank document windows by exposure and recency, and update the toolbar. `src/MainWindow.h` carries the per-window state.
+- `src/EngineBase.cpp`, `src/EngineBase.h` and `src/EngineEbook.cpp` publish synchronized abort cookies for render jobs. The base render arguments also carry timing and text output.
+- `src/EngineMupdf.cpp` and `src/EngineMupdf.h` reuse PDF page contents during raster and text preparation, publish tile layout information and record timing. `src/TextSelection.cpp` and `src/TextSelection.h` accept the resulting text into the selection cache.
+- `src/Toolbar.cpp` and `src/Toolbar.h` draw the document cache map, current viewport and missed-page control. `src/SumatraPDF.cpp` dispatches their commands, and `src/SumatraDialogs.cpp` exposes the recovery timers.
+- `src/Accelerators.cpp` binds Ctrl+Shift+M to missed-page review. `src/Menu.cpp`, `src/Menu.h`, `src/Commands.cpp`, `src/Commands.h` and `src/CommandPalette.cpp` expose the cache, review and scale controls.
+- `cmd/gen-settings.ts`, `src/Settings.h` and `src/AppSettings.cpp` define and load cache, warm-up, retention, review, tracing and UI-scale settings, and migrate the former default idle time.
+- `src/utils/WinUtil.cpp` and `src/utils/WinUtil.h` return the double-buffer blit result so presentation tracking can confirm the canvas paint. `src/SumatraUnitTests.cpp` covers presentation and retention decisions.
+
+## UI scale and branding
+
+- `src/utils/Dpi.cpp` and `src/utils/Dpi.h` provide per-monitor automatic and fixed UI scaling. `src/AppSettings.cpp` and `src/AppSettings.h` scale application, menu and tree fonts for the window's monitor.
+- `src/Tabs.cpp`, `src/Favorites.cpp` and `src/TableOfContents.cpp` use the window-aware fonts for tabs and navigation trees.
+- `src/SumatraConfig.h` identifies SiporaPDF to the Windows taskbar. `src/SumatraPDF.rc` and `src/resource.h` wire up branded icons and resources, and `src/HomePage.cpp` draws the About header.
+- `premake5.files.lua`, `vs2022/SumatraPDF.vcxproj`, `vs2022/SumatraPDF-dll.vcxproj`, `vs2026/SumatraPDF.vcxproj` and `vs2026/SumatraPDF-dll.vcxproj` include local tracing sources. `vs2022/SumatraPDF.vcxproj.filters`, `vs2022/SumatraPDF-dll.vcxproj.filters`, `vs2026/SumatraPDF.vcxproj.filters` and `vs2026/SumatraPDF-dll.vcxproj.filters` organize the added sources.
+
+## Local-only services and start page
+
+- `src/SumatraPDF.cpp` removes `CreateThumbnailForFile`. SiporaPDF does not create start-page thumbnails.
+- `src/UpdateCheck.cpp` and `src/UpdateCheck.h` remove the updater. `src/utils/HttpUtil.cpp` stubs in-process HTTP while explicit browser actions still use the shell.
+- `src/SumatraStartup.cpp`, `src/SumatraPDF.cpp`, `src/CrashHandler.cpp` and `src/CrashHandler.h` drop remote update and crash-reporting routes. Optional performance traces stay in the application profile.
+- `.github/workflows/build.yml`, `.github/workflows/codeql.yml` and `.github/workflows/daily.yml` are removed in favor of local release builds and checks.
+- `.github/ISSUE_TEMPLATE/bug_report.md` asks for the SiporaPDF version and reproduction details. `readme.md` and `SECURITY.md` describe SiporaPDF's distribution, upstream attribution and reporting channels.
+
 ## HEIF and AVIF decoding
 
 - `ext/heicdec` and `ext/dav1d` take the decoder amalgamation and dav1d 1.5.5 from SumatraPDF master. `ext/libheif` is removed and `ext/versions.txt` records the replacement.
@@ -46,6 +73,9 @@
 - `src/SearchAndDDE.cpp` and `src/MainWindow.h` clear the find worker's progress callback before completion and coordinate cancellation with document switching.
 - `src/Print.cpp`, `src/MainWindow.h` and `src/SumatraPDF.cpp` keep print abort cookies alive until rendering returns, clean up failed worker starts and reset the dialog's remembered copy count.
 - `src/utils/ThreadUtil.cpp` releases callback storage when Windows cannot create the worker thread.
+- `src/Annotation.cpp` checks an annotation against its engine's page list before deletion. `src/Selection.cpp` skips page references made stale by a reload.
+- `src/EngineDjVu.cpp` serializes shared context lifetime and resolves named links. `src/ChmModel.cpp` owns and tears down the HTML view and callback together.
+- `src/Translations.cpp` handles an empty translation resource. `translations/translations-good.txt` and `translations/translations.txt` include the upstream maintenance translations.
 
 ## Setup and Windows launch
 
@@ -82,16 +112,16 @@
 - `src/CommandPalette.cpp` exposes the overview toggle state in the palette.
 - `src/DisplayModel.h` declares the transient overview state and view hooks.
 - `src/DisplayModel.cpp` dispatches overview layout, zoom, navigation, visibility, rendering and persistence.
-- `src/Canvas.cpp` also handles overview scrolling and double-click, and suppresses frames and proofing labels in the grid.
+- `src/Canvas.cpp` also handles overview scrolling and double-click, and suppresses frames and missed-page outlines in the grid.
 - `src/SumatraPDF.cpp` dispatches the command, uses document scrollbars, and routes overview zoom and Page Up/Down.
 - `src/SumatraUnitTests.cpp` exercises overview pairing, geometry, direction and zoom.
 - `premake5.files.lua` includes the overview sources in the application and utility tests.
-- The `vs2022` project and filter files for `SumatraPDF`, `SumatraPDF-dll` and `test_util` include the new sources.
+- The viewer project and filter files include the new sources. `vs2022/test_util.vcxproj` and `vs2022/test_util.vcxproj.filters` include the overview and other local utility test inputs.
 
 ## Offline manual
 
-- `docs/md/` contains the adapted upstream text and screenshots. `docs/md/index.md` supplies the shared navigation and `docs/md/About-this-manual.md` records attribution and licensing.
-- `docs/manual.dat` is regenerated with `sipora/tools/build_manual.py` and checked in for the existing resource build. `cmd/gen-docs.ts` and `cmd/gen-docs-website.ts` both invoke that pipeline. The upstream Notion stylesheet and favicon are replaced by local assets under `docs/md/assets/`.
+- `docs/md/` adapts the upstream manual pages and screenshots for SiporaPDF, removes topics specific to retired services and tools, and adds SiporaPDF feature and privacy pages. `docs/md/index.md` supplies navigation and `docs/md/About-this-manual.md` credits the upstream manual.
+- `docs/manual.dat` is regenerated with `sipora/tools/build_manual.py` and checked in for the existing resource build. `cmd/gen-docs.ts` and `cmd/gen-docs-website.ts` both invoke that pipeline. Local manual assets replace `docs/www/notion.css` and `docs/www/favicon.ico`.
 - `src/SumatraPDF.cpp` and `src/SumatraPDF.h` expose local topic routing and extract the embedded manual into a profile-specific, content-keyed directory. The existing viewer resource format is unchanged.
 - `src/Menu.cpp` and `src/CommandPalette.cpp` list the local Help commands. The retired website commands still resolve locally when invoked through an older shortcut or command ID.
 - `src/HomePage.cpp`, `src/HomePage.h` and `src/CanvasAboutUI.cpp` route the About manual and support links to local topics in both the dialog and the start canvas. `src/SumatraStartup.cpp` routes DLL, installer usage and administrator help locally.
@@ -237,11 +267,36 @@
 
 ## MuPDF 1.28.7
 
-`mupdf/` uses Artifex tag `1.28.7` (`7f219ad862f17bb33eb1f4f716a8c03c1b588d9e`) and the applicable patches from the SumatraPDF `550c2989fe1cfa3fbefc2c1cacaa39781a4b68e1` vendor tree. `ext/versions.txt` records the accompanying local library versions and revisions. The exact imported file list is available with `git diff-tree --no-commit-id --name-status -r 74a6c662da -- mupdf ext`.
+`mupdf/` uses Artifex tag `1.28.7` (`7f219ad862f17bb33eb1f4f716a8c03c1b588d9e`) and the applicable patches from the SumatraPDF `550c2989fe1cfa3fbefc2c1cacaa39781a4b68e1` vendor tree. `ext/versions.txt` records the accompanying local library versions and revisions.
 
 - `mupdf/source/html/css-apply.c`, `mupdf/source/html/html-parse.c`, `mupdf/source/html/html-layout.c`, and `mupdf/source/svg/svg-run.c` reconcile the Artifex 1.28.7 CSS, table, image and SVG edits with the Windows viewer's existing SumatraPDF patches. `mupdf/source/fitz/output-pdfocr.c` also retains the grayscale source-row advance from SumatraPDF.
 - `mupdf/include/mupdf/fitz/context.h`, `mupdf/include/mupdf/fitz/display-list.h`, `mupdf/include/mupdf/pdf/crypt.h`, `mupdf/source/fitz/error.c`, `mupdf/source/fitz/image.c`, `mupdf/source/pdf/pdf-crypt.c` and `mupdf/source/tools/pdfinfo.c` omit hooks whose callers are specific to the newer SumatraPDF app.
 - `mupdf/source/fitz/font-table.h` restores the embedded Noto fallback selection for the 3.6 Windows build. `mupdf/source/fitz/xml.c`, `mupdf/source/html/mobi.c` and `ext/gumbo-parser/gumbo.c` retain local depth, record and teardown bounds.
 - `src/EngineMupdf.cpp` sets publisher and user CSS per document before layout. `src/libmupdf.def` exports the used MuPDF entry points for the installer variant.
-- `premake5.lua` and `premake5.files.lua` describe the updated engine sources and dependency inputs. Under both `vs2022/` and `vs2026/` the matching files are `MakeLZSA.vcxproj`, `MakeLZSA.vcxproj.filters`, `libdjvu.vcxproj`, `libmupdf.vcxproj`, `libwebp.vcxproj`, `libwebp.vcxproj.filters`, `mupdf-libs.vcxproj`, `mupdf-libs.vcxproj.filters`, `mupdf.vcxproj`, `mupdf.vcxproj.filters`, `utils.vcxproj` and `zlib.vcxproj`.
+- `premake5.lua` and `premake5.files.lua` describe the updated engine sources and dependency inputs.
+- `vs2022/libmupdf.vcxproj` and `vs2026/libmupdf.vcxproj` link the refreshed MuPDF inputs for the installer DLL. `vs2022/mupdf.vcxproj`, `vs2022/mupdf.vcxproj.filters`, `vs2026/mupdf.vcxproj` and `vs2026/mupdf.vcxproj.filters` enumerate the renamed or added engine files for the static build.
+- `vs2022/mupdf-libs.vcxproj`, `vs2022/mupdf-libs.vcxproj.filters`, `vs2026/mupdf-libs.vcxproj` and `vs2026/mupdf-libs.vcxproj.filters` track the refreshed amalgamations and JPEG library inputs.
+- `vs2022/MakeLZSA.vcxproj`, `vs2022/MakeLZSA.vcxproj.filters`, `vs2026/MakeLZSA.vcxproj` and `vs2026/MakeLZSA.vcxproj.filters` build the zlib amalgamation in the archive utility.
+- `vs2022/libdjvu.vcxproj` and `vs2026/libdjvu.vcxproj` use the refreshed JPEG header paths. `vs2022/zlib.vcxproj` and `vs2026/zlib.vcxproj` build the zlib amalgamation.
+- `vs2022/libwebp.vcxproj`, `vs2022/libwebp.vcxproj.filters`, `vs2026/libwebp.vcxproj` and `vs2026/libwebp.vcxproj.filters` enumerate the current WebP snapshot. `vs2022/utils.vcxproj` and `vs2026/utils.vcxproj` use the updated codec headers.
+- `vs2022/dav1d.vcxproj`, `vs2022/dav1d.vcxproj.filters`, `vs2026/dav1d.vcxproj` and `vs2026/dav1d.vcxproj.filters` build the new dav1d sources and assembly. `vs2022/libheif.vcxproj`, `vs2022/libheif.vcxproj.filters`, `vs2026/libheif.vcxproj` and `vs2026/libheif.vcxproj.filters` are deleted with libheif.
 - `ext/zlib/zlib.c` clears the deflate section's `GZIP` feature macro before the gz-file section reuses the name for a mode value. `src/SiporaNotices.inc` points to the refreshed embedded notices.
+
+### Replaced vendor trees
+
+- `ext/brotli/` updates to Brotli 1.2.1.
+- `ext/dav1d/` updates to dav1d 1.5.5.
+- `ext/extract/` updates to the Artifex Extract snapshot listed in `ext/versions.txt`.
+- `ext/freetype/` updates to FreeType 2.14.3.
+- `ext/gumbo-parser/` replaces the split sources with the Artifex Gumbo amalgamation.
+- `ext/harfbuzz/` updates to HarfBuzz 13.0.1.
+- `ext/jbig2dec/` replaces the split sources with the jbig2dec 0.20 amalgamation.
+- `ext/lcms2/` updates to the multithreaded Artifex Little CMS snapshot.
+- `ext/libheif/` is removed in favor of heicdec and dav1d.
+- `ext/libjpeg-turbo/` updates to libjpeg-turbo 3.2.1.
+- `ext/libwebp/` updates to libwebp 1.6.0.
+- `ext/mujs/` updates to the MuJS snapshot listed in `ext/versions.txt`.
+- `ext/openjpeg/` updates to the Artifex OpenJPEG snapshot listed in `ext/versions.txt`.
+- `ext/unrar/` is removed from the vendored libraries.
+- `ext/zlib/` updates to the zlib 1.3.2 amalgamation.
+- `ext/mupdf_load_system_font.c` carries the upstream guard for missing Windows font-face names.
