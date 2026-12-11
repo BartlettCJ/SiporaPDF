@@ -1,0 +1,40 @@
+# Material for the SiporaPDF manual
+
+Explanations taken out of the interface so that it stays short. Each section belongs in the SiporaPDF manual when its
+pages are written; this file is the source until then.
+
+## The page cache map on the toolbar
+
+The bar on the toolbar, just after the buttons, is a map of the whole document. The left edge stands for the first page and the
+right edge for the last, so each part of the bar shows the state of the pages at that point in the document.
+
+| What you see | What it means |
+| --- | --- |
+| Outline | The pages in the current view. |
+| Full-height teal | Every part of the page needed at the current zoom and rotation is cached. The page will appear instantly. |
+| Lower blue band | The page is partly cached. |
+| Upper amber band | The page is queued or being rendered now. |
+| Gray | The page is not cached. |
+
+The states differ in height as well as colour, so they can be told apart without relying on colour alone.
+
+The text beside the bar gives the cache state and how many pages are fully cached, for example `Caching 120/400`:
+
+| Label | Meaning |
+| --- | --- |
+| Caching | Pages are being rendered ahead of where you are reading. |
+| Cache ready | Every page in the document is cached. |
+| Cache settled | Caching has done all it usefully can for now. At high zoom only the visible parts of pages are cached, so the map may never fill. |
+| Cache paused | Caching is waiting, for example while the window is inactive or the computer is saving power. |
+| Cache limited | Caching stopped early because memory, the bitmap budget or Windows graphics handles are running short. |
+| Cache recovering | SiporaPDF is releasing cached pages after a period of inactivity, to give memory back to other programs. |
+| Cache off | The extended cache is turned off in the settings. |
+
+When missed-page warnings are on, the control also shows `Missed: N`, the number of pages that went past before they
+were drawn. Click the control, or press **Ctrl+Shift+M**, to open the review menu: go to the first missed page,
+acknowledge all of them, or jump to a particular page or range. Each entry says why the page was missed: it was
+bypassed, its rendering was still pending, or its rendering failed. The same command is in the menu as **Review missed
+pages**.
+
+The map needs room on the toolbar. If the toolbar is hidden or too narrow, the map is not shown, and the missed-page
+count appears in the corner of the document area instead.

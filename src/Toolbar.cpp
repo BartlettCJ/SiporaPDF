@@ -519,9 +519,7 @@ static HWND CreateUltraCacheTooltip(MainWindow* win, HWND button) {
         tool.uFlags = TTF_IDISHWND | TTF_SUBCLASS;
         tool.hwnd = win->hwndFrame;
         tool.uId = (UINT_PTR)button;
-        tool.lpszText = ToWStrTemp(_TRA("First page at left, last page at right. Outline: current view. "
-                                        "Tall teal: fully cached. Lower blue: partially cached. "
-                                        "Upper amber: queued or rendering. Gray: uncached."));
+        tool.lpszText = ToWStrTemp(_TRA("Page cache map: shows which pages are ready to display instantly"));
         SendMessageW(tip, TTM_SETMAXTIPWIDTH, 0, DpiScale(win->hwndFrame, 360));
         SendMessageW(tip, TTM_ADDTOOLW, 0, (LPARAM)&tool);
     }
