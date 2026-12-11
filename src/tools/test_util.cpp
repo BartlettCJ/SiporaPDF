@@ -1,5 +1,6 @@
 #include "utils/BaseUtil.h"
 #include "utils/WinDynCalls.h"
+#include "SiporaInstall.h"
 
 // must be last due to assert() over-write
 #include "utils/UtAssert.h"
@@ -34,6 +35,28 @@ void MaybeDelayedWarningNotification(const char*, ...) {
     // a stub to make this compile
 }
 
+static void TestSiporaIdentity() {
+    utassert(IsSiporaInstallPath(R"(C:\Apps\SiporaPDF)"));
+    utassert(IsSiporaInstallPath(R"(d:\Portable Apps\SiporaPDF)"));
+    utassert(!IsSiporaInstallPath(nullptr));
+    utassert(!IsSiporaInstallPath(R"(C:\)"));
+    utassert(!IsSiporaInstallPath(R"(C:relative)"));
+    utassert(!IsSiporaInstallPath(R"(\\server\share\SiporaPDF)"));
+    utassert(!IsSiporaInstallPath(R"(\\?\C:\Apps\SiporaPDF)"));
+    utassert(!IsSiporaInstallPath(R"(C:\Apps\SiporaPDF:stream)"));
+    utassert(!IsSiporaInstallPath(R"(C:\Apps\..\SiporaPDF)"));
+    utassert(!IsSiporaInstallPath(R"(C:\Apps\SiporaPDF.)"));
+    utassert(str::Eq(SiporaInstallMarkerPrefix(false), "SiporaPDF installation v1 user\n"));
+    utassert(str::Eq(SiporaInstallMarkerPrefix(true), "SiporaPDF installation v1 machine\n"));
+    utassert(str::Eq(SiporaProgIdTemp(".pdf"), "SiporaPDF.pdf"));
+    utassert(str::Eq(SiporaProgIdTemp(".epub"), "SiporaPDF.epub"));
+    TempStr version = str::FormatTemp(SIPORA_BUILD_INFO_FORMAT, "x64", "0123456789012345678901234567890123456789", "1.27.0");
+    utassert(str::Eq(version, "SiporaPDF 1.0.0 (Windows x64)\r\n"
+                             "Build 0123456789012345678901234567890123456789\r\n"
+                             "Upstream SumatraPDF 3.6.1 + 3.6 maintenance fixes (ee062cec54)\r\n"
+                             "MuPDF 1.27.0\r\n"));
+}
+
 int main(int, char**) {
     printf("Running unit tests\n");
 
@@ -57,6 +80,7 @@ int main(int, char**) {
     VecTest();
     WinUtilTest();
     SumatraPDF_UnitTests();
+    TestSiporaIdentity();
 
     int res = utassert_print_results();
     DestroyTempAllocator();
