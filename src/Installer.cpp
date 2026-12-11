@@ -937,6 +937,7 @@ bool ExtractInstallerFiles(char* dir) {
 }
 
 int RunInstaller() {
+    constexpr const char* logHeader = "------------- Starting SiporaPDF installation\n";
     trans::SetCurrentLangByCode(trans::DetectUserLang());
 
     const char* installerLogPath = nullptr;
@@ -948,12 +949,11 @@ int RunInstaller() {
     gCliNew.fastInstall = gCli->fastInstall;
     if (gCli->log) {
         installerLogPath = GetInstallerLogPath();
-        bool removeLog = !gCli->runInstallNow;
         if (installerLogPath) {
-            StartLogToFile(installerLogPath, removeLog);
+            StartLogToFile(installerLogPath, true);
         }
     }
-    logf("------------- Starting SiporaPDF installation\n");
+    log(logHeader);
     {
         DWORD parentPid = 0;
         TempStr path = GetParentProcessPath(&parentPid);
@@ -1014,14 +1014,16 @@ int RunInstaller() {
 
     log("Installer finished\n");
 Exit:
-    if (!gCli->silent && installerLogPath && gInstallStarted) {
-        RunNonElevated(installerLogPath);
-    } else if (!gCli->silent && (ret != 0)) {
-        // if installation failed, automatically show the log
-        installerLogPath = GetInstallerLogPath();
-        bool ok = installerLogPath && WriteCurrentLogToFile(installerLogPath);
-        if (ok) {
-            LaunchFileIfExists(installerLogPath);
+    StopLogToFile();
+    if (!gCli->silent) {
+        if (installerLogPath && gInstallStarted) {
+            RunNonElevated(installerLogPath);
+        } else if (ret != 0) {
+            // If installation failed without a streamed log, save the setup portion of the buffer.
+            installerLogPath = GetInstallerLogPath();
+            if (installerLogPath && WriteCurrentLogToFile(installerLogPath, logHeader)) {
+                LaunchFileIfExists(installerLogPath);
+            }
         }
     }
 #if 0 // technically a leak but there's no point

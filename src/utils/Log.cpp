@@ -40,6 +40,26 @@ HANDLE hLogPipe = INVALID_HANDLE_VALUE;
 
 char* gLogFilePath = nullptr;
 
+static constexpr char kUtf8Bom[] = "\xEF\xBB\xBF";
+
+static bool WriteLogText(FILE* file, const char* text, size_t size) {
+    const char* end = text + size;
+    while (text < end) {
+        const char* newline = (const char*)memchr(text, '\n', end - text);
+        if (!newline) {
+            size_t remaining = end - text;
+            return fwrite(text, 1, remaining, file) == remaining;
+        }
+        const char* lineEnd = newline > text && newline[-1] == '\r' ? "\n" : "\r\n";
+        size_t lineSize = newline - text;
+        if (fwrite(text, 1, lineSize, file) != lineSize || fputs(lineEnd, file) == EOF) {
+            return false;
+        }
+        text = newline + 1;
+    }
+    return true;
+}
+
 // 1 MB - 128 to stay under 1 MB even after appending (an estimate)
 constexpr int kMaxLogBuf = 1024 * 1024 - 128;
 
@@ -219,10 +239,9 @@ static void log2(const char* s, bool always) {
     }
 
     if (gLogFilePath) {
-        auto f = fopen(gLogFilePath, "a");
+        auto f = _wfopen(ToWStrTemp(gLogFilePath), L"ab");
         if (f != nullptr) {
-            fwrite(s, 1, n, f);
-            fflush(f);
+            WriteLogText(f, s, n);
             fclose(f);
         }
     }
@@ -267,29 +286,42 @@ void logfa(const char* fmt, ...) {
 }
 
 void StartLogToFile(const char* path, bool removeIfExists) {
+    gLogMutex.Lock();
+    defer { gLogMutex.Unlock(); };
     ReportIf(gLogFilePath);
-    gLogFilePath = str::Dup(path);
-    if (removeIfExists) {
-        remove(path);
+    if (removeIfExists || file::GetSize(path) <= 0) {
+        if (!file::WriteFile(path, {(const u8*)kUtf8Bom, sizeof(kUtf8Bom) - 1})) {
+            return;
+        }
     }
+    gLogFilePath = str::Dup(path);
 }
 
-bool WriteCurrentLogToFile(const char* path) {
-    if (!gLogBuf) return false;
-    ByteSlice slice = gLogBuf->AsByteSlice();
-    if (slice.empty()) {
+void StopLogToFile() {
+    gLogMutex.Lock();
+    str::FreePtr(&gLogFilePath);
+    gLogMutex.Unlock();
+}
+
+bool WriteCurrentLogToFile(const char* path, const char* firstLine) {
+    gLogMutex.Lock();
+    defer { gLogMutex.Unlock(); };
+    if (!gLogBuf || gLogBuf->Size() == 0) {
         return false;
     }
-    bool ok = dir::CreateForFile(path);
-    if (!ok) {
-        logf("WriteCurrentLogToFile: dir::CreateForFile('%s') failed\n", path);
+    if (!dir::CreateForFile(path)) {
         return false;
     }
-    ok = file::WriteFile(path, slice);
-    if (!ok) {
-        logf("WriteCurrentLogToFile: file::WriteFile('%s') failed\n", path);
+    FILE* file = _wfopen(ToWStrTemp(path), L"wb");
+    if (!file) {
+        return false;
     }
-    return ok;
+    const char* text = gLogBuf->Get();
+    const char* start = firstLine ? str::Find(text, firstLine) : nullptr;
+    start = start ? start : text;
+    bool ok = fwrite(kUtf8Bom, 1, sizeof(kUtf8Bom) - 1, file) == sizeof(kUtf8Bom) - 1 &&
+              WriteLogText(file, start, gLogBuf->Size() - (start - text));
+    return fclose(file) == 0 && ok;
 }
 
 void DestroyLogging() {

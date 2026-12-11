@@ -1,6 +1,8 @@
 /* Copyright 2022 the SumatraPDF project authors (see AUTHORS file).
    License: Simplified BSD (see COPYING.BSD) */
 
+#pragma once
+
 extern HeapAllocator* gLogAllocator;
 extern str::Str* gLogBuf;
 extern bool gLogToConsole;
@@ -10,7 +12,8 @@ extern bool gLogToPipe;
 extern const char* gLogAppName;
 extern char* gLogFilePath;
 void StartLogToFile(const char* path, bool removeIfExists);
-bool WriteCurrentLogToFile(const char* path);
+void StopLogToFile();
+bool WriteCurrentLogToFile(const char* path, const char* firstLine = nullptr);
 
 void log(const char* s);
 void logf(const char* fmt, ...);
