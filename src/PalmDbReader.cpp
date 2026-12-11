@@ -62,6 +62,9 @@ bool PdbReader::ParseHeader() {
     size_t nRecs = hdr.numRecords;
     size_t minOffset = kPdbHeaderLen + (nRecs * kPdbRecordHeaderLen);
     size_t maxOffset = dataSize;
+    if (minOffset > maxOffset) {
+        return false;
+    }
 
     for (size_t i = 0; i < nRecs; i++) {
         PdbRecordHeader recHdr;
@@ -79,7 +82,6 @@ bool PdbReader::ParseHeader() {
     }
 
     // validate offsets
-    u32 prevOff = recInfos[0].offset;
     for (size_t i = 0; i < nRecs - 1; i++) {
         if (recInfos[i].offset > recInfos[i + 1].offset) {
             return false;
