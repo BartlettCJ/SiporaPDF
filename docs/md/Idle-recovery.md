@@ -25,7 +25,7 @@ The same times can be set to the second with these [advanced settings](Advanced-
 
 | Setting | Default | What it does |
 | --- | --- | --- |
-| `UltraIdleSeconds` | `900` | Idle time before recovery, in seconds, from 5 to 3600. |
-| `UltraBackgroundGraceSeconds` | `300` | Grace period after switching away or being covered, in seconds, from 300 to 3600. |
+| `CacheIdleSeconds` | `900` | Idle time before recovery, in seconds, from 5 to 3600. |
+| `CacheBackgroundSeconds` | `300` | Grace period after switching away or being covered, in seconds, from 300 to 3600. |
 
 The Options dialog keeps a value set to the second in the advanced settings unless you change that field.

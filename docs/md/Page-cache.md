@@ -8,7 +8,7 @@ Drawing pages in advance is called warm-up. It works like this:
 
 - The pages on screen always come first. Warm-up only draws ahead when nothing on screen is waiting to be drawn.
 - It works outward from where you are, mostly in the direction you are moving: first the next four pages (or spreads), then three ahead for every one behind.
-- With `UltraPrefetchWholeDocument` on, as it is by default, warm-up carries on until the whole document is cached, as far as the [memory limits](#memory-limits) allow. With it off, warm-up stops after about 13 pages or spreads ahead and 3 behind.
+- With `PrefetchWholeDocument` on, as it is by default, warm-up carries on until the whole document is cached, as far as the [memory limits](#memory-limits) allow. With it off, warm-up stops after about 13 pages or spreads ahead and 3 behind.
 - Only the document in the current tab is warmed. When several SiporaPDF windows are open, one window is warmed at a time: the one you are using, or else one that is still visible on screen.
 - Warm-up pauses while the computer runs on battery or has Windows battery saver turned on.
 - At high zoom, when a page is several times larger than the window, only the parts you can see are drawn, and warm-up stops there.
@@ -43,9 +43,9 @@ These [advanced settings](Advanced-options-settings.md) control the cache:
 
 | Setting | Default | What it does |
 | --- | --- | --- |
-| `UltraCacheEnabled` | `true` | Turns the extended cache on or off, like **Settings > Extended render cache**. |
-| `UltraPrefetchWholeDocument` | `true` | `true` warms the whole document when it fits in the cache. `false` warms only the pages near you. |
-| `UltraCacheMiB` | `0` | The largest size of the cache, in MiB. `0` chooses it automatically, as described above. |
-| `UltraReserveMiB` | `0` | How much memory to keep free for other programs, in MiB. `0` chooses it automatically. At most a third of the computer's memory is kept free. |
+| `PageCacheEnabled` | `true` | Turns the extended cache on or off, like **Settings > Extended render cache**. |
+| `PrefetchWholeDocument` | `true` | `true` warms the whole document when it fits in the cache. `false` warms only the pages near you. |
+| `PageCacheMiB` | `0` | The largest size of the cache, in MiB. `0` chooses it automatically, as described above. |
+| `MemoryReserveMiB` | `0` | How much memory to keep free for other programs, in MiB. `0` chooses it automatically. At most a third of the computer's memory is kept free. |
 
 The settings for idle recovery are described on the [idle recovery](Idle-recovery.md) page.

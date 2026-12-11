@@ -39,6 +39,7 @@ interface Field {
   Comment: string;
   Internal: boolean;
   CName: string;
+  LegacyName?: string;
   Expert: boolean;
   DocComment: string;
   Version: string;
@@ -75,6 +76,10 @@ function mkField(name: string, typ: Type, def: any, comment: string): Field {
     StructName: "",
   };
   return f;
+}
+
+function mkRenamedField(name: string, legacyName: string, typ: Type, def: any, comment: string): Field {
+  return { ...mkField(name, typ, def, comment), CName: toCName(legacyName), LegacyName: legacyName };
 }
 
 function setExpert(f: Field): Field {
@@ -557,18 +562,18 @@ const globalPrefs: Field[] = [
   mkComment(""),
   mkEmptyLine(),
 
-  mkField("CheckForUpdates", Bool, false, "Online updates are disabled in Ultra."),
-  mkField("UltraCacheEnabled", Bool, true, "Retain rendered pages and warm facing spreads."),
-  mkField("UltraCacheMiB", Int, 0, "Bitmap cache limit in MiB. Zero selects automatically."),
-  mkField("UltraReserveMiB", Int, 0, "Physical memory reserve in MiB. Zero selects automatically."),
-  mkField("UltraIdleSeconds", Int, 900, "Seconds of inactivity before cache stand-down."),
-  mkField("UltraBackgroundGraceSeconds", Int, 300, "Minimum time in seconds to retain the cache after losing focus or becoming covered. Range: 300 to 3600."),
-  mkField("UltraRetentionVersion", Int, 0, "Records migration from the old idle timeout."),
-  mkField("UltraPrefetchWholeDocument", Bool, true, "Warm the whole document when it fits."),
-  mkField("UltraMissedPageWarning", Bool, true, "Keep track of pages passed without being displayed."),
-  mkField("UltraUIScalePercent", Int, 100, "Application chrome scale from 75 to 250 percent, applied on restart."),
-  mkField("UltraAutoUIScale", Bool, true, "Increase the default UI scale on 4K displays."),
-  mkField("UltraDiagnostics", Bool, false, "Save bounded local performance traces. Changes apply on restart."),
+  mkField("CheckForUpdates", Bool, false, "SiporaPDF has no online updater."),
+  mkRenamedField("PageCacheEnabled", "UltraCacheEnabled", Bool, true, "Retain rendered pages and warm facing spreads."),
+  mkRenamedField("PageCacheMiB", "UltraCacheMiB", Int, 0, "Bitmap cache limit in MiB, from 0 to 262144. Zero selects automatically."),
+  mkRenamedField("MemoryReserveMiB", "UltraReserveMiB", Int, 0, "Physical memory reserve in MiB, from 0 to 262144. Zero selects automatically."),
+  mkRenamedField("CacheIdleSeconds", "UltraIdleSeconds", Int, 900, "Seconds of inactivity before cache stand-down, from 5 to 3600."),
+  mkRenamedField("CacheBackgroundSeconds", "UltraBackgroundGraceSeconds", Int, 300, "Minimum time in seconds to retain the cache after losing focus or becoming covered, from 300 to 3600."),
+  mkRenamedField("CacheRetentionVersion", "UltraRetentionVersion", Int, 0, "Migration marker. Zero is the initial value; SiporaPDF sets it to 1 after checking the old idle timeout."),
+  mkRenamedField("PrefetchWholeDocument", "UltraPrefetchWholeDocument", Bool, true, "Warm the whole document when it fits."),
+  mkRenamedField("MissedPageWarning", "UltraMissedPageWarning", Bool, true, "Keep track of pages passed without being displayed."),
+  mkRenamedField("UIScalePercent", "UltraUIScalePercent", Int, 100, "Application chrome scale from 75 to 250 percent, applied on restart."),
+  mkRenamedField("AutoUIScale", "UltraAutoUIScale", Bool, true, "Increase the default UI scale on 4K displays when UIScalePercent is 100."),
+  mkRenamedField("PerformanceTraces", "UltraDiagnostics", Bool, false, "Save bounded local performance traces. Changes apply on restart."),
   mkField("ShiftScrollSpeed", Int, 3, "Vertical Shift+wheel multiplier when horizontal scrolling is unavailable. Values at or below 1 disable it; maximum 10."),
   setVersion(
     setExpert(
@@ -887,7 +892,7 @@ const globalPrefs: Field[] = [
   mkComment("Settings below are not recognized by the current version"),
 ];
 
-const globalPrefsStruct = mkStruct("GlobalPrefs", globalPrefs, "Preferences are persisted in SumatraPDF-settings.txt");
+const globalPrefsStruct = mkStruct("GlobalPrefs", globalPrefs, "Preferences are persisted in SiporaPDF-settings.txt");
 
 const themes: Field[] = [setVersion(mkArray("Themes", theme, "color themes"), "3.6")];
 const themesStruct = mkStruct("Themes", themes, "for parsing themes");
@@ -914,7 +919,7 @@ function formatComment(comment: string, start: string): string[] {
 }
 
 function formatArrayLines(data: string[][]): string[] {
-  return data.map((ld) => `\t{ ${ld[0]}, ${ld[1]}, ${ld[2]} },`);
+  return data.map((ld) => `\t{ ${ld.join(", ")} },`);
 }
 
 function cdefault(f: Field, built: Record<string, number>): string {
@@ -1061,6 +1066,9 @@ function buildMetaData(struc: Field, built: Record<string, number>): string {
     dataLine.push(`offsetof(${struc.StructName}, ${field.CName})`);
     dataLine.push(`SettingType::${field.Type.name}`);
     dataLine.push(cdefault(field, built));
+    if (field.LegacyName) {
+      dataLine.push(JSON.stringify(field.LegacyName));
+    }
     names.push(field.Name);
     if (["Struct", "Prerelease", "Compact", "Array"].includes(field.Type.name)) {
       const sublines = buildMetaData(field, built);

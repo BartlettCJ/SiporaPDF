@@ -14,7 +14,7 @@ The regular checks write a synthetic PDF, settings and any generated trace CSVs 
 
 ## `summarize_ultra_trace.py`
 
-Reports render, prefetch, cache and paint statistics to stdout without opening the documents. Supply a trace CSV or the directory containing `ultra-performance.csv` and its optional rotated copy. It reads the latest session by default. Pass `--all` to include older sessions.
+Reports render, prefetch, cache and paint statistics to stdout without opening the documents. Supply a trace CSV or the directory containing `sipora-performance.csv` and its optional rotated copy. It also reads older trace files named `ultra-performance.csv`. It reads the latest session by default. Pass `--all` to include older sessions.
 
 ```powershell
 python sipora/tools/summarize_ultra_trace.py ../Validation/trace-profile --all

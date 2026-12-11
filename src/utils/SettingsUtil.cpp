@@ -475,6 +475,13 @@ static void SerializeStructRec(str::Str& out, const StructInfo* info, const void
             }
         }
         MarkFieldKnown(prevNode, fieldName, field.type);
+        if (prevNode && field.legacyName) {
+            // The previous file may contain more than one assignment to the old name.
+            size_t off = 0;
+            while (prevNode->GetValue(field.legacyName, &off)) {
+                prevNode->data.RemoveAt(--off);
+            }
+        }
     }
     SerializeUnknownFields(out, prevNode, indent);
 }
@@ -515,6 +522,9 @@ static void* DeserializeStructRec(const StructInfo* info, SquareTreeNode* node, 
             }
         } else if (field.type != SettingType::Comment) {
             const char* value = node ? node->GetValue(fieldName) : nullptr;
+            if (!value && node && field.legacyName) {
+                value = node->GetValue(field.legacyName);
+            }
             if (useDefaults || value) {
                 deserializeField(field, base, value);
             }

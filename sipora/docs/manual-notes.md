@@ -76,5 +76,5 @@ SiporaPDF opens unencrypted RAR comic books (.cbr) in the RAR 5 format and many 
   operation metadata are exchanged with the share when Windows reads or watches the file.
 - Printing to a network printer, including a network default printer invoked through the command line, passes
   rendered pages and print-job metadata to the Windows print spooler.
-- New profiles have local performance tracing off. A copied settings file retains its saved UltraDiagnostics
+- New profiles have local performance tracing off. A copied settings file retains its saved PerformanceTraces
   value. The viewer starts with the developer logging pipe turned off.

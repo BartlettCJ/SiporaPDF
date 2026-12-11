@@ -5,6 +5,13 @@
 - `src/HomePage.cpp` draws the app icon from its existing Windows icon resource above the application name and version.
 - `src/SumatraPDF.rc` and `src/resource.h` drop the two About banner resources.
 
+## Settings names
+
+- `cmd/gen-settings.ts` and `src/Settings.h` declare the current on-disk names and aliases for eleven settings.
+- `src/utils/SettingsUtil.h` and `src/utils/SettingsUtil.cpp` read the legacy scalar aliases and remove them from the next save.
+- `src/UpdateCheck.h` uses the current product name in the updater comment.
+- `docs/md/Idle-recovery.md`, `docs/md/Missed-pages.md`, `docs/md/Page-cache.md` and `docs/md/UI-scale.md` show the current settings names.
+
 ## Kindle Print Replica
 
 - `src/EngineCreate.cpp` probes for Kindle Print Replica before dispatching by extension. `src/MobiDoc.cpp` reads the Kindle records with the existing PalmDOC decoder and rejects encrypted wrappers. The `src/SiporaPrintReplica.*` adapter validates the wrapper and selects the embedded PDF, following upstream `c191dc5c8c`, `8862ae401a`, `c12daff862` and `c5f9746c61`.

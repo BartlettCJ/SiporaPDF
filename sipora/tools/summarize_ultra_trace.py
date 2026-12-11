@@ -16,7 +16,8 @@ REASONS = (
 
 def trace_files(path):
     if path.is_dir():
-        return [p for name in ("ultra-performance.previous.csv", "ultra-performance.csv")
+        return [p for name in ("ultra-performance.previous.csv", "ultra-performance.csv",
+                               "sipora-performance.previous.csv", "sipora-performance.csv")
                 if (p := path / name).is_file()]
     return [path]
 

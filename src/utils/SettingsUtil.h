@@ -48,6 +48,8 @@ struct FieldInfo {
     SettingType type = SettingType::Struct;
     // default value for primitive types and pointer to StructInfo for complex ones
     intptr_t value = 0;
+    // Previous name of a scalar setting, accepted only when reading.
+    const char* legacyName = nullptr;
 };
 
 struct StructInfo {
