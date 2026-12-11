@@ -12,6 +12,7 @@
 - `ext/unarr/_7z/_7z.c`, `ext/unarr/rar/rar.c`, `ext/unarr/tar/tar.c`, `ext/unarr/tar/tar.h` and `ext/unarr/tar/parse-tar.c` bound allocations, sizes and skipped metadata before they reach the wrapper.
 - `src/tools/test_util.cpp` verifies archive budget boundaries without allocating expanded payloads.
 - `src/EngineImages.cpp` renders placeholders for unreadable pages and releases page references on allocation failures.
+- `src/utils/GuessFileType.cpp` and `src/utils/GuessFileType.h` identify Office Open XML packages by their main parts. `src/EngineCreate.cpp` checks for Office packages before dispatching `.xps` and `.oxps` files.
 
 ## Spread overview and fast scrolling
 

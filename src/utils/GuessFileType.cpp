@@ -13,6 +13,9 @@
 Kind kindFilePDF = "filePDF";
 Kind kindFilePS = "filePS";
 Kind kindFileXps = "fileXPS";
+Kind kindFileDocx = "fileDOCX";
+Kind kindFileXlsx = "fileXLSX";
+Kind kindFilePptx = "filePPTX";
 Kind kindFileDjVu = "fileDjVu";
 Kind kindFileChm = "fileChm";
 Kind kindFilePng = "filePng";
@@ -387,6 +390,19 @@ static bool IsXpsArchive(MultiFormatArchive* archive) {
     return res;
 }
 
+static Kind OfficeArchiveKind(MultiFormatArchive* archive) {
+    if (archive->GetFileId("word/document.xml") != (size_t)-1) {
+        return kindFileDocx;
+    }
+    if (archive->GetFileId("xl/workbook.xml") != (size_t)-1) {
+        return kindFileXlsx;
+    }
+    if (archive->GetFileId("ppt/presentation.xml") != (size_t)-1) {
+        return kindFilePptx;
+    }
+    return nullptr;
+}
+
 // we expect 1 file ending with .fb2
 static bool IsFb2Archive(MultiFormatArchive* archive) {
     auto files = archive->GetFileInfos();
@@ -422,8 +438,10 @@ Kind GuessFileTypeFromContent(const char* path) {
     if (res == kindFileZip) {
         MultiFormatArchive* archive = OpenZipArchive(path, true);
         if (archive) {
+            // Office and XPS both use package relationships.
             if (IsXpsArchive(archive)) {
-                res = kindFileXps;
+                Kind office = OfficeArchiveKind(archive);
+                res = office ? office : kindFileXps;
             }
             if (IsEpubArchive(archive)) {
                 res = kindFileEpub;

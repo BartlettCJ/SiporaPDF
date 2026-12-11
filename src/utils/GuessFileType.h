@@ -5,6 +5,9 @@
 extern Kind kindFilePDF;
 extern Kind kindFilePS;
 extern Kind kindFileXps;
+extern Kind kindFileDocx;
+extern Kind kindFileXlsx;
+extern Kind kindFilePptx;
 extern Kind kindFileDjVu;
 extern Kind kindFileChm;
 
