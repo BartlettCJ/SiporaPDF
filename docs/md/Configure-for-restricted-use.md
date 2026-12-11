@@ -1,8 +1,8 @@
 # Configure for restricted use
 
-SumatraPDF can be configured for restricted use. 
+SiporaPDF can be configured for restricted use.
 
-A restricted mode is useful if you want to use SumatraPDF as a bundled viewer for your program's documentation or in kiosk mode
+A restricted mode is useful if you want to use SiporaPDF as a bundled viewer for your program's documentation or in kiosk mode.
 
 In restricted mode some actions that are not appropriate in such context are disabled:
 
@@ -12,13 +12,12 @@ In restricted mode some actions that are not appropriate in such context are dis
 - printing
 - changing default settings
 - saving to disk
-- automatic and manual update checks
 - a history of recently opened files
 - TeX preview support
 - registering as a default PDF viewer
 - opening with Adobe Acrobat
 - e-mailing PDF
 
-To restrict SumatraPDF put file `sumatrapdfrestrict.ini` in the same directory where `SumatraPDF.exe` is.
+Start SiporaPDF with `-restrict` for the built-in restrictive policy. To set individual policies, place `sumatrapdfrestrict.ini` beside the executable. See `docs/sumatrapdfrestrict.ini` in the [source distribution](Source-code-downloads.md) for the setting names and syntax.
 
-Here's a [full documentation of available options](https://github.com/sumatrapdfreader/sumatrapdf/blob/master/docs/sumatrapdfrestrict.ini).
+Opening the local manual requires disk access and permission to open `file` links. With a custom policy, set `DiskAccess = 1` and include `file` in `LinkProtocols` to allow Help to open. These application policies are independent of the permissions encoded in a PDF.

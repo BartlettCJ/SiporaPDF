@@ -1,6 +1,6 @@
 # Commands
 
-You can control SumatraPDF with commands:
+You can control SiporaPDF with commands:
 
 - use [command palette](Command-Palette.md) (`Ctrl + K`) to invoke a command by its description
 - [customize a keyboard shortcut](Customizing-keyboard-shortcuts.md) to invoke a command by its id
@@ -234,7 +234,6 @@ Command IDs,Keyboard shortcuts,Command Palette
 CmdAdvancedOptions,,Advanced Options (Settings)...
 CmdAdvancedSettings,,Advanced Options (Settings)...
 CmdChangeLanguage,,Change Language...
-CmdCheckUpdate,,Check For Updates
 CmdClearHistory,,Clear History
 CmdContributeTranslation,,Contribute Translation
 CmdForgetSelectedDocument,,Remove Selected Document From History
@@ -248,9 +247,7 @@ CmdShowLog,,Show Logs
 Command IDs,Keyboard shortcuts,Command Palette
 CmdHelpOpenManual,F1,Help: Manual
 CmdHelpOpenKeyboardShortcuts,,Help: Keyboard Shortcuts
-CmdHelpAbout,,Help: About SumatraPDF
-CmdHelpOpenManualOnWebsite,,Help: Manual On Website
-CmdHelpVisitWebsite,,Help: SumatraPDF Website
+CmdHelpAbout,,Help: About SiporaPDF
 ```
 
 ## Misc
@@ -265,7 +262,6 @@ CmdToggleAntiAlias,,Toggle Anti-Alias Rendering,"Toggle anti-alias rendering in 
 ```commands
 Command IDs,Keyboard shortcuts,Command Palette
 CmdDebugCrashMe,,Debug: Crash Me
-CmdDebugDownloadSymbols,,Debug: Download Symbols
 CmdDebugShowNotif,,Debug: Show Notification
 CmdDebugStartStressTest,,Debug: Start Stress Test
 CmdDebugTestApp,,Debug: Test App

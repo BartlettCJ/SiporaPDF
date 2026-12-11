@@ -1,43 +1,22 @@
 # Build system
 
-Our build system uses [Premake5.](https://premake.github.io/) For convenience we have `premake5.exe` binary in `bin` directory.
+Build the Windows x64 viewer with Visual Studio 2022, the C++ build tools and the Windows SDK. Open `vs2022/SumatraPDF.sln`, select `Release | x64` and build the `SumatraPDF` project. From a Visual Studio developer prompt, run:
 
-Premake generates Visual Studio solution in directory `vs2022` from `premake5.lua` file. Generated solution files are stored in the repository for convenience.
-
-## When to run premake
-
-Premake re-generates Visual Studio project files from `premake5.*.lua` files.
-
-You only need to do that if you add or remove source files.
-
-To re-generate:
-
-- install [bun](https://bun.com/)
-- make changes to `premake5.*.lua` files, most likely `premake5.files.lua`
-- run `bun .\cmd\premake.ts`
-
-Relevant files:
-
-```
-PS C:\Users\kjk\src\sumatrapdf> ls *.lua
-Mode                LastWriteTime         Length Name
-----                -------------         ------ ----
--a----         4/24/2020 12:20 AM          22947 premake5.files.lua
--a----          5/4/2020  7:51 PM          23565 premake5.lua
+```bat
+msbuild vs2022\SumatraPDF.sln /t:SumatraPDF /p:Configuration=Release /p:Platform=x64
 ```
 
-## Customizing build
+The standalone viewer is built as `out/rel64/SumatraPDF.exe`. The portable package can name it `SiporaPDF.exe`. The solution also contains a DLL-based viewer target for installer packaging.
 
-Sometimes we want to customize the build with `#ifdef`. We could do it by adding additional configurations, but that can spiral out of control quickly.
+## Build the manual
 
-Instead we have `src\utils\BuildConfig.h` file. It's empty by default but you can change it to add your `#define` customization.
+The viewer embeds the checked-in `docs/manual.dat`. After editing `docs/md`, run the following from the source root with Python and `markdown-it-py` 4.2.0 available locally:
 
-## Build variants
+```bat
+python sipora/tools/build_manual.py
+python sipora/tools/build_manual.py --check
+```
 
-We have `Debug`, `Release` and `ReleaseAnalyze` configurations. `ReleaseAnalyze` runs code analysis.
+The first command updates the archive and writes the same files to `out/manual-site`, or to the folder supplied with `--output`. Choose an empty folder if a previous site contains obsolete pages. The second command checks links and compares the archive bytes without writing files. Ordinary viewer builds use MSBuild and the checked-in archive.
 
-We have platforms:
-
-- `Win32` : 32-bit build
-- `x64` : 64-bit build
-- `x64_asan` : 64-build with additional runtime [Address Sanitizers](https://devblogs.microsoft.com/cppblog/addresssanitizer-asan-for-windows-with-msvc/) checks. Only 64-bit build for simplicity
+The checked-in Visual Studio projects come from `premake5.lua` and `premake5.files.lua`. Regenerate the projects if those definitions change.

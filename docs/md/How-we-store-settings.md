@@ -2,10 +2,10 @@
 
 ## Where we store settings
 
-Persisted data is stored in `SumatraPDF-settings.txt` file.
+SiporaPDF stores preferences and reading history in `SumatraPDFUltra-settings.txt`. **Settings > Advanced options** opens the active file.
 
-In portable version the file is stored in the same directory as SumatraPDF executable. In non-portable version, it's in `%LOCALAPPDATA%\SumatraPDF` directory.
+The portable viewer uses `UltraProfile` beside the executable when that directory is writable. The installed viewer, or a portable copy in a read-only directory, uses `%LOCALAPPDATA%\SiporaPDF`. The [`-appdata` command-line option](Command-line-arguments.md#list-of-command-line-options) selects a different profile directory.
 
-Starting with version 1.6 we also persist thumbnails for "Frequently read" list. They are stored in subdirectory `sumatrapdfcache` as `.png` files.
+Thumbnails for the start page go into the `sumatrapdfcache` subdirectory. The local manual is extracted into a `manual-` subdirectory of the profile as needed. A change to the embedded archive gives the manual a new subdirectory.
 
-See [https://www.sumatrapdfreader.org/settings/settings](https://www.sumatrapdfreader.org/settings/settings) for information about all the settings.
+See [Advanced options / settings](Advanced-options-settings.md) for the settings reference.

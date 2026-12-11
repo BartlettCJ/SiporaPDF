@@ -77,16 +77,13 @@ struct AboutLayoutInfoEl {
 
 static AboutLayoutInfoEl gAboutLayoutInfo[] = {
     {"based on", "A high-performance fork of SumatraPDF", nullptr},
-    {"website", "SumatraPDF website", kWebsiteURL},
-    {"manual", "SumatraPDF manual", kManualURL},
-    {"forums", "SumatraPDF forums", "https://github.com/sumatrapdfreader/sumatrapdf/discussions"},
-    {"SumatraPDF", "Krzysztof J. Kowalczyk, Simon Bünzli and contributors",
-     "https://github.com/sumatrapdfreader/sumatrapdf/blob/master/AUTHORS"},
+    {"manual", "SiporaPDF manual", "index.html"},
+    {"support", "Reporting a problem", "How-to-submit-bug-reports.html"},
+    {"SumatraPDF", "Krzysztof J. Kowalczyk, Simon Bünzli and contributors", "About-this-manual.html"},
     {"rendering", "MuPDF", nullptr},
-    {"licenses", "Open-source notices", "https://github.com/sumatrapdfreader/sumatrapdf/blob/master/AUTHORS"},
+    {"licenses", "Open-source notices", "About-this-manual.html"},
 #if defined(GIT_COMMIT_ID_STR)
-    {"last change", "git commit " GIT_COMMIT_ID_STR,
-     "https://github.com/sumatrapdfreader/sumatrapdf/commit/" GIT_COMMIT_ID_STR},
+    {"last change", "git commit " GIT_COMMIT_ID_STR, nullptr},
 #endif
 #if defined(PRE_RELEASE_VER)
     {"a note", "Pre-release version, for testing only!", nullptr},
@@ -540,7 +537,7 @@ LRESULT CALLBACK WndProcAbout(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         case WM_LBUTTONUP:
             url = GetStaticLinkAtTemp(gStaticLinks, x, y, nullptr);
             if (url && str::Eq(url, gClickedURL)) {
-                SumatraLaunchBrowser(url);
+                OpenManualAtFile(url);
             }
             break;
 

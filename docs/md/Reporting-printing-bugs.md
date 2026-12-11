@@ -1,14 +1,11 @@
-# Reporting printing bugs
+# Printing problems
 
-Printing bugs are hard to diagnose because each printer has a different printer driver, so the same file can print well on one printer and not print on another printer.
+Use the [SiporaPDF problem-reporting guidance](How-to-submit-bug-reports.md). Include:
 
-That's why when reporting printing bugs in [https://github.com/sumatrapdfreader/sumatrapdf/issues](https://github.com/sumatrapdfreader/sumatrapdf/issues), please make sure to include the following information:
+- SiporaPDF and Windows versions
+- Printer model and driver version, or the name of the virtual printer
+- The page range, paper size, scaling and orientation you selected
+- Whether the document opens on screen and what happens when you print
+- Any error message or differences when printing from another application
 
-- version of Sumatra
-- version of the OS (e.g. windows Vista, windows 10 etc.)
-- name of the printer
-- can you open and see the file in Sumatra?
-- what exactly happens, are there any error messages?
-- if it happens only for some files but not the others
-    - is there anything different about the files that don't print that jumps out?
-    - please attach the file that doesn't print to bug report. If the file is confidential you can e-mail it to [kkowalczyk@gmail.com](mailto:kkowalczyk@gmail.com) ([Krzysztof Kowalczyk](https://blog.kowalczyk.info/), Sumatra's main developer).
+Attach a small synthetic document that reproduces the issue if one is available.

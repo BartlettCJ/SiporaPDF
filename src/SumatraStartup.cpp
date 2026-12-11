@@ -646,19 +646,13 @@ static bool IsInstallerButNotInstalled() {
 // here I'm trying to explicitly LoadLibrary() to hopefully fix that
 // if not, at least I can add logging to figure out why it fails
 constexpr int kBtnIdLearnMore = 100;
-constexpr const char* kFailedToLoadURL = "https://www.sumatrapdfreader.org/docs/Failed-to-load-libmpdf";
 
 static HRESULT CALLBACK LoadLibmupdfDialogCallback(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam,
                                                    LONG_PTR lpRefData) {
     switch (msg) {
-        case TDN_HYPERLINK_CLICKED: {
-            WCHAR* s = (WCHAR*)lParam;
-            LaunchBrowser(ToUtf8Temp(s));
-            break;
-        }
         case TDN_BUTTON_CLICKED:
             if ((int)wParam == kBtnIdLearnMore) {
-                LaunchBrowser(kFailedToLoadURL);
+                OpenManualAtFile("Failed-to-load-libmupdf.html");
                 return S_FALSE; // don't close the dialog
             }
             break;
@@ -691,10 +685,9 @@ static bool LoadLibmupdf(bool showErrorDialog) {
     }
 
     TempStr msg = str::FormatTemp(
-        "SumatraPDF.exe failed to load libmupdf.dll.\nError code: %d\nError message: %s\n"
-        "We can't proceed.\n"
-        "For more information see <a href=\"%s\">SumatraPDF docs</a>.",
-        (int)err, errStr ? errStr : "unknown", kFailedToLoadURL);
+        "SiporaPDF failed to load libmupdf.dll.\nError code: %d\nError message: %s\n"
+        "Restore the DLL from the same release, or use the portable viewer.",
+        (int)err, errStr ? errStr : "unknown");
 
     TASKDIALOG_BUTTON buttons[2];
     buttons[0].nButtonID = IDOK;
@@ -703,7 +696,7 @@ static bool LoadLibmupdf(bool showErrorDialog) {
     buttons[1].pszButtonText = L"Learn more";
 
     TASKDIALOGCONFIG dialogConfig{};
-    DWORD flags = TDF_ALLOW_DIALOG_CANCELLATION | TDF_SIZE_TO_CONTENT | TDF_ENABLE_HYPERLINKS;
+    DWORD flags = TDF_ALLOW_DIALOG_CANCELLATION | TDF_SIZE_TO_CONTENT;
     if (trans::IsCurrLangRtl()) {
         flags |= TDF_RTL_LAYOUT;
     }
@@ -727,8 +720,12 @@ static HRESULT CALLBACK TaskdialogHandleLinkscallback(HWND hwnd, UINT msg, WPARA
                                                       LONG_PTR lpRefData) {
     switch (msg) {
         case TDN_HYPERLINK_CLICKED:
-            WCHAR* s = (WCHAR*)lParam;
-            LaunchBrowser(ToUtf8Temp(s));
+            const char* topic = ToUtf8Temp((const WCHAR*)lParam);
+            if (str::Eq(topic, "installer")) {
+                OpenManualAtFile("Installer-cmd-line-arguments.html");
+            } else if (str::Eq(topic, "administrator")) {
+                OpenManualAtFile("Debugging-Sumatra.html", "running-as-administrator");
+            }
             break;
     }
     return S_OK;
@@ -758,7 +755,7 @@ static void ShowInstallerHelp() {
     bool ok = RedirectIOToExistingConsole();
     if (ok) {
         // if we're launched from console, print help to consle window
-        printf("%s\n%s\n", msg, "See more at https://www.sumatrapdfreader.org/docs/Installer-cmd-line-arguments");
+        printf("%s\n%s\n", msg, "See Installer command-line arguments in the SiporaPDF manual.");
         return;
     }
 
@@ -773,8 +770,7 @@ static void ShowInstallerHelp() {
     dialogConfig.cbSize = sizeof(TASKDIALOGCONFIG);
     dialogConfig.pszWindowTitle = title;
     dialogConfig.pszMainInstruction = ToWStrTemp(msg);
-    dialogConfig.pszContent =
-        LR"(<a href="https://www.sumatrapdfreader.org/docs/Installer-cmd-line-arguments">Read more on website</a>)";
+    dialogConfig.pszContent = LR"(<a href="installer">Read more in the manual</a>)";
     dialogConfig.nDefaultButton = IDOK;
     dialogConfig.dwFlags = flags;
     dialogConfig.pfCallback = TaskdialogHandleLinkscallback;
@@ -817,8 +813,7 @@ static void ShowNoAdminErrorMessage() {
     dialogConfig.pszWindowTitle = L"SumatraPDF";
     dialogConfig.pszMainInstruction = L"SumatraPDF is running as admin and cannot open files from a non-admin process";
     ;
-    dialogConfig.pszContent =
-        LR"(<a href="https://github.com/sumatrapdfreader/sumatrapdf/discussions/2316">Read more about this error</a>)";
+    dialogConfig.pszContent = LR"(<a href="administrator">Read more about this error</a>)";
     dialogConfig.nDefaultButton = IDOK;
     dialogConfig.dwFlags = flags;
     dialogConfig.pfCallback = TaskdialogHandleLinkscallback;
