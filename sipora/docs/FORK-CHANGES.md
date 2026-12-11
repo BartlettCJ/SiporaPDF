@@ -6,6 +6,8 @@
 - `ext/CHMLib/lzx.c` bounds bitstream reads, Huffman tables, match copies and frame output.
 - `src/ChmFile.cpp` validates resource reads and bounds metadata strings and records for both CHM renderers.
 - `src/wingui/HtmlWindow.cpp` checks legacy resource lookup IDs and owns the response buffer through COM reads.
+- `src/utils/ByteReader.cpp` and `src/utils/ByteReader.h` bound reads and structure unpacking without offset wraparound.
+- `src/utils/GdiPlusUtil.cpp` validates EXIF Orientation properties and bounds JPEG segments, TIFF directories and JPEG 2000 boxes.
 
 ## Spread overview and fast scrolling
 
