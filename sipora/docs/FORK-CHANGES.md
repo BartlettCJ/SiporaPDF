@@ -90,3 +90,4 @@
 ## Vendored decoder security backports
 
 - `ext/jbig2dec/jbig2_image.c` checks the requested height before resizing a bitmap at the same width, following SumatraPDF `ed3163be8f`. `ext/versions.txt` records the guard and matches the version declared by the bundled header.
+- `mupdf/source/xps/xps-doc.c` caps nesting in the metadata walker at 256 levels, following SumatraPDF `3d1747e7c4`. `ext/versions.txt` records the backport to MuPDF 1.27.0.

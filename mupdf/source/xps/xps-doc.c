@@ -232,9 +232,16 @@ xps_drop_page_list(fz_context *ctx, xps_document *doc)
  * Parse the fixed document sequence structure and _rels/.rels to find the start part.
  */
 
+/* SumatraPDF bug #5032: metadata frames carry URL buffers and need a
+ * lower nesting limit than the general XML parser. */
+#define XPS_MAX_METADATA_DEPTH 256
+
 static void
-xps_parse_metadata_imp(fz_context *ctx, xps_document *doc, fz_xml *item, xps_fixdoc *fixdoc)
+xps_parse_metadata_imp(fz_context *ctx, xps_document *doc, fz_xml *item, xps_fixdoc *fixdoc, int depth)
 {
+	if (depth > XPS_MAX_METADATA_DEPTH)
+		fz_throw(ctx, FZ_ERROR_SYNTAX, "too deeply nested xps metadata");
+
 	while (item)
 	{
 		if (fz_xml_is_tag(item, "Relationship"))
@@ -290,7 +297,7 @@ xps_parse_metadata_imp(fz_context *ctx, xps_document *doc, fz_xml *item, xps_fix
 				xps_add_link_target(ctx, doc, name);
 		}
 
-		xps_parse_metadata_imp(ctx, doc, fz_xml_down(item), fixdoc);
+		xps_parse_metadata_imp(ctx, doc, fz_xml_down(item), fixdoc, depth + 1);
 
 		item = fz_xml_next(item);
 	}
@@ -323,7 +330,7 @@ xps_parse_metadata(fz_context *ctx, xps_document *doc, xps_part *part, xps_fixdo
 	xml = fz_parse_xml(ctx, part->data, 0);
 	fz_try(ctx)
 	{
-		xps_parse_metadata_imp(ctx, doc, fz_xml_root(xml), fixdoc);
+		xps_parse_metadata_imp(ctx, doc, fz_xml_root(xml), fixdoc, 0);
 	}
 	fz_always(ctx)
 	{
