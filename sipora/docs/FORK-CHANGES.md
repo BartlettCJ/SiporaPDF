@@ -102,3 +102,4 @@
 - `src/PalmDbReader.cpp` rejects an incomplete PDB record table before reading entries.
 - `src/utils/BitReader.cpp` validates reads and advances without overflowing the bit position.
 - `ext/gumbo-parser/src/parser.c` destroys parse subtrees iteratively without extra allocation. `mupdf/source/fitz/xml.c` bounds Gumbo-to-XML conversion depth and releases the pooled Gumbo tree in bulk.
+- `mupdf/source/html/mobi.c` checks the record table and rejects PalmDOC commands that overrun their text block in MuPDF's registered MOBI handler.
