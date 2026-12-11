@@ -1,4 +1,5 @@
 #include "utils/BaseUtil.h"
+#include "utils/FileUtil.h"
 #include "utils/WinDynCalls.h"
 #include "SiporaInstall.h"
 
@@ -57,6 +58,20 @@ static void TestSiporaIdentity() {
                              "MuPDF 1.27.0\r\n"));
 }
 
+static void TestMissingInstallPath() {
+    GUID guid{};
+    WCHAR name[40]{};
+    utassert(SUCCEEDED(CoCreateGuid(&guid)));
+    utassert(StringFromGUID2(guid, name, dimof(name)));
+    TempStr temp = GetTempFilePathTemp();
+    utassert(temp);
+    TempStr missing = path::JoinTemp(temp, ToUtf8Temp(name), "SiporaPDF");
+    utassert(!dir::Exists(missing));
+    TempStr normalized = path::NormalizeTemp(missing);
+    utassert(IsSiporaInstallPath(normalized));
+    utassert(str::EqI(normalized, missing));
+}
+
 int main(int, char**) {
     printf("Running unit tests\n");
 
@@ -81,6 +96,7 @@ int main(int, char**) {
     WinUtilTest();
     SumatraPDF_UnitTests();
     TestSiporaIdentity();
+    TestMissingInstallPath();
 
     int res = utassert_print_results();
     DestroyTempAllocator();

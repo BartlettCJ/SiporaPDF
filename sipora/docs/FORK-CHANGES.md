@@ -81,7 +81,8 @@
 | src/Version.h | Include SiporaPDF constants while preserving the upstream version macros. |
 | src/libmupdf.def | Export the annotation runner already called by the maintenance viewer. |
 | src/libmupdf.rc | Stamp the DLL's SiporaPDF product metadata. |
-| src/tools/test_util.cpp | Check directory-path validation, names and version formatting. |
+| src/tools/test_util.cpp | Check directory-path validation, missing install paths, names and version formatting. |
+| src/utils/FileUtil.cpp | Keep ordinary-length paths unprefixed when the target does not exist yet. |
 | src/utils/Log.cpp | Namespace and disable the developer pipe by default. |
 | vs2022/SumatraPDF-dll.vcxproj | Build the branded installer with the MuPDF DLL payload. |
 | vs2022/SumatraPDF.sln | Remove the release viewers' shell-extension build dependencies. |
