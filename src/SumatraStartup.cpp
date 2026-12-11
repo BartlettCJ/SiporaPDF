@@ -1366,7 +1366,7 @@ static void RunTestPreviewPipe(const char* filePath) {
         // Launch SumatraPDF.exe with -preview-pipe
         HANDLE hProcess = LaunchSumatraForPreview(pipeName);
         if (!hProcess) {
-            logf("RunTestPreviewPipe: V1 failed to launch SumatraPDF\n");
+            logf("RunTestPreviewPipe: V1 failed to launch SiporaPDF\n");
             resultText.AppendFmt("ERROR: Failed to launch SiporaPDF.exe\n");
             CloseHandle(hPipe);
             str::Free(pipeName);
