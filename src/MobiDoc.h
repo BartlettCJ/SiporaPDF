@@ -17,6 +17,7 @@ struct MobiDoc {
     size_t docTocIndex = 0;
 
     bool multibyte = false;
+    bool isKf8 = false;
     size_t trailersCount = 0;
     size_t imageFirstRec = 0; // 0 if no images
     size_t coverImageRec = 0; // 0 if no cover image
@@ -35,6 +36,7 @@ struct MobiDoc {
     bool LoadImage(size_t imageNo);
     bool LoadForPdbReader(PdbReader* pdbReader);
     bool DecodeExthHeader(const u8* data, size_t dataLen);
+    bool MaybeUseKf8ImagePages();
 
   public:
     str::Str* doc = nullptr;
@@ -46,6 +48,7 @@ struct MobiDoc {
     ByteSlice GetHtmlData() const;
     ByteSlice* GetCoverImage();
     ByteSlice* GetImage(size_t imgRecIndex) const;
+    ByteSlice* GetKf8Image(const char* src, size_t len) const;
     const char* GetFileName() const { return fileName; }
     TempStr GetPropertyTemp(const char* name);
     PdbDocType GetDocType() const { return docType; }

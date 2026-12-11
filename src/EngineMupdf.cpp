@@ -1907,7 +1907,7 @@ static ByteSlice TxtFileToHTML(const char* path) {
 }
 
 static ByteSlice PalmDocToHTML(const char* path) {
-    auto doc = PalmDoc::CreateFromFile(path);
+    AutoDelete doc = PalmDoc::CreateFromFile(path);
     if (!doc) {
         return {};
     }

@@ -1160,6 +1160,10 @@ static void xml_from_gumbo(fz_context *ctx, struct parser *parser, GumboNode *no
 	unsigned int i;
 	const char *tag, *end, *sentinel;
 
+	/* The HTML tree comes from Gumbo and can be deeper than the C stack. */
+	if (parser->depth >= 512)
+		fz_throw(ctx, FZ_ERROR_LIMIT, "HTML nesting is too deep");
+
 	switch (node->type)
 	{
 	case GUMBO_NODE_ELEMENT:
@@ -1218,13 +1222,11 @@ fz_parse_xml_from_html5(fz_context *ctx, fz_buffer *buf)
 	int dofree = 0;
 	unsigned char *s;
 	size_t n;
-	GumboOutput *soup = NULL;
 	GumboOptions opts;
 	struct mem_gumbo mem;
 	static unsigned char empty_string[] = "";
 
 	fz_var(mem.pool);
-	fz_var(soup);
 	fz_var(dofree);
 	fz_var(p);
 
@@ -1267,7 +1269,7 @@ fz_parse_xml_from_html5(fz_context *ctx, fz_buffer *buf)
 		opts.fragment_context = GUMBO_TAG_LAST;
 		opts.fragment_namespace = GUMBO_NAMESPACE_HTML;
 
-		soup = gumbo_parse_with_options(&opts, (const char *)p, strlen(p));
+		GumboOutput *soup = gumbo_parse_with_options(&opts, (const char *)p, strlen(p));
 
 		xml_from_gumbo(ctx, &parser, soup->root);
 
@@ -1285,8 +1287,7 @@ fz_parse_xml_from_html5(fz_context *ctx, fz_buffer *buf)
 	}
 	fz_always(ctx)
 	{
-		if (soup)
-			gumbo_destroy_output(&opts, soup);
+		/* All Gumbo allocations use this pool, including parse errors. */
 		fz_drop_pool(ctx, mem.pool);
 		if (dofree)
 			fz_free(ctx, p);

@@ -158,3 +158,21 @@
 - `ext/jbig2dec/jbig2_image.c` checks the requested height before resizing a bitmap at the same width, following SumatraPDF `ed3163be8f`. `ext/versions.txt` records the guard and matches the version declared by the bundled header.
 - `mupdf/source/xps/xps-doc.c` caps nesting in the metadata walker at 256 levels, following SumatraPDF `3d1747e7c4`. `ext/versions.txt` records the backport to MuPDF 1.27.0.
 - `ext/libdjvu/DataPool.cpp` documents the scoped lock that protects the file-stream reference during copying. The bundled snapshot already carries this change from SumatraPDF `ff546be24e`, equivalent to the protection restored by `29644e330c`. `ext/versions.txt` records the existing fix.
+
+## Ebook parser hardening
+
+- `src/MobiDoc.cpp` validates MOBI headers, EXTH bounds and record indices, and limits PalmDOC and HUFF/CDIC decompression. Initial text allocation is proportional to the available records.
+- `src/PalmDbReader.cpp` rejects an incomplete PDB record table before reading entries.
+- `src/utils/BitReader.cpp` validates reads and advances without overflowing the bit position.
+- `ext/gumbo-parser/src/parser.c` destroys parse subtrees iteratively without extra allocation. `mupdf/source/fitz/xml.c` bounds Gumbo-to-XML conversion depth and releases the pooled Gumbo tree in bulk.
+- `mupdf/source/html/mobi.c` checks the record table and rejects PalmDOC commands that overrun their text block in MuPDF's registered MOBI handler.
+
+## Ebook layout and rendering
+
+- `src/utils/CssParser.cpp` recognizes legacy ebook CSS property names followed by whitespace or comments before the colon. `src/utils/tests/CssParser_ut.cpp` exercises both forms.
+- `src/HtmlFormatter.cpp` advances when a glyph exceeds an empty line, preserving UTF-8 character boundaries. `src/mui/TextRender.cpp` avoids measuring an empty prefix and returns a one-character fit when appropriate.
+- `src/EngineEbook.cpp` synchronizes page element caching and checks page and image lookups.
+- `src/EngineMupdf.cpp` releases the PalmDOC conversion object after copying its HTML.
+- `mupdf/source/html/{html-layout.c,html-imp.h,html-doc.c,epub-doc.c}` count pages by drawn content, excluding trailing margins.
+- `mupdf/source/html/epub-doc.c` puts explicitly non-linear spine items after the reading order and keeps their destinations available.
+- `src/MobiDoc.cpp`, `src/MobiDoc.h` and `src/EbookFormatter.cpp` resolve KF8 image resources and display standalone fixed-layout image books using the legacy MOBI paginator.

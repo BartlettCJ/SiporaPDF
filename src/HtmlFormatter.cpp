@@ -362,12 +362,10 @@ void HtmlFormatter::DumpLineDebugInfo() {
 // Redistribute extra space in the line equally among the spaces
 void HtmlFormatter::JustifyLineBoth() {
     float extraSpaceDxTotal = pageDx - currX;
-#ifdef DEBUG
-    if (extraSpaceDxTotal < 0.f) DumpLineDebugInfo();
-#endif
-    ReportIf(extraSpaceDxTotal < 0.f);
-
     LayoutLeftStartingAt(0.f);
+    if (extraSpaceDxTotal < 0.f) {
+        return;
+    }
     size_t spaces = 0;
     bool endsWithSpace = false;
     for (DrawInstr& i : currLineInstr) {
@@ -760,24 +758,39 @@ void HtmlFormatter::EmitTextRun(const char* s, const char* end) {
                     lenThatFits = lenTmp;
                 }
             }
-        } else {
-            // make a new line when current line is fullfilled
+        }
+        // Leave surrogate pairs intact when choosing the end of the line.
+        if (lenThatFits > 0 && IS_HIGH_SURROGATE(buf[lenThatFits - 1])) {
+            lenThatFits--;
+        }
+        if (lenThatFits == 0 && currX != NewLineX()) {
             FlushCurrLine(false);
             continue;
+        }
+        if (lenThatFits == 0) {
+            // A glyph can be wider than an empty line. Emit it to make progress.
+            lenThatFits = strLen >= 2 && IS_SURROGATE_PAIR(buf[0], buf[1]) ? 2 : 1;
         }
 
         textMeasure->SetFont(CurrFont());
         bbox = ToGdipRectF(textMeasure->Measure(buf, lenThatFits));
-        ReportIf(bbox.dx > pageDx);
-        // s is UTF-8 and buf is UTF-16, so one
-        // WCHAR doesn't always equal one char
-        // TODO: this usually fails for non-BMP characters (i.e. hardly ever)
-        for (size_t i = lenThatFits; i > 0; i--) {
-            lenThatFits += buf[i - 1] < 0x80 ? 0 : buf[i - 1] < 0x800 ? 1 : 2;
+        // Map the measured UTF-16 prefix back to its UTF-8 bytes. The
+        // measurement omits soft hyphens, which remain in the original text.
+        const char* split = s;
+        size_t units = 0;
+        while (split < end && units < lenThatFits) {
+            const char* first = split++;
+            while (split < end && ((u8)*split & 0xc0) == 0x80) {
+                split++;
+            }
+            if (split - first == 2 && (u8)first[0] == 0xc2 && (u8)first[1] == 0xad) {
+                continue;
+            }
+            units += split - first == 4 ? 2 : 1;
         }
-        AppendInstr(DrawInstr::Str(s, lenThatFits, bbox, dirRtl));
+        AppendInstr(DrawInstr::Str(s, split - s, bbox, dirRtl));
         currX += bbox.dx;
-        s += lenThatFits;
+        s = split;
     }
 }
 

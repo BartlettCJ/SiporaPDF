@@ -184,6 +184,16 @@ static void Test08() {
     utassert(!ok);
 }
 
+static void TestPropertyNameSpacing() {
+    const char* css = "color \t : red; color/* comment */: blue";
+    CssPullParser parser(css, str::Len(css));
+    const CssProperty* prop = parser.NextProperty();
+    utassert(prop && Css_Color == prop->type && IsPropVal(prop, "red"));
+    prop = parser.NextProperty();
+    utassert(prop && Css_Color == prop->type && IsPropVal(prop, "blue"));
+    utassert(!parser.NextProperty());
+}
+
 void CssParser_UnitTests() {
     Test01();
     Test02();
@@ -193,4 +203,5 @@ void CssParser_UnitTests() {
     Test06();
     Test07();
     Test08();
+    TestPropertyNameSpacing();
 }

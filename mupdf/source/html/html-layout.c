@@ -3242,6 +3242,40 @@ fz_layout_html(fz_context *ctx, fz_html *html, float w, float h, float em)
 #endif
 }
 
+/* Count drawn content, excluding trailing margins that would add a blank page. */
+static float
+html_content_bottom(fz_html_box *box)
+{
+	float bottom = 0;
+	for (; box; box = box->next)
+	{
+		if (box->type == BOX_FLOW)
+			bottom = fz_max(bottom, box->s.layout.b);
+		else if (fz_html_box_has_boxes(box))
+		{
+			float padding = box->u.block.padding[B] + box->u.block.border[B];
+			if (padding > 0 || box->style->background_color.a > 0)
+				bottom = fz_max(bottom, box->s.layout.b + padding);
+		}
+		if (box->down)
+			bottom = fz_max(bottom, html_content_bottom(box->down));
+	}
+	return bottom;
+}
+
+int
+fz_html_count_laid_out_pages(fz_context *ctx, fz_html *html)
+{
+	float pages;
+	if (html->page_h <= 0)
+		return 1;
+	/* Absorb roundoff at the page boundary. */
+	pages = ceilf((html_content_bottom(html->tree.root) - 0.01f) / html->page_h);
+	if (pages >= INT_MAX)
+		fz_throw(ctx, FZ_ERROR_LIMIT, "HTML page count is too large");
+	return pages > 1 ? (int)pages : 1;
+}
+
 /* === DRAW === */
 
 typedef struct

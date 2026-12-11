@@ -24,6 +24,9 @@
 #include "utils/Log.h"
 
 constexpr size_t kInvalidSize = (size_t)-1;
+constexpr size_t kMaxMobiTextSize = 256 * 1024 * 1024;
+// PalmDOC and HUFF/CDIC text records usually expand to 4 KiB.
+constexpr size_t kMaxMobiRecordOutput = 64 * 1024;
 
 // Parse mobi format http://wiki.mobileread.com/wiki/MOBI
 #define COMPRESSION_NONE 1
@@ -124,33 +127,41 @@ static_assert(kMobiHeaderLen == sizeof(MobiHeader), "wrong size of MobiHeader st
 // Returns false on decoding errors
 static bool PalmdocUncompress(const u8* src, size_t srcLen, str::Str& dst) {
     const u8* srcEnd = src + srcLen;
+    const size_t start = dst.size();
+    const size_t limit = std::min(start + kMaxMobiRecordOutput, kMaxMobiTextSize);
     while (src < srcEnd) {
         u8 c = *src++;
+        size_t remaining = limit - dst.size();
         if ((c >= 1) && (c <= 8)) {
-            if (src + c > srcEnd) {
+            if (c > (size_t)(srcEnd - src) || c > remaining || !dst.Append(src, c)) {
                 return false;
             }
-            dst.Append(src, c);
             src += c;
         } else if (c < 128) {
-            dst.AppendChar((char)c);
+            if (remaining == 0 || !dst.AppendChar((char)c)) {
+                return false;
+            }
         } else if (c < 192) {
-            if (src + 1 > srcEnd) {
+            if (src == srcEnd) {
                 return false;
             }
             u16 c2 = (c << 8) | (u8)*src++;
             u16 back = (c2 >> 3) & 0x07ff;
-            if (back > dst.size() || 0 == back) {
+            u8 count = (c2 & 7) + 3;
+            if (back == 0 || back > dst.size() - start || count > remaining) {
                 return false;
             }
-            for (u8 n = (c2 & 7) + 3; n > 0; n--) {
+            for (u8 n = count; n > 0; n--) {
                 char ctmp = dst.at(dst.size() - back);
-                dst.AppendChar(ctmp);
+                if (!dst.AppendChar(ctmp)) {
+                    return false;
+                }
             }
         } else {
-            // c >= 192
-            dst.AppendChar(' ');
-            dst.AppendChar((char)(c ^ 0x80));
+            char pair[] = {' ', (char)(c ^ 0x80)};
+            if (remaining < sizeof(pair) || !dst.Append(pair, sizeof(pair))) {
+                return false;
+            }
         }
     }
 
@@ -191,6 +202,9 @@ static_assert(kCdicHeaderLen == sizeof(CdicHeader), "wrong size of CdicHeader st
 #define kHuffRecordLen (kHuffHeaderLen + 2 * kCacheDataLen + 2 * kBaseTableDataLen)
 
 #define kCdicsMax 32
+constexpr int kMaxHuffDepth = 20;
+constexpr int kMaxHuffRecordSteps = 1024 * 1024;
+constexpr int kMaxHuffBookSteps = 64 * kMaxHuffRecordSteps;
 
 class HuffDicDecompressor {
     u32 cacheTable[kCacheItemCount]{};
@@ -203,7 +217,12 @@ class HuffDicDecompressor {
 
     u32 codeLength = 0;
 
-    Vec<u32> recursionGuard;
+    size_t outputLimit = 0;
+    int recordStepsLeft = 0;
+    int bookStepsLeft = kMaxHuffBookSteps;
+
+    bool DecodeBits(u8* src, size_t srcSize, str::Str& dst, int depth);
+    bool DecodeOne(u32 code, str::Str& dst, int depth);
 
   public:
     HuffDicDecompressor();
@@ -211,19 +230,27 @@ class HuffDicDecompressor {
     bool SetHuffData(u8* huffData, size_t huffDataLen);
     bool AddCdicData(u8* cdicData, u32 cdicDataLen);
     bool Decompress(u8* src, size_t srcSize, str::Str& dst);
-    bool DecodeOne(u32 code, str::Str& dst);
+    bool WorkLimitReached() const { return bookStepsLeft == 0; }
 };
 
 HuffDicDecompressor::HuffDicDecompressor() {}
 
-bool HuffDicDecompressor::DecodeOne(u32 code, str::Str& dst) {
-    u16 dict = (u16)(code >> codeLength);
+bool HuffDicDecompressor::DecodeOne(u32 code, str::Str& dst, int depth) {
+    if (recordStepsLeft == 0 || WorkLimitReached()) {
+        return false;
+    }
+    --recordStepsLeft;
+    --bookStepsLeft;
+    u32 dict = code >> codeLength;
     if (dict >= dictsCount) {
         logf("invalid dict value\n");
         return false;
     }
-    code &= ((1 << (codeLength)) - 1);
-    u16 offset = UInt16BE(dicts[dict] + code * 2);
+    u32 slot = (code & ((1u << codeLength) - 1)) * 2;
+    if (slot + 2 > dictSize[dict]) {
+        return false;
+    }
+    u16 offset = UInt16BE(dicts[dict] + slot);
 
     if ((u32)offset + 2 > dictSize[dict]) {
         logf("invalid offset\n");
@@ -237,38 +264,36 @@ bool HuffDicDecompressor::DecodeOne(u32 code, str::Str& dst) {
     }
 
     if (!(symLen & 0x8000)) {
-        if (recursionGuard.Contains(code)) {
-            logf("infinite recursion\n");
+        if (depth >= kMaxHuffDepth) {
+            logf("HUFF/CDIC nesting limit reached\n");
             return false;
         }
-        recursionGuard.Append(code);
-        if (!Decompress(p, symLen, dst)) {
-            return false;
-        }
-        recursionGuard.Pop();
-    } else {
-        symLen &= 0x7fff;
-        if (symLen > 127) {
-            logf("symLen too big\n");
-            return false;
-        }
-        dst.Append((char*)p, symLen);
+        return DecodeBits(p, symLen, dst, depth + 1);
     }
-    return true;
+    symLen &= 0x7fff;
+    if (symLen > 127 || symLen > outputLimit - dst.size()) {
+        return false;
+    }
+    return dst.Append(p, symLen);
 }
 
 bool HuffDicDecompressor::Decompress(u8* src, size_t srcSize, str::Str& dst) {
+    outputLimit = std::min(dst.size() + kMaxMobiRecordOutput, kMaxMobiTextSize);
+    recordStepsLeft = kMaxHuffRecordSteps;
+    return DecodeBits(src, srcSize, dst, 0);
+}
+
+bool HuffDicDecompressor::DecodeBits(u8* src, size_t srcSize, str::Str& dst, int depth) {
     u32 bitsConsumed = 0;
     u32 bits = 0;
 
     BitReader br(src, srcSize);
 
     for (;;) {
-        if (bitsConsumed > br.BitsLeft()) {
+        if (!br.Eat(bitsConsumed)) {
             logf("not enough data\n");
             return false;
         }
-        br.Eat(bitsConsumed);
         if (0 == br.BitsLeft()) {
             break;
         }
@@ -303,7 +328,7 @@ bool HuffDicDecompressor::Decompress(u8* src, size_t srcSize, str::Str& dst) {
             code = baseTable[codeLen * 2 - 1] - (bits >> (32 - codeLen));
         }
 
-        if (!DecodeOne(code, dst)) {
+        if (codeLen > br.BitsLeft() || !DecodeOne(code, dst, depth)) {
             return false;
         }
         bitsConsumed = codeLen;
@@ -375,11 +400,8 @@ bool HuffDicDecompressor::AddCdicData(u8* cdicData, u32 cdicDataLen) {
     }
     u32 hdrLen = UInt32BE(cdicData + 4);
     u32 codeLen = UInt32BE(cdicData + 12);
-    if (0 == codeLength) {
-        codeLength = codeLen;
-    } else {
-        ReportIf(codeLen != codeLength);
-        codeLength = std::min(codeLength, codeLen);
+    if (codeLen == 0 || codeLen > 16 || (codeLength && codeLen != codeLength)) {
+        return false;
     }
     ReportIf(hdrLen != kCdicHeaderLen);
     if (hdrLen != kCdicHeaderLen) {
@@ -387,10 +409,11 @@ bool HuffDicDecompressor::AddCdicData(u8* cdicData, u32 cdicDataLen) {
     }
     u32 size = cdicDataLen - hdrLen;
 
-    u32 maxSize = 2u * (1u << codeLength);
-    if (maxSize >= size) {
+    u32 tableSize = 2u * (1u << codeLen);
+    if (tableSize > size) {
         return false;
     }
+    codeLength = codeLen;
     dicts[dictsCount] = cdicData + hdrLen;
     dictSize[dictsCount] = size;
     ++dictsCount;
@@ -511,17 +534,17 @@ bool MobiDoc::ParseHeader() {
             return false;
         }
     }
-    docRecCount = palmDocHdr.recordsCount;
-    if (docRecCount == pdbReader->GetRecordCount()) {
-        // catch the case where a broken document has an off-by-one error
-        // cf. https://code.google.com/p/sumatrapdf/issues/detail?id=2529
-        docRecCount--;
+    // Text records start at 1. Some books include the header in their count.
+    const size_t recordCount = pdbReader->GetRecordCount();
+    docRecCount = std::min((size_t)palmDocHdr.recordsCount, recordCount - 1);
+    if (palmDocHdr.uncompressedDocSize > kMaxMobiTextSize) {
+        return false;
     }
     docUncompressedSize = palmDocHdr.uncompressedDocSize;
 
     if (kPalmDocHeaderLen == recSize) {
         // TODO: calculate imageFirstRec / imagesCount
-        return PdbDocType::Mobipocket != docType;
+        return docType != PdbDocType::Mobipocket && compressionType != COMPRESSION_HUFF;
     }
     if (kPalmDocHeaderLen + kMobiHeaderMinLen > recSize) {
         logf("not enough data for decoding MobiHeader\n");
@@ -531,7 +554,13 @@ bool MobiDoc::ParseHeader() {
 
     MobiHeader mobiHdr;
     size_t mobiDataLen = recSize - kPalmDocHeaderLen;
-    DecodeMobiDocHeader(firstRecData + kPalmDocHeaderLen, mobiDataLen, &mobiHdr);
+    const u8* mobiData = firstRecData + kPalmDocHeaderLen;
+    size_t headerLen = UInt32BE(mobiData + 4);
+    if (headerLen < kMobiHeaderMinLen || headerLen > mobiDataLen) {
+        logf("Invalid MOBI header length\n");
+        return false;
+    }
+    DecodeMobiDocHeader(mobiData, headerLen, &mobiHdr);
     if (!str::EqN("MOBI", mobiHdr.id, 4)) {
         logf("MobiHeader.id is not 'MOBI'\n");
         return false;
@@ -545,19 +574,16 @@ bool MobiDoc::ParseHeader() {
         str::Free(v);
     }
     textEncoding = mobiHdr.textEncoding;
+    isKf8 = mobiHdr.mobiFormatVersion == 8;
 
-    if (pdbReader->GetRecordCount() > mobiHdr.imageFirstRec) {
+    if (recordCount > mobiHdr.imageFirstRec) {
         imageFirstRec = mobiHdr.imageFirstRec;
         if (0 == imageFirstRec) {
             // I don't think this should ever happen but I've seen it
             imagesCount = 0;
         } else {
-            imagesCount = pdbReader->GetRecordCount() - imageFirstRec;
+            imagesCount = recordCount - imageFirstRec;
         }
-    }
-    if (kPalmDocHeaderLen + (size_t)mobiHdr.hdrLen > recSize) {
-        logf("MobiHeader too big\n");
-        return false;
     }
 
     bool hasExtraFlags = (mobiHdr.hdrLen >= 228); // TODO: also only if mobiFormatVersion >= 5?
@@ -573,8 +599,13 @@ bool MobiDoc::ParseHeader() {
     }
 
     if (COMPRESSION_HUFF == compressionType) {
-        ReportIf(PdbDocType::Mobipocket != docType);
-        rec = pdbReader->GetRecord(mobiHdr.huffmanFirstRec);
+        size_t firstHuff = mobiHdr.huffmanFirstRec;
+        size_t huffCount = mobiHdr.huffmanRecCount;
+        if (docType != PdbDocType::Mobipocket || firstHuff == 0 || firstHuff >= recordCount ||
+            huffCount < 2 || huffCount > recordCount - firstHuff || huffCount - 1 > kCdicsMax) {
+            return false;
+        }
+        rec = pdbReader->GetRecord(firstHuff);
         size_t huffRecSize = rec.size();
         u8* recData = rec.data();
         if (!recData) {
@@ -585,14 +616,8 @@ bool MobiDoc::ParseHeader() {
         if (!huffDic->SetHuffData((u8*)recData, huffRecSize)) {
             return false;
         }
-        size_t cdicsCount = mobiHdr.huffmanRecCount - 1;
-        if (cdicsCount > kCdicsMax) {
-            logf("MobiDoc::ParseHeader: cdicsCount: %d, kCdicsMax: %d\n", (int)cdicsCount, kCdicsMax);
-            ReportDebugIf(true);
-            return false;
-        }
-        for (size_t i = 0; i < cdicsCount; i++) {
-            rec = pdbReader->GetRecord(mobiHdr.huffmanFirstRec + 1 + i);
+        for (size_t i = 1; i < huffCount; i++) {
+            rec = pdbReader->GetRecord(firstHuff + i);
             recData = rec.data();
             huffRecSize = rec.size();
             if (!recData) {
@@ -608,8 +633,7 @@ bool MobiDoc::ParseHeader() {
     }
 
     if ((mobiHdr.exthFlags & 0x40)) {
-        u32 offset = kPalmDocHeaderLen + mobiHdr.hdrLen;
-        DecodeExthHeader(firstRecData + offset, recSize - offset);
+        DecodeExthHeader(mobiData + headerLen, mobiDataLen - headerLen);
     }
 
     LoadImages();
@@ -625,17 +649,17 @@ bool MobiDoc::DecodeExthHeader(const u8* data, size_t dataLen) {
     d.Skip(4);
     u32 hdrLen = d.UInt32();
     u32 count = d.UInt32();
-    if (hdrLen > dataLen) {
+    if (hdrLen < 12 || hdrLen > dataLen || count > (hdrLen - 12) / 8) {
         return false;
     }
 
     for (u32 i = 0; i < count; i++) {
-        if (d.Offset() > dataLen - 8) {
+        if (d.Offset() > hdrLen - 8) {
             return false;
         }
         u32 type = d.UInt32();
         u32 length = d.UInt32();
-        if (length < 8 || length > dataLen - d.Offset() + 8) {
+        if (length < 8 || length - 8 > hdrLen - d.Offset()) {
             return false;
         }
         d.Skip(length - 8);
@@ -658,9 +682,12 @@ bool MobiDoc::DecodeExthHeader(const u8* data, size_t dataLen) {
                 prop = kPropCopyright;
                 break;
             case 201:
-                if (length == 12 && imageFirstRec) {
+                if (length == 12 && imagesCount) {
                     d.Unskip(4);
-                    coverImageRec = imageFirstRec + d.UInt32();
+                    u32 coverOffset = d.UInt32();
+                    if (coverOffset < imagesCount) {
+                        coverImageRec = imageFirstRec + coverOffset;
+                    }
                 }
                 continue;
             case 503:
@@ -742,6 +769,10 @@ void MobiDoc::LoadImages() {
         return;
     }
     images = AllocArray<ByteSlice>(imagesCount);
+    if (!images) {
+        imagesCount = 0;
+        return;
+    }
 
     for (size_t i = 0; i < imagesCount; i++) {
         if (!LoadImage(i)) {
@@ -774,6 +805,105 @@ ByteSlice* MobiDoc::GetCoverImage() {
         return nullptr;
     }
     return &images[imageNo];
+}
+
+// KF8 uses base-32 resource indices in image URIs.
+static size_t KindleEmbedIndex(const char* src, size_t len) {
+    constexpr char prefix[] = "kindle:embed:";
+    constexpr size_t prefixLen = sizeof(prefix) - 1;
+    if (len <= prefixLen || !str::EqNI(src, prefix, prefixLen)) {
+        return 0;
+    }
+    size_t index = 0;
+    for (size_t i = prefixLen; i < len && src[i] != '?'; ++i) {
+        char c = src[i];
+        unsigned digit;
+        if (c >= '0' && c <= '9') {
+            digit = c - '0';
+        } else if (c >= 'A' && c <= 'V') {
+            digit = c - 'A' + 10;
+        } else if (c >= 'a' && c <= 'v') {
+            digit = c - 'a' + 10;
+        } else {
+            return 0;
+        }
+        // A Palm database can contain at most 65535 records.
+        if (index > (65535u - digit) / 32) {
+            return 0;
+        }
+        index = index * 32 + digit;
+    }
+    return index;
+}
+
+ByteSlice* MobiDoc::GetKf8Image(const char* src, size_t len) const {
+    return isKf8 ? GetImage(KindleEmbedIndex(src, len)) : nullptr;
+}
+
+bool MobiDoc::MaybeUseKf8ImagePages() {
+    if (!isKf8 || imagesCount < 2 || compressionType == COMPRESSION_UNSUPPORTED_DRM) {
+        return false;
+    }
+
+    Vec<size_t> pages;
+    ByteSlice* cover = GetCoverImage();
+    if (!doc->IsEmpty()) {
+        bool viewport = false;
+        HtmlPullParser parser(doc->AsByteSlice());
+        HtmlToken* tag;
+        while ((tag = parser.Next()) && !tag->IsError()) {
+            if (tag->IsEndTag() || !tag->IsTag()) {
+                continue;
+            }
+            if (tag->tag == Tag_Meta) {
+                AttrInfo* name = tag->GetAttrByName("name");
+                viewport |= name && name->ValIs("viewport");
+            } else if (tag->tag == Tag_Img) {
+                if (tag->GetAttrByName("recindex")) {
+                    return false;
+                }
+                AttrInfo* src = tag->GetAttrByName("src");
+                size_t index = src ? KindleEmbedIndex(src->val, src->valLen) : 0;
+                ByteSlice* image = GetImage(index);
+                if (image && image != cover) {
+                    pages.Append(index);
+                }
+            }
+        }
+        if (!viewport) {
+            return false;
+        }
+    } else {
+        // Some image-only KF8 files have no usable text section. Their page
+        // images are in record order, alongside smaller thumbnails.
+        size_t largest = 0;
+        for (size_t i = 0; i < imagesCount; ++i) {
+            largest = std::max(largest, images[i].size());
+        }
+        for (size_t i = 0; i < imagesCount; ++i) {
+            const ByteSlice& image = images[i];
+            if (&image != cover && !image.empty() && image.size() >= largest / 8) {
+                Kind kind = GuessFileTypeFromContent(image);
+                if (kind == kindFileJpeg || kind == kindFilePng || kind == kindFileGif) {
+                    pages.Append(i + 1);
+                }
+            }
+        }
+    }
+    if (pages.size() < (cover ? 1u : 2u)) {
+        return false;
+    }
+
+    doc->Reset();
+    doc->Append("<html><body>");
+    for (size_t i = 0; i < pages.size(); ++i) {
+        if (i > 0) {
+            doc->Append("<mbp:pagebreak/>");
+        }
+        doc->AppendFmt("<img recindex=\"%u\"/>", (unsigned)pages[i]);
+    }
+    doc->Append("</body></html>");
+    return true;
 }
 
 // each record can have extra data at the end, which we must discard
@@ -825,8 +955,7 @@ bool MobiDoc::LoadDocRecordIntoBuffer(size_t recNo, str::Str& strOut) {
     }
 
     if (COMPRESSION_NONE == compressionType) {
-        strOut.Append((const char*)recData, recSize);
-        return true;
+        return recSize <= kMaxMobiTextSize - strOut.size() && strOut.Append(recData, recSize);
     }
     if (COMPRESSION_PALM == compressionType) {
         bool ok = PalmdocUncompress(recData, recSize, strOut);
@@ -845,12 +974,11 @@ bool MobiDoc::LoadDocRecordIntoBuffer(size_t recNo, str::Str& strOut) {
     if (COMPRESSION_UNSUPPORTED_DRM == compressionType) {
         // ensure a single blank page
         if (1 == recNo) {
-            strOut.Append("&nbsp;");
+            return strOut.Append("&nbsp;");
         }
         return true;
     }
 
-    CrashMe();
     return false;
 }
 
@@ -861,11 +989,25 @@ bool MobiDoc::LoadForPdbReader(PdbReader* pdbReader) {
     }
 
     ReportIf(doc != nullptr);
-    doc = new str::Str(docUncompressedSize);
+    // Use actual compressed sizes to limit the allocation hinted by the header.
+    constexpr size_t kReserveExpansion = 8;
+    size_t rawSize = 0;
+    for (size_t i = 1; i <= docRecCount; i++) {
+        rawSize += pdbReader->GetRecord(i).size();
+    }
+    size_t reserve = std::min(rawSize, kMaxMobiTextSize / kReserveExpansion) * kReserveExpansion;
+    doc = new str::Str(std::min(docUncompressedSize, reserve));
     size_t nFailed = 0;
     for (size_t i = 1; i <= docRecCount; i++) {
+        size_t start = doc->size();
         if (!LoadDocRecordIntoBuffer(i, *doc)) {
+            if (doc->size() > start) {
+                doc->RemoveAt(start, doc->size() - start);
+            }
             nFailed++;
+        }
+        if (huffDic && huffDic->WorkLimitReached()) {
+            return false;
         }
     }
 
@@ -874,7 +1016,8 @@ bool MobiDoc::LoadForPdbReader(PdbReader* pdbReader) {
     // is detected.
     // Figure out if this is a bug in my decoding.
     if (nFailed > docRecCount / 2) {
-        return false;
+        doc->Reset();
+        return MaybeUseKf8ImagePages();
     }
 
     // replace unexpected \0 with spaces
@@ -891,6 +1034,7 @@ bool MobiDoc::LoadForPdbReader(PdbReader* pdbReader) {
             doc->Append(docUtf8);
         }
     }
+    MaybeUseKf8ImagePages();
     return true;
 }
 

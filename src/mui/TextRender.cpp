@@ -505,38 +505,28 @@ ITextRender* CreateTextRender(TextRenderMethod method, Graphics* gfx, int dx, in
 // a smarter approach is possible, but this usually only does 3 MeasureText
 // calls, so it's not that bad
 size_t StringLenForWidth(ITextRender* textMeasure, const WCHAR* s, size_t len, float dx) {
+    if (len == 0 || dx <= 0.f) {
+        return 0;
+    }
     RectF r = textMeasure->Measure(s, len);
     if (r.dx <= dx) {
         return len;
     }
     // make the best guess of the length that fits
-    size_t n = (size_t)((dx / r.dx) * (float)len);
-    ReportIf(n > len);
+    size_t n = std::clamp((size_t)((dx / r.dx) * (float)len), (size_t)1, len);
     r = textMeasure->Measure(s, n);
-    // find the length len of s that fits within dx iff width of len+1 exceeds dx
-    int dir = 1; // increasing length
     if (r.dx > dx) {
-        dir = -1; // decreasing length
-    }
-    while (n > 1) {
-        n += dir;
-        r = textMeasure->Measure(s, n);
-        if (1 == dir) {
-            // if advancing length, we know that previous string did fit, so if
-            // the new one doesn't fit, the previous length was the right one
-            if (r.dx > dx) {
-                return n - 1;
-            }
-        } else {
-            // if decreasing length, we know that previous string didn't fit, so if
-            // the one one fits, it's of the correct length
-            if (r.dx < dx) {
+        while (--n > 0) {
+            if (textMeasure->Measure(s, n).dx <= dx) {
                 return n;
             }
         }
+        return 0;
     }
-    // even a single char is longer than available space
-    return 0;
+    while (n < len && textMeasure->Measure(s, n + 1).dx <= dx) {
+        n++;
+    }
+    return n;
 }
 
 // TODO: not quite sure why spaceDx1 != spaceDx2, using spaceDx2 because

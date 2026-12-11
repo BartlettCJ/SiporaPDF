@@ -202,14 +202,15 @@ GetNextProperty:
     const char* name = currPos;
     // skip identifier
     while (currPos < end && !str::IsWs(*currPos) && *currPos != ':' && *currPos != ';' && *currPos != '{' &&
-           *currPos != '}') {
+           *currPos != '}' && !(end - currPos >= 2 && currPos[0] == '/' && currPos[1] == '*')) {
         currPos++;
     }
+    const char* nameEnd = currPos;
     SkipWsAndComments(currPos, end);
     if (currPos == end || *currPos != ':') {
         goto GetNextProperty;
     }
-    prop.type = FindCssProp(name, currPos - name);
+    prop.type = FindCssProp(name, nameEnd - name);
     currPos++;
     SkipWsAndComments(currPos, end);
 

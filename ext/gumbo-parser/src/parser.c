@@ -2345,13 +2345,10 @@ static bool handle_after_head(GumboParser* parser, GumboToken* token) {
   }
 }
 
-static void destroy_node(GumboParser* parser, GumboNode* node) {
+static void destroy_node_contents(GumboParser* parser, GumboNode* node) {
   switch (node->type) {
     case GUMBO_NODE_DOCUMENT: {
       GumboDocument* doc = &node->v.document;
-      for (unsigned int i = 0; i < doc->children.length; ++i) {
-        destroy_node(parser, doc->children.data[i]);
-      }
       gumbo_parser_deallocate(parser, (void*) doc->children.data);
       gumbo_parser_deallocate(parser, (void*) doc->name);
       gumbo_parser_deallocate(parser, (void*) doc->public_identifier);
@@ -2363,9 +2360,6 @@ static void destroy_node(GumboParser* parser, GumboNode* node) {
         gumbo_destroy_attribute(parser, node->v.element.attributes.data[i]);
       }
       gumbo_parser_deallocate(parser, node->v.element.attributes.data);
-      for (unsigned int i = 0; i < node->v.element.children.length; ++i) {
-        destroy_node(parser, node->v.element.children.data[i]);
-      }
       gumbo_parser_deallocate(parser, node->v.element.children.data);
       break;
     case GUMBO_NODE_TEXT:
@@ -2376,6 +2370,30 @@ static void destroy_node(GumboParser* parser, GumboNode* node) {
       break;
   }
   gumbo_parser_deallocate(parser, node);
+}
+
+static void destroy_node(GumboParser* parser, GumboNode* root) {
+  GumboNode* node = root;
+  while (node) {
+    GumboVector* children = NULL;
+    if (node->type == GUMBO_NODE_DOCUMENT) {
+      children = &node->v.document.children;
+    } else if (node->type == GUMBO_NODE_ELEMENT ||
+               node->type == GUMBO_NODE_TEMPLATE) {
+      children = &node->v.element.children;
+    }
+    if (children && children->length) {
+      // Unlink the last child before descending. The parent link is the
+      // return path, so teardown needs neither recursion nor allocation.
+      GumboNode* child = children->data[--children->length];
+      child->parent = node;
+      node = child;
+    } else {
+      GumboNode* parent = node == root ? NULL : node->parent;
+      destroy_node_contents(parser, node);
+      node = parent;
+    }
+  }
 }
 
 // http://www.whatwg.org/specs/web-apps/current-work/complete/tokenization.html#parsing-main-inbody

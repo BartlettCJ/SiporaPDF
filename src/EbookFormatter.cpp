@@ -100,13 +100,14 @@ void MobiFormatter::HandleTagImg(HtmlToken* t) {
     }
     bool needAlt = true;
     AttrInfo* attr = t->GetAttrByName("recindex");
-    if (attr) {
-        int n;
-        if (str::Parse(attr->val, attr->valLen, "%d", &n)) {
-            ByteSlice* img = doc->GetImage(n);
-            needAlt = !img || !EmitImage(img);
-        }
+    ByteSlice* img = nullptr;
+    int index;
+    if (attr && str::Parse(attr->val, attr->valLen, "%d", &index)) {
+        img = doc->GetImage(index);
+    } else if ((attr = t->GetAttrByName("src")) != nullptr) {
+        img = doc->GetKf8Image(attr->val, attr->valLen);
     }
+    needAlt = !img || !EmitImage(img);
     if (needAlt && (attr = t->GetAttrByName("alt")) != nullptr) {
         HandleText(attr->val, attr->valLen);
     }

@@ -175,13 +175,6 @@ epub_parse_encryption(fz_context *ctx, epub_document *doc, fz_xml *root)
 
 static fz_html *epub_get_laid_out_html(fz_context *ctx, epub_document *doc, epub_chapter *ch);
 
-static int count_laid_out_pages(fz_html *html)
-{
-	if (html->tree.root->s.layout.b > 0)
-		return ceilf(html->tree.root->s.layout.b / html->page_h);
-	return 1;
-}
-
 static void
 invalidate_accelerator(fz_context *ctx, epub_accelerator *acc)
 {
@@ -407,7 +400,7 @@ static void
 accelerate_chapter(fz_context *ctx, epub_document *doc, epub_chapter *ch, fz_html *html)
 {
 	epub_accelerator *acc = doc->accel;
-	int p = count_laid_out_pages(html);
+	int p = fz_html_count_laid_out_pages(ctx, html);
 
 	if (ch->number < acc->num_chapters)
 	{
@@ -1048,12 +1041,16 @@ epub_parse_header(fz_context *ctx, epub_document *doc)
 
 		doc->spine = NULL;
 		tailp = &doc->spine;
-		itemref = fz_xml_find_down(spine, "itemref");
 		i = 0;
-		while (itemref)
+		/* Keep non-linear content available to links after the reading order. */
+		for (int pass = 0; pass < 2; ++pass)
 		{
-			if (path_from_idref(s, manifest, base_uri, fz_xml_att(itemref, "idref"), sizeof s))
+			for (itemref = fz_xml_find_down(spine, "itemref"); itemref; itemref = fz_xml_find_next(itemref, "itemref"))
 			{
+				const char *linear = fz_xml_att(itemref, "linear");
+				int non_linear = linear && !strcmp(linear, "no");
+				if (non_linear != pass || !path_from_idref(s, manifest, base_uri, fz_xml_att(itemref, "idref"), sizeof s))
+					continue;
 				fz_try(ctx)
 				{
 					*tailp = epub_load_chapter(ctx, doc, s, i);
@@ -1068,7 +1065,6 @@ epub_parse_header(fz_context *ctx, epub_document *doc)
 					fz_warn(ctx, "ignoring chapter %s", s);
 				}
 			}
-			itemref = fz_xml_find_next(itemref, "itemref");
 		}
 	}
 	fz_always(ctx)
