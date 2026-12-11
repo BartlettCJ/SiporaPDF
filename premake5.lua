@@ -351,6 +351,15 @@ workspace "SumatraPDF"
     includedirs { "ext/libwebp" }
     libwebp_files()
 
+  project "jxldec"
+    kind "StaticLib"
+    language "C"
+    optimized_conf()
+    optimize "Speed"
+    defines { "_CRT_SECURE_NO_WARNINGS" }
+    disablewarnings { "4018", "4100", "4127", "4204", "4244", "4245", "4267", "4389", "4456", "4701", "4702", "4996" }
+    files { "ext/jxldec/jxl.c", "ext/jxldec/jxl.h" }
+
   -- ARGS = "-Isrc\libdav1d_entrypoint.a.p" "-Isrc" "-I..\src" "-I." "-I.." "-Iinclude\dav1d" "-I..\include\dav1d" "-Iinclude" "-I..\include" "-I..\include\compat\msvc" "-DNDEBUG" "/MD" "/nologo" "/showIncludes" "/utf-8" "/W3" "/O2" "/Gw" "-D_POSIX_C_SOURCE=200112L" "-wd4028" "-wd4090" "-wd4996" "/Fdsrc\libdav1d_entrypoint.a.p\thread_task.c.pdb"
 
   -- for asm files
@@ -726,6 +735,11 @@ workspace "SumatraPDF"
     includedirs { "src", "ext/lzma/C" }
     includedirs { "ext/libheif/libheif/api", "ext/libwebp/src", "ext/dav1d/include", "ext/unarr", "mupdf/include" }
     utils_files()
+    files { "src/SiporaJxlReader.*" }
+    links { "jxldec" }
+    filter "files:src/SiporaJxlReader.cpp"
+      includedirs { "ext/jxldec" }
+    filter {}
 
   ---- executables
 

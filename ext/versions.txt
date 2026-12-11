@@ -24,6 +24,11 @@ libjpeg-turbo   1.3.1      2014-04-20
 libarchive      3.8.11     RAR 5 read-only subset
   https://github.com/libarchive/libarchive/releases/tag/v3.8.11
 
+jxldec          dist       2026-12-07
+  https://github.com/kjk/jxldec
+  commit 664a760e3b1bf9c4e32f054d11a4a38807ca418d
+  amalgamated dist/jxl.c + dist/jxl.h only
+
 libdjvu         master     2025-12-25
   https://djvu.sourceforge.net/
   https://github.com/barak/djvulibre

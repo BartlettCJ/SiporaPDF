@@ -50,3 +50,4 @@ SIPORA_NOTICE(5047, "unarr authors and exceptions", "..\\sipora\\licenses\\unarr
 SIPORA_NOTICE(5048, "Unicode UTF-8 conversion code", "..\\sipora\\licenses\\Unicode-UTF8.txt")
 SIPORA_NOTICE(5049, "Microsoft WebView2 Loader", "..\\sipora\\licenses\\WebView2Loader.txt")
 SIPORA_NOTICE(5050, "libarchive RAR 5 reader", "..\\sipora\\licenses\\libarchive.txt")
+SIPORA_NOTICE(5051, "JPEG XL decoder", "..\\sipora\\licenses\\jxldec.txt")

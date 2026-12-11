@@ -14,7 +14,9 @@ SiporaPDF supports the following document types:
 - DjVu (.djv, .djvu)
 - Microsoft Compiled HTML Help (.chm)
 - XPS (.xps, .oxps, .xod)
-- images (.jpg, .png, .gif, .webp, .tiff, .tga, .j2k, .bmp, .dib, .avif)
+- images (.jpg, .png, .gif, .webp, .tiff, .tga, .j2k, .bmp, .dib, .avif, .jxl)
+
+JPEG XL (.jxl) images display the first frame, including for animated files.
 
 An external [Ghostscript](https://ghostscript.com/) installation enables PostScript (.ps, .eps) and PJL (Printer Job Language) support. The x64 viewer includes an AVIF decoder.
 

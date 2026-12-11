@@ -30,6 +30,7 @@ Portions of this software are copyright © 2024 The FreeType Project (www.freety
 | `ext/gumbo-parser` | Artifex Gumbo fork, source base declares 0.10.1 | Apache-2.0 | [Licence](licenses/Gumbo-Apache-2.0.txt) |
 | `ext/harfbuzz` | HarfBuzz 6.0.0 with patches | Old MIT | [Licence](licenses/HarfBuzz.txt) |
 | `ext/jbig2dec` | jbig2dec 0.20, as declared by `jbig2.h` | AGPL-3.0-or-later | [Source grant](licenses/jbig2dec-notice.txt), [AGPLv3](licenses/AGPL-3.0.txt) |
+| `ext/jxldec` | jxldec snapshot `664a760e3b1bf9c4e32f054d11a4a38807ca418d` | MIT, with Apache-2.0 for the jxl-oxide port and BSD-3-Clause for libjxl tables | [Copyright and terms](licenses/jxldec.txt) |
 | `ext/lcms2` | Little CMS 2.16, multithreaded variant | MIT | [COPYING](licenses/LittleCMS.txt), [LICENSE](licenses/LittleCMS-MIT.txt) |
 | `ext/libarchive` | libarchive 3.8.11, RAR 5 reader | BSD-2-Clause, UC Regents three-clause terms for file flags, and CC0-1.0 for BLAKE2 | [Copyright and terms](licenses/libarchive.txt) |
 | `ext/libdjvu` | DjVuLibre 3.5.28, master snapshot dated 2025-12-25 | GPL-2.0-or-later | [Copyright and grant](licenses/DjVuLibre.txt), [GPLv2](licenses/GPL-2.0.txt) |

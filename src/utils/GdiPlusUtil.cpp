@@ -12,6 +12,7 @@
 #include "utils/AvifReader.h"
 #include "utils/WinUtil.h"
 #include "utils/GdiPlusUtil.h"
+#include "SiporaJxlReader.h"
 
 #if COMPILER_MSVC
 #pragma warning(disable : 4668)
@@ -381,6 +382,9 @@ Bitmap* BitmapFromDataWin(const ByteSlice& bmpData) {
     Bitmap* bmp = nullptr;
 
     Kind kind = GuessFileTypeFromContent(bmpData);
+    if (kindFileJxl == kind) {
+        return jxl::ImageFromData(bmpData);
+    }
     if (kindFileTga == kind) {
         bmp = tga::ImageFromData(bmpData);
         if (bmp) {
@@ -596,6 +600,9 @@ Size BitmapSizeFromData(const ByteSlice& d) {
     Size result;
     bool ok = false;
     Kind kind = GuessFileTypeFromContent(d);
+    if (kind == kindFileJxl) {
+        return jxl::SizeFromData(d);
+    }
 
     ByteReader r(d);
     if (kind == kindFileBmp) {

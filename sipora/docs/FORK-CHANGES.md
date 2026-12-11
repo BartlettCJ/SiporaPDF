@@ -75,6 +75,24 @@
 - `docs/md/Supported-document-formats.md` documents RAR 5 support and multi-volume limits.
 - `docs/manual.dat` embeds the updated supported-formats page.
 
+## JPEG XL images
+
+- `src/utils/GuessFileType.cpp` recognizes the JXL extension and both JPEG XL signatures.
+- `src/utils/GuessFileType.h` declares the JPEG XL image kind.
+- `src/utils/GdiPlusUtil.cpp` dispatches JPEG XL pixel and size reads through the new reader.
+- `src/EngineImages.cpp` enables JPEG XL in the image engine.
+- `src/RegistryInstaller.cpp` adds .jxl to the image associations.
+- `src/SumatraPDF.cpp` includes .jxl in the Open dialog's Images filter.
+- `ext/versions.txt` records the upstream jxldec snapshot.
+- `premake5.lua` builds and links jxldec with the image utilities.
+- `cmd/build-with-mingw.ts` supplies the codec and its reader to the MinGW image utilities.
+- `vs2022/SumatraPDF.sln` lists the jxldec project and its configuration mappings.
+- `vs2022/utils.vcxproj` compiles the reader and links it to jxldec.
+- `vs2026/SumatraPDF.slnx` lists the jxldec project.
+- `vs2026/utils.vcxproj` compiles the reader and links it to jxldec.
+- `docs/md/Supported-document-formats.md` lists JPEG XL and its first-frame behavior.
+- `docs/manual.dat` embeds the updated supported-formats page.
+
 ## Release identity and coexistence
 
 | File | Fork change |
