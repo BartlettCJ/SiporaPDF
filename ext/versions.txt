@@ -1,5 +1,8 @@
 Project         Version    Date
 ----------------------------------
+brotli          1.1.0 (with CVE-2026-111497 fix from 1.1.1)
+  https://github.com/google/brotli/releases/tag/v1.1.1
+
 bzip2           1.0.8      2019-07-21
   https://www.sourceware.org/bzip2/
 

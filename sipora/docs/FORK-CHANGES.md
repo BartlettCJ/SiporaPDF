@@ -89,5 +89,6 @@
 
 ## Vendored decoder security backports
 
+- `ext/brotli/c/dec/decode.c` and `ext/brotli/c/include/brotli/decode.h` carry Google's Brotli 1.1.1 fix for CVE-2026-111497 on the existing split sources. `ext/versions.txt` and `sipora/THIRD-PARTY-NOTICES.md` record the backport.
 - `ext/jbig2dec/jbig2_image.c` checks the requested height before resizing a bitmap at the same width, following SumatraPDF `ed3163be8f`. `ext/versions.txt` records the guard and matches the version declared by the bundled header.
 - `mupdf/source/xps/xps-doc.c` caps nesting in the metadata walker at 256 levels, following SumatraPDF `3d1747e7c4`. `ext/versions.txt` records the backport to MuPDF 1.27.0.
