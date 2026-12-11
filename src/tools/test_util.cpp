@@ -4,6 +4,7 @@
 #include "utils/WinDynCalls.h"
 #include "SiporaArchiveLimits.h"
 #include "SiporaInstall.h"
+#include "SiporaLzsaEntryName.h"
 
 // must be last due to assert() over-write
 #include "utils/UtAssert.h"
@@ -125,6 +126,26 @@ static void TestArchiveBudget() {
     utassert(!entryCount.Add(0));
 }
 
+static void TestLzsaEntryNames() {
+    const char* safe[] = {"libmupdf.dll", "sub/Read Me.txt", R"(sub\deeper/file..txt)", ".metadata",
+                          "dir/COM10.bin", "sub/\xE2\x98\x83.txt"};
+    for (const char* name : safe) {
+        utassert(lzma::IsSafeEntryName(name, str::Len(name)));
+    }
+
+    const char* unsafe[] = {
+        "", ".", "..", "/file", R"(\file)", "../file", R"(sub\..\file)", "sub/./file", "sub//file", "sub/",
+        "sub/.. /file", "sub/file.", "sub/file ", "C:relative", R"(C:\absolute)", "file:stream", R"(\\host\share\file)",
+        R"(\\?\C:\file)", R"(\\.\NUL)", "sub/NuL.txt", "CON .txt", "aux", "sub/LPT9.bin",
+        "COM\xC2\xB2.txt", "CONOUT$", "sub/a\tb", "sub/bad?.txt",
+    };
+    for (const char* name : unsafe) {
+        utassert(!lzma::IsSafeEntryName(name, str::Len(name)));
+    }
+    constexpr char embeddedNul[] = "file\0hidden";
+    utassert(!lzma::IsSafeEntryName(embeddedNul, sizeof(embeddedNul) - 1));
+}
+
 int main(int, char**) {
     printf("Running unit tests\n");
 
@@ -152,6 +173,7 @@ int main(int, char**) {
     TestMissingInstallPath();
     TestSetupLogEncoding();
     TestArchiveBudget();
+    TestLzsaEntryNames();
 
     int res = utassert_print_results();
     DestroyTempAllocator();

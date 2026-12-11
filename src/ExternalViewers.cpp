@@ -439,18 +439,18 @@ bool RunWithExe(WindowTab* tab, const char* cmdLine, const char* filter) {
     if (nArgs == 0) {
         return false;
     }
-    const char* exePath = args.At(0);
+    TempStr exePath = path::NormalizeTemp(args.At(0));
     // TODO: this should be in ViewWithCustomExternalViewer()
     if (!file::Exists(exePath)) {
         TempStr msg = str::FormatTemp(
-            "External viewer executable not found: %s. Fix ExternalViewers in advanced settings.", exePath);
+            "External viewer executable not found: %s. Fix ExternalViewers in advanced settings.", args.At(0));
         auto caption = _TRA("Error");
         MsgBox(nullptr, msg, caption, MB_OK | MB_ICONERROR);
         return false;
     }
     StrVec argsQuoted;
     if (nArgs == 1) {
-        return LaunchFileShell(exePath, path);
+        return LaunchFileShell(exePath, str::FormatTemp("\"%s\"", path));
     }
     for (int i = 1; i < nArgs; i++) {
         char* s = args.At(i);

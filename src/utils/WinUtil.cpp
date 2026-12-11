@@ -2476,7 +2476,7 @@ void RunNonElevated(const char* exePath) {
     }
     cmd = str::FormatTemp("\"%s\" \"%s\"", explorerPath, exePath);
 Run:
-    HANDLE h = LaunchProcessInDir(cmd ? cmd : exePath);
+    HANDLE h = LaunchProcessInDir(cmd ? cmd : str::FormatTemp("\"%s\"", exePath));
     SafeCloseHandle(&h);
 }
 
