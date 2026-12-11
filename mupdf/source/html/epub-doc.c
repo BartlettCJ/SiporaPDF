@@ -1041,12 +1041,16 @@ epub_parse_header(fz_context *ctx, epub_document *doc)
 
 		doc->spine = NULL;
 		tailp = &doc->spine;
-		itemref = fz_xml_find_down(spine, "itemref");
 		i = 0;
-		while (itemref)
+		/* Keep non-linear content available to links after the reading order. */
+		for (int pass = 0; pass < 2; ++pass)
 		{
-			if (path_from_idref(s, manifest, base_uri, fz_xml_att(itemref, "idref"), sizeof s))
+			for (itemref = fz_xml_find_down(spine, "itemref"); itemref; itemref = fz_xml_find_next(itemref, "itemref"))
 			{
+				const char *linear = fz_xml_att(itemref, "linear");
+				int non_linear = linear && !strcmp(linear, "no");
+				if (non_linear != pass || !path_from_idref(s, manifest, base_uri, fz_xml_att(itemref, "idref"), sizeof s))
+					continue;
 				fz_try(ctx)
 				{
 					*tailp = epub_load_chapter(ctx, doc, s, i);
@@ -1061,7 +1065,6 @@ epub_parse_header(fz_context *ctx, epub_document *doc)
 					fz_warn(ctx, "ignoring chapter %s", s);
 				}
 			}
-			itemref = fz_xml_find_next(itemref, "itemref");
 		}
 	}
 	fz_always(ctx)
