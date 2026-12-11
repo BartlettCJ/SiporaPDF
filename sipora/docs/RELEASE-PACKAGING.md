@@ -13,4 +13,4 @@ The packaging tool creates `Release/v<version>` beside the primary checkout. Pas
 
 The `-source.zip` is a Git archive of the release commit. It includes the application, libraries, checked-in build projects and licence texts. The same MSBuild command works from the archive's extracted top-level directory, including when building with modified library sources to relink the application.
 
-The statically linked LGPL libraries are CHMLib 0.40a (`ext/CHMLib`), unarr (vendored trunk snapshot, `ext/unarr`), and libheif 1.21.2 (snapshot `62f1b8c76ed4d8305071fdacbe74ef9717bacac5`, `ext/libheif`). See `ext/versions.txt` and [third-party notices](../THIRD-PARTY-NOTICES.md) for the library provenance, terms and licence texts.
+The statically linked LGPL libraries include CHMLib 0.40a (`ext/CHMLib`) and unarr (vendored trunk snapshot, `ext/unarr`). Releases built with libheif also include its statically linked LGPL code (`ext/libheif`, version 1.21.2 at snapshot `62f1b8c76ed4d8305071fdacbe74ef9717bacac5`). See the archive’s `ext/versions.txt` and [third-party notices](../THIRD-PARTY-NOTICES.md) for the inventory, terms and licence texts for that release.
