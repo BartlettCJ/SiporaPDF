@@ -639,6 +639,7 @@ EXPORTS
 	pdf_clean_obj
 	pdf_to_bool
 	pdf_to_int
+	pdf_to_int64
 	pdf_to_real
 	pdf_to_name
 	pdf_to_str_buf
