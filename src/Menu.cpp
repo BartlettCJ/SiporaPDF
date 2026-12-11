@@ -482,10 +482,6 @@ static MenuDef menuDefSettings[] = {
         _TRN("Change Language"),
         CmdChangeLanguage,
     },
-#if 0
-    { _TRN("Contribute Translation"),       CmdContributeTranslation },
-    { kMenuSeparator,                             0                  },
-#endif
     {
         _TRN("&Options..."),
         CmdOptions,
@@ -565,10 +561,6 @@ static MenuDef menuDefDebug[] = {
     {
         "Show links",
         CmdToggleLinks,
-    },
-    {
-        "Download symbols",
-        CmdDebugDownloadSymbols,
     },
     {
         "Test app",
@@ -971,7 +963,6 @@ static UINT_PTR menusNoTranslate[] = {
 };
 
 UINT_PTR removeIfNoInternetPerms[] = {
-    CmdCheckUpdate,
     CmdTranslateSelectionWithGoogle,
     CmdTranslateSelectionWithDeepL,
     CmdSearchSelectionWithGoogle,
@@ -981,7 +972,6 @@ UINT_PTR removeIfNoInternetPerms[] = {
     CmdHelpVisitWebsite,
     CmdHelpOpenManualOnWebsite,
     CmdHelpOpenKeyboardShortcuts,
-    CmdContributeTranslation,
     0,
 };
 
@@ -1034,7 +1024,6 @@ UINT_PTR removeIfNoDiskAccessPerm[] = {
     CmdRenameFile,
     CmdDeleteFile,
     CmdSendByEmail, // ???
-    CmdContributeTranslation, // ???
     CmdAdvancedOptions,
     CmdAdvancedSettings,
     CmdFavoriteAdd,
@@ -1335,9 +1324,6 @@ std::pair<bool, bool> GetCommandIdState(BuildMenuCtx* ctx, int cmdId) {
     }
     if (!HasPermission(Perm::CopySelection)) {
         remove |= cmdIdInList(removeIfNoCopyPerms);
-    }
-    if ((cmdId == CmdCheckUpdate) && gIsStoreBuild) {
-        remove = true;
     }
 
     if (!ctx) {

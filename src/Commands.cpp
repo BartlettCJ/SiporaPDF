@@ -45,7 +45,7 @@ static SeqStrings gCommandNames =
     "CmdZoom100\0" "CmdZoom50\0" "CmdZoom25\0"
     "CmdZoom12_5\0" "CmdZoom8_33\0" "CmdZoomFitContent\0"
     "CmdZoomCustom\0" "CmdZoomIn\0" "CmdZoomOut\0"
-    "CmdZoomFitWidthAndContinuous\0" "CmdZoomFitPageAndSinglePage\0" "CmdContributeTranslation\0"
+    "CmdZoomFitWidthAndContinuous\0" "CmdZoomFitPageAndSinglePage\0"
     "CmdOpenWithKnownExternalViewerFirst\0" "CmdOpenWithExplorer\0" "CmdOpenWithDirectoryOpus\0"
     "CmdOpenWithTotalCommander\0" "CmdOpenWithDoubleCommander\0" "CmdOpenWithAcrobat\0"
     "CmdOpenWithFoxIt\0" "CmdOpenWithFoxItPhantom\0" "CmdOpenWithPdfXchange\0"
@@ -54,7 +54,7 @@ static SeqStrings gCommandNames =
     "CmdForgetSelectedDocument\0" "CmdExpandAll\0" "CmdCollapseAll\0"
     "CmdSaveEmbeddedFile\0" "CmdOpenEmbeddedPDF\0" "CmdSaveAttachment\0"
     "CmdOpenAttachment\0" "CmdOptions\0" "CmdAdvancedOptions\0"
-    "CmdAdvancedSettings\0" "CmdChangeLanguage\0" "CmdCheckUpdate\0"
+    "CmdAdvancedSettings\0" "CmdChangeLanguage\0"
     "CmdHelpOpenManual\0" "CmdHelpOpenManualOnWebsite\0" "CmdHelpOpenKeyboardShortcuts\0"
     "CmdHelpVisitWebsite\0" "CmdHelpAbout\0" "CmdMoveFrameFocus\0"
     "CmdFavoriteAdd\0" "CmdFavoriteDel\0" "CmdFavoriteToggle\0"
@@ -74,7 +74,7 @@ static SeqStrings gCommandNames =
     "CmdMoveTabRight\0" "CmdSelectNextTheme\0" "CmdToggleFrequentlyRead\0"
     "CmdInvokeInverseSearch\0" "CmdExec\0" "CmdViewWithExternalViewer\0"
     "CmdSelectionHandler\0" "CmdSetTheme\0" "CmdToggleInverseSearch\0"
-    "CmdDebugCorruptMemory\0" "CmdDebugCrashMe\0" "CmdDebugDownloadSymbols\0"
+    "CmdDebugCorruptMemory\0" "CmdDebugCrashMe\0"
     "CmdDebugTestApp\0" "CmdDebugShowNotif\0" "CmdDebugStartStressTest\0"
     "CmdDebugTogglePredictiveRender\0" "CmdDebugToggleRtl\0" "CmdToggleAntiAlias\0"
     "CmdNone\0" "\0";
@@ -111,7 +111,7 @@ static i32 gCommandIds[] = {
     CmdZoom100, CmdZoom50, CmdZoom25,
     CmdZoom12_5, CmdZoom8_33, CmdZoomFitContent,
     CmdZoomCustom, CmdZoomIn, CmdZoomOut,
-    CmdZoomFitWidthAndContinuous, CmdZoomFitPageAndSinglePage, CmdContributeTranslation,
+    CmdZoomFitWidthAndContinuous, CmdZoomFitPageAndSinglePage,
     CmdOpenWithKnownExternalViewerFirst, CmdOpenWithExplorer, CmdOpenWithDirectoryOpus,
     CmdOpenWithTotalCommander, CmdOpenWithDoubleCommander, CmdOpenWithAcrobat,
     CmdOpenWithFoxIt, CmdOpenWithFoxItPhantom, CmdOpenWithPdfXchange,
@@ -120,7 +120,7 @@ static i32 gCommandIds[] = {
     CmdForgetSelectedDocument, CmdExpandAll, CmdCollapseAll,
     CmdSaveEmbeddedFile, CmdOpenEmbeddedPDF, CmdSaveAttachment,
     CmdOpenAttachment, CmdOptions, CmdAdvancedOptions,
-    CmdAdvancedSettings, CmdChangeLanguage, CmdCheckUpdate,
+    CmdAdvancedSettings, CmdChangeLanguage,
     CmdHelpOpenManual, CmdHelpOpenManualOnWebsite, CmdHelpOpenKeyboardShortcuts,
     CmdHelpVisitWebsite, CmdHelpAbout, CmdMoveFrameFocus,
     CmdFavoriteAdd, CmdFavoriteDel, CmdFavoriteToggle,
@@ -140,7 +140,7 @@ static i32 gCommandIds[] = {
     CmdMoveTabRight, CmdSelectNextTheme, CmdToggleFrequentlyRead,
     CmdInvokeInverseSearch, CmdExec, CmdViewWithExternalViewer,
     CmdSelectionHandler, CmdSetTheme, CmdToggleInverseSearch,
-    CmdDebugCorruptMemory, CmdDebugCrashMe, CmdDebugDownloadSymbols,
+    CmdDebugCorruptMemory, CmdDebugCrashMe,
     CmdDebugTestApp, CmdDebugShowNotif, CmdDebugStartStressTest,
     CmdDebugTogglePredictiveRender, CmdDebugToggleRtl, CmdToggleAntiAlias,
     CmdNone,
@@ -160,7 +160,7 @@ SeqStrings gCommandDescriptions =
     "Toggle Toolbar\0" "Toggle Scrollbars\0" "Toggle Menu Bar\0"
     "Copy Selection\0" "Translate Selection with Google\0" "Translate Selection With DeepL\0"
     "Search Selection with Google\0" "Search Selection with Bing\0" "Search Selection with Wikipedia\0"
-    "Search Selection with Google Scholar\0" "Select All\0" "Open New SumatraPDF Window\0"
+    "Search Selection with Google Scholar\0" "Select All\0" "Open New SiporaPDF Window\0"
     "Open Current Document In New Window\0" "Open Current Document In New Tab\0" "Copy Image\0"
     "Copy Link Target\0" "Copy Comment\0" "Copy File Path\0"
     "Scroll Up\0" "Scroll Down\0" "Scroll Left\0"
@@ -178,7 +178,7 @@ SeqStrings gCommandDescriptions =
     "Zoom: 100%\0" "Zoom: 50%\0" "Zoom: 25%\0"
     "Zoom: 12.5%\0" "Zoom: 8.33%\0" "Zoom: Fit Content\0"
     "Zoom: Custom...\0" "Zoom In\0" "Zoom Out\0"
-    "Zoom: Fit Width And Continuous\0" "Zoom: Fit Page and Single Page\0" "Contribute Translation\0"
+    "Zoom: Fit Width And Continuous\0" "Zoom: Fit Page and Single Page\0"
     "don't use\0" "Open Directory In Explorer\0" "Open Directory In Directory Opus\0"
     "Open Directory In Total Commander\0" "Open Directory In Double Commander\0" "Open in Adobe Acrobat\0"
     "Open in Foxit Reader\0" "Open in Foxit PhantomPDF\0" "Open in PDF-XChange\0"
@@ -187,9 +187,9 @@ SeqStrings gCommandDescriptions =
     "Remove Selected Document From History\0" "Expand All\0" "Collapse All\0"
     "Save Embedded File...\0" "Open Embedded PDF\0" "Save Attachment...\0"
     "Open Attachment\0" "Options...\0" "Advanced Options...\0"
-    "Advanced Settings...\0" "Change Language...\0" "Check For Updates\0"
+    "Advanced Settings...\0" "Change Language...\0"
     "Help: Manual\0" "Help: Manual On Website\0" "Help: Keyboard Shortcuts\0"
-    "Help: SumatraPDF Website\0" "Help: About SiporaPDF\0" "Move Frame Focus\0"
+    "Help: SiporaPDF Website\0" "Help: About SiporaPDF\0" "Move Frame Focus\0"
     "Add Favorite\0" "Delete Favorite\0" "Toggle Favorites\0"
     "Toggle Show Links\0" "Toggle Show Annotations\0" "Show Annotations\0"
     "Hide Annotations\0" "Create Text Annotation\0" "Create Link Annotation\0"
@@ -207,7 +207,7 @@ SeqStrings gCommandDescriptions =
     "Move Tab Right\0" "Select next theme\0" "Toggle Frequently Read\0"
     "Invoke Inverse Search\0" "Execute a program\0" "View With Custom External Viewer\0"
     "Launch a browser or run command with selection\0" "Set theme\0" "Toggle Inverse Search\0"
-    "Debug: Corrupt Memory\0" "Debug: Crash Me\0" "Debug: Download Symbols\0"
+    "Debug: Corrupt Memory\0" "Debug: Crash Me\0"
     "Debug: Test App\0" "Debug: Show Notification\0" "Debug: Start Stress Test\0"
     "Debug: Toggle Predictive Rendering\0" "Debug: Toggle Rtl\0" "Toggle Anti-Alias Rendering\0"
     "Do nothing\0" "\0";

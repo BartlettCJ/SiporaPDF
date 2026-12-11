@@ -22,3 +22,5 @@ constexpr const WCHAR* kAppUserModelId = L"SiporaPDF.Desktop";
 
 int GetAppIconID();
 const char* GetCommitID();
+const char* GetMuPdfVersion();
+TempStr GetBuildInfoTemp();

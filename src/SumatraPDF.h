@@ -6,14 +6,10 @@ struct AnnotCreateArgs;
 #define CANVAS_CLASS_NAME L"SUMATRA_PDF_CANVAS"
 #define FRAME_CLASS_NAME L"SUMATRA_PDF_ULTRA_FRAME"
 
-constexpr const char* kWebsiteURL = "https://www.sumatrapdfreader.org/";
+#include "SiporaConfig.h"
+
+constexpr const char* kWebsiteURL = SIPORA_REPOSITORY_URL;
 constexpr const char* kManualURL = "https://www.sumatrapdfreader.org/manual";
-constexpr const char* kContributeTranslationsURL = "https://www.sumatrapdfreader.org/docs/Contribute-translation";
-
-#ifndef CRASH_REPORT_URL
-#define CRASH_REPORT_URL "https://www.sumatrapdfreader.org/docs/Contribute-to-SumatraPDF"
-#endif
-
 // scrolls half a page down/up (needed for Shift+Up/Down)
 #define SB_HALF_PAGEUP (WM_USER + 102)
 #define SB_HALF_PAGEDOWN (WM_USER + 103)

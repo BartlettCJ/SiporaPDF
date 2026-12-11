@@ -2,11 +2,11 @@
 #include "Version.h"
 
 VS_VERSION_INFO    VERSIONINFO     MOVEABLE IMPURE LOADONCALL DISCARDABLE
-  FILEVERSION    VER_RESOURCE
-  PRODUCTVERSION VER_RESOURCE
+  FILEVERSION    SIPORA_VERSION_RESOURCE
+  PRODUCTVERSION SIPORA_VERSION_RESOURCE
   FILEFLAGS     0
   FILEOS        VOS_NT_WINDOWS32
-  FILETYPE      VFT_APP
+  FILETYPE      VFT_DLL
   FILESUBTYPE   0       // not used
 BEGIN
   BLOCK "StringFileInfo"
@@ -16,12 +16,13 @@ BEGIN
 
     BEGIN
       VALUE "FileDescription",  "MuPDF rendering library, DjVu rendering library and various helper libraries"
-      VALUE "FileVersion",      VER_RESOURCE_STR
+      VALUE "FileVersion",      SIPORA_VERSION
       VALUE "LegalCopyright",   kCopyrightStr
       VALUE "OriginalFilename", "libmupdf.dll"
-      VALUE "ProductName",      "SumatraPDF"
-      VALUE "ProductVersion",   VER_RESOURCE_STR
-      VALUE "CompanyName",      "Artifex Software et al."
+      VALUE "ProductName",      kAppName
+      VALUE "ProductVersion",   SIPORA_VERSION
+      VALUE "CompanyName",      SIPORA_PUBLISHER
+      VALUE "Comments",          "MuPDF by Artifex Software and other libraries"
     END
   END
   BLOCK "VarFileInfo"

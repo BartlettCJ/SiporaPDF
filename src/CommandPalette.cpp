@@ -81,18 +81,15 @@ static i32 gDocumentNotOpenWhitelist[] = {
     CmdOpenFile,
     CmdExit,
     CmdNewWindow,
-    CmdContributeTranslation,
     CmdOptions,
     CmdAdvancedOptions,
     CmdAdvancedSettings,
     CmdChangeLanguage,
-    CmdCheckUpdate,
     CmdHelpOpenManual,
     CmdHelpOpenManualOnWebsite,
     CmdHelpOpenKeyboardShortcuts,
     CmdHelpVisitWebsite,
     CmdHelpAbout,
-    CmdDebugDownloadSymbols,
     CmdDebugShowNotif,
     CmdDebugStartStressTest,
     CmdDebugTestApp,
@@ -134,7 +131,6 @@ static i32 gCommandsNoActivate[] = {
 static i32 gCommandsDebugOnly[] = {
     CmdDebugCorruptMemory,
     CmdDebugCrashMe,
-    CmdDebugDownloadSymbols,
     CmdDebugTestApp,
     CmdDebugShowNotif,
     CmdDebugStartStressTest,
@@ -352,10 +348,6 @@ static bool AllowCommand(const CommandPaletteBuildCtx& ctx, i32 cmdId) {
 
     if ((cmdId == CmdSaveAnnotations) || (cmdId == CmdSaveAnnotationsNewFile)) {
         return ctx.hasUnsavedAnnotations;
-    }
-
-    if (cmdId == CmdCheckUpdate || cmdId == CmdDebugDownloadSymbols) {
-        return false;
     }
 
     bool remove = false;

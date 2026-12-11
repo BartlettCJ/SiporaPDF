@@ -799,7 +799,7 @@ static void ShowNoAdminErrorMessage() {
     dialogConfig.pszMainInstruction = L"SiporaPDF is running as admin and cannot open files from a non-admin process";
     ;
     dialogConfig.pszContent =
-        LR"(<a href=SIPORA_ISSUES_URL>Read more about this error</a>)";
+        ToWStrTemp("<a href=\"" SIPORA_ISSUES_URL "\">Read more about this error</a>");
     dialogConfig.nDefaultButton = IDOK;
     dialogConfig.dwFlags = flags;
     dialogConfig.pfCallback = TaskdialogHandleLinkscallback;
@@ -1954,7 +1954,29 @@ static void RunIFilterPipeServer(const char* pipeName) {
     logf("RunIFilterPipeServer: done, status=%d\n", status);
 }
 
+static bool PrintVersionIfRequested() {
+    CmdLineArgsIter args(GetCommandLineW());
+    const char* first = args.nArgs > 1 ? args.at(1) : nullptr;
+    if (!str::EqI(first, "-version") && !str::EqI(first, "--version")) {
+        return false;
+    }
+    HANDLE out = GetStdHandle(STD_OUTPUT_HANDLE);
+    if (!out || out == INVALID_HANDLE_VALUE) {
+        AttachConsole(ATTACH_PARENT_PROCESS);
+        out = GetStdHandle(STD_OUTPUT_HANDLE);
+    }
+    if (out && out != INVALID_HANDLE_VALUE) {
+        TempStr version = GetBuildInfoTemp();
+        DWORD written = 0;
+        WriteFile(out, version, (DWORD)str::Len(version), &written, nullptr);
+    }
+    return true;
+}
+
 int APIENTRY WinMain(_In_ HINSTANCE hInstance, _In_opt_ HINSTANCE, _In_ LPSTR, _In_ int) {
+    if (PrintVersionIfRequested()) {
+        return 0;
+    }
     RememberMainUIThreadId();
     int exitCode = 1; // by default it's error
     int nWithDde = 0;
@@ -2055,7 +2077,7 @@ int APIENTRY WinMain(_In_ HINSTANCE hInstance, _In_opt_ HINSTANCE, _In_ LPSTR, _
 
     {
         char* s = ToUtf8Temp(GetCommandLineW());
-        logf("Starting: '%s'\n  ver %s, flags.install: %d, flags.uninstall: %d\n", s, UPDATE_CHECK_VERA,
+        logf("Starting: '%s'\n%s  flags.install: %d, flags.uninstall: %d\n", s, GetBuildInfoTemp(),
              (int)flags.install, (int)flags.uninstall);
     }
 #if defined(DEBUG)
@@ -2085,7 +2107,7 @@ int APIENTRY WinMain(_In_ HINSTANCE hInstance, _In_opt_ HINSTANCE, _In_ LPSTR, _
             return 1;
         }
         exitCode = 0;
-        TempStr dir = gCli->installDir ? path::NormalizeTemp(gCli->installDir) : nullptr;
+        TempStr dir = NormalizeSiporaInstallDirTemp(gCli->installDir);
         if (!IsEmptyInstallDirectory(dir) || !ExtractInstallerFiles(dir)) {
             log("failed to extract files");
             LogLastError();
@@ -2093,27 +2115,6 @@ int APIENTRY WinMain(_In_ HINSTANCE hInstance, _In_opt_ HINSTANCE, _In_ LPSTR, _
         }
         HandleRedirectedConsoleOnShutdown();
         return exitCode;
-    }
-
-    if (flags.deleteFile) {
-        logf(" flags.deleteFile: '%s'\n", flags.deleteFile);
-        RedirectIOToExistingConsole();
-        // sleeping for a bit to make sure that the program that launched us
-        // had time to exit so that we can overwrite it
-        if (flags.sleepMs > 0) {
-            ::Sleep(flags.sleepMs);
-        }
-        // TODO: retry if file busy?
-        bool ok = file::Delete(flags.deleteFile);
-        if (ok) {
-            logf("Deleted '%s'\n", flags.deleteFile);
-        } else {
-            logf("Failed to delete '%s'\n", flags.deleteFile);
-        }
-        if (flags.exitWhenDone) {
-            HandleRedirectedConsoleOnShutdown();
-            ::ExitProcess(0);
-        }
     }
 
     if (isUninstaller) {

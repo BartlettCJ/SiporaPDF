@@ -10,8 +10,6 @@
 #include "utils/WinDynCalls.h"
 #include "utils/DbgHelpDyn.h"
 #include "utils/FileUtil.h"
-#include "utils/HttpUtil.h"
-#include "utils/LzmaSimpleArchive.h"
 #include "utils/WinUtil.h"
 
 #include "wingui/UIModels.h"
@@ -33,23 +31,11 @@
 // decide if will risk it and enable logf() calls or convert
 // logf() into a series of log() calls
 
-#define kCrashHandlerServer "www.sumatrapdfreader.org"
-#define kCrashHandlerServerPort 443
-#define kCrashHandlerServerSubmitURL "/uploadcrash/sumatrapdf-crashes"
-
 // The following functions allow crash handler to be used by both installer
 // and sumatra proper. They must be implemented for each app.
 extern void GetStressTestInfo(str::Str* s);
-extern bool CrashHandlerCanUseNet();
 extern void ShowCrashHandlerMessage();
 extern void GetProgramInfo(str::Str& s);
-
-// in DEBUG we don't enable symbols download because they are not uploaded
-#if defined(DEBUG)
-static bool gDisableSymbolsDownload = true;
-#else
-static bool gDisableSymbolsDownload = false;
-#endif
 
 /* Note: we cannot use standard malloc()/free()/new()/delete() in crash handler.
 For multi-thread safety, there is a per-heap lock taken by HeapAlloc() etc.
@@ -70,7 +56,6 @@ static HeapAllocator* gCrashHandlerAllocator = nullptr;
 char* gSymbolsDir = nullptr;
 char* gCrashFilePath = nullptr;
 
-static char* gSymbolsUrl = nullptr;
 static char* gCrashDumpPath = nullptr;
 static char* gSystemInfo = nullptr;
 static char* gSettingsFile = nullptr;
@@ -183,171 +168,18 @@ void SaveCrashInfo(const ByteSlice& d) {
     file::WriteFile(gCrashFilePath, d);
 }
 
-void UploadCrashReport(const ByteSlice& d) {
-    log("UploadCrashReport()\n");
-    if (d.empty()) {
-        return;
-    }
-
-    str::Str headers(256, gCrashHandlerAllocator);
-    headers.AppendFmt("Content-Type: text/plain");
-
-    str::Str data(16 * 1024, gCrashHandlerAllocator);
-    data.AppendSlice(d);
-
-    HttpPost(kCrashHandlerServer, kCrashHandlerServerPort, kCrashHandlerServerSubmitURL, &headers, &data);
-}
-
-static bool ExtractSymbols(const u8* archiveData, size_t dataSize, const char* dstDir, Allocator* allocator) {
-    logf("ExtractSymbols: dir '%s', size: %d\n", dstDir, (int)dataSize);
-    lzma::SimpleArchive archive;
-    bool ok = ParseSimpleArchive(archiveData, dataSize, &archive);
-    if (!ok) {
-        logf("ExtractSymbols: ParseSimpleArchive failed\n");
-        return false;
-    }
-
-    for (int i = 0; i < archive.filesCount; i++) {
-        lzma::FileInfo* fi = &(archive.files[i]);
-        const char* name = fi->name;
-        logf("ExtractSymbols: file %d is '%s'\n", i, name);
-        u8* uncompressed = GetFileDataByIdx(&archive, i, allocator);
-        if (!uncompressed) {
-            return false;
-        }
-        char* filePath = path::Join(allocator, dstDir, name);
-        if (!filePath) {
-            return false;
-        }
-        ByteSlice d = {uncompressed, fi->uncompressedSize};
-        ok = file::WriteFile(filePath, d);
-        if (!ok) {
-            DWORD err = GetLastError();
-            logf("ExtractSymbols: failed to write '%s'\n", filePath);
-            LogLastError(err);
-        }
-        Allocator::Free(allocator, filePath);
-        Allocator::Free(allocator, uncompressed);
-        if (!ok) {
-            return false;
-        }
-    }
-    return ok;
-}
-
-// .pdb files are stored in a .zip file on a web server. Download that .zip
-// file as pdbZipPath, extract the symbols relevant to our executable
-// to symDir directory.
-// Returns false if downloading or extracting failed
-// note: to simplify callers, it could choose pdbZipPath by itself (in a temporary
-// directory) as the file is deleted on exit anyway
-static bool DownloadAndUnzipSymbols(const char* symDir) {
-    if (gDisableSymbolsDownload) {
-        // don't care about debug builds because we don't release them
-        log("DownloadAndUnzipSymbols: DEBUG build so not doing anything\n");
-        return false;
-    }
-
-    if (!dir::CreateAll(symDir)) {
-        logf("CrashHandlerDownloadSymbols: couldn't create symbols dir '%s'\n", gSymbolsDir);
-        return false;
-    }
-
-    logf("DownloadAndUnzipSymbols: symDir: '%s', url: '%s'\n", symDir, gSymbolsUrl);
-    if (!symDir || !dir::Exists(symDir)) {
-        log("DownloadAndUnzipSymbols: exiting because symDir doesn't exist\n");
-        return false;
-    }
-
-    // DeleteSymbolsIfExist();
-
-    HttpRsp rsp;
-    if (!HttpGet(gSymbolsUrl, &rsp)) {
-        log("DownloadAndUnzipSymbols: couldn't download symbols\n");
-        return false;
-    }
-    if (!IsHttpRspOk(&rsp)) {
-        log("DownloadAndUnzipSymbols: HttpRspOk() returned false\n");
-    }
-
-    bool ok = ExtractSymbols((const u8*)rsp.data.Get(), rsp.data.size(), symDir, gCrashHandlerAllocator);
-    if (!ok) {
-        log("DownloadAndUnzipSymbols: ExtractSymbols() failed\n");
-    }
-    return ok;
-}
-
-bool CrashHandlerDownloadSymbols() {
-    return DownloadAndUnzipSymbols(gSymbolsDir);
-}
-
-bool AreSymbolsDownloaded(const char* symDir) {
-    TempStr path = path::JoinTemp(symDir, "SumatraPDF.pdb");
-    if (file::Exists(path)) {
-        logf("AreSymbolsDownloaded(): exist in '%s', symDir: '%s'\n", path, symDir);
-        return true;
-    }
-    TempStr exePath = GetSelfExePathTemp();
-    exePath = str::ReplaceTemp(exePath, ".exe", ".pdb");
-    if (file::Exists(exePath)) {
-        logf("AreSymbolsDownloaded(): exist in '%s', symDir: '%s'\n", exePath, symDir);
-        return true;
-    }
-    logf("AreSymbolsDownloaded(): not downloaded, symDir: '%s'\n", symDir);
-    return false;
-}
-
-/*
-https://learn.microsoft.com/en-us/windows-hardware/drivers/debugger/symbol-path
-http://p-nand-q.com/python/procmon.html
-https://learn.microsoft.com/en-us/windows-hardware/drivers/debugger/debugger-download-tools
-
-Setting symbol path:
-add GetEnvironmentVariableA("_NT_SYMBOL_PATH", ..., ...)
-add GetEnvironmentVariableA("_NT_ALT_SYMBOL_PATH ", ..., ...)
-add: cache*C:\MySymbols;srv*https://msdl.microsoft.com/download/symbols
-
-dbghelp.dll should be installed with os but might be outdated
-for symbols server symsrv.dll is needed, installed with debug tools for windows
-*/
-static bool gAddNtSymbolPath = false;
-static bool gAddSymbolServer = false;
-static bool gAddExeDir = false;
-
 static TempStr BuildSymbolPathTemp(const char* symDir) {
     str::Str path(2048, GetTempAllocator());
-
-    bool symDirExists = dir::Exists(symDir);
 
     // at this point symDir might not exist but we add it anyway
     path.Append(symDir);
     path.Append(";");
 
     // in debug builds the symbols are in the same directory as .exe
-    if (gIsDebugBuild || gAddExeDir) {
+    if (gIsDebugBuild) {
         TempStr dir = GetSelfExeDirTemp();
         path.Append(dir);
         path.Append(";");
-    }
-
-    if (gAddNtSymbolPath) {
-        TempStr ntSymPath = GetEnvVariableTemp("_NT_SYMBOL_PATH");
-        // internet talks about both _NT_ALT_SYMBOL_PATH and _NT_ALTERNATE_SYMBOL_PATH
-        if (str::IsEmpty(ntSymPath)) {
-            ntSymPath = GetEnvVariableTemp("_NT_ALT_SYMBOL_PATH");
-        }
-        if (str::IsEmpty(ntSymPath)) {
-            ntSymPath = GetEnvVariableTemp("_NT_ALTERNATE_SYMBOL_PATH");
-        }
-        if (!str::IsEmpty(ntSymPath)) {
-            path.Append(ntSymPath);
-            path.Append(";");
-        }
-    }
-    if (gAddSymbolServer && symDirExists) {
-        // this probably won't work as it needs symsrv.dll and that's not included with Windows
-        // TODO: maybe try to scan system directories for symsrv.dll and somehow add it?
-        path.AppendFmt("cache*%s;srv*https://msdl.microsoft.com/download/symbols;", symDir);
     }
 
     // remove ";" from the end
@@ -371,85 +203,13 @@ bool InitializeDbgHelp(bool force) {
     return true;
 }
 
-bool DownloadSymbolsIfNeeded() {
-    logf("DownloadSymbolsIfNeeded(), gSymbolsDir: '%s'\n", gSymbolsDir);
-    if (!AreSymbolsDownloaded(gSymbolsDir)) {
-        bool ok = CrashHandlerDownloadSymbols();
-        if (!ok) {
-            return false;
-        }
-    }
-    return InitializeDbgHelp(false);
-}
-
-// like crash report, but can be triggered without a crash
-void _uploadDebugReport(const char* condStr, bool isCrash, bool captureCallstack) {
-    // in release builds ReportIf()/ReportIfFast() will break if running under
-    // the debugger. In other builds it sends a debug report
+void _uploadDebugReport(const char* condStr, bool, bool) {
     if (condStr) {
-        logfa("_uploadDebugReport: %s\n", condStr);
-    } else {
-        loga("_uploadDebugReport\n");
+        loga(condStr);
     }
-
-    bool shouldUpload = true;
-    // debug build is likely other people modyfing
-    if (gIsDebugBuild || gIsAsanBuild) shouldUpload = false;
-    if (!isCrash) {
-        // for non-crashes, don't upload in release builds (too much info)
-        shouldUpload = gIsPreReleaseBuild;
-    }
-
-    if (!shouldUpload) {
-        if (IsDebuggerPresent()) {
-            DebugBreak();
-        }
-        log("_uploadDebugReport skipping because !shouldUpload\n");
-        return;
-    }
-
-    // we want to avoid submitting multiple reports for the same
-    // condition. I'm too lazy to implement tracking this granularly
-    // so only allow once submission in a given session
-    static bool didSubmitDebugReport = false;
-
-    // don't send report if this is me debugging
     if (IsDebuggerPresent()) {
-        log("_uploadDebugReport skipping because IsDebuggerPresent\n");
         DebugBreak();
-        return;
     }
-
-    if (didSubmitDebugReport) {
-        return;
-    }
-    didSubmitDebugReport = true;
-
-    if (!CrashHandlerCanUseNet()) {
-        log("_uploadDebugReport skipping because !CrashHandlerCanUseNet()\n");
-        return;
-    }
-
-    logfa("_uploadDebugReport: isCrash: %d, captureCallstack: %d, gSymbolsDir: '%s'\n", (int)isCrash,
-          (int)captureCallstack, gSymbolsDir);
-
-    if (captureCallstack) {
-        // we proceed even if we fail to download symbols
-        DownloadSymbolsIfNeeded();
-    }
-
-    auto s = BuildCrashInfoText(condStr, isCrash, captureCallstack);
-    if (str::IsEmpty(s)) {
-        loga("_uploadDebugReport(): skipping because !BuildCrashInfoText()\n");
-        return;
-    }
-    ByteSlice d(s);
-    SaveCrashInfo(d);
-
-    UploadCrashReport(d);
-    // gCrashHandlerAllocator->Free((const void*)d.data());
-    loga(s);
-    loga("_uploadDebugReport() finished\n");
 }
 
 static DWORD WINAPI CrashDumpThread(LPVOID) {
@@ -459,7 +219,11 @@ static DWORD WINAPI CrashDumpThread(LPVOID) {
     }
 
     log("CrashDumpThread\n");
-    _uploadDebugReport(nullptr, true, true);
+    InitializeDbgHelp(false);
+    char* report = BuildCrashInfoText(nullptr, true, true);
+    if (report) {
+        SaveCrashInfo(ByteSlice(report));
+    }
 
     // always write a MiniDump (for the latest crash only)
     // set the SUMATRAPDF_FULLDUMP environment variable for more complete dumps
@@ -742,29 +506,6 @@ int __cdecl _purecall() {
     return 0;
 }
 
-// Get url for file with symbols. Caller needs to free().
-static char* BuildSymbolsUrl() {
-    const char* urlBase = "https://www.sumatrapdfreader.org/dl/";
-    if (gIsPreReleaseBuild) {
-        const char* ver = preReleaseVersion;
-        urlBase = str::JoinTemp(urlBase, "prerel/", ver, "/SumatraPDF-prerel");
-    } else {
-        // assuming this is release version
-        const char* ver = QM(CURR_VERSION);
-        urlBase = str::JoinTemp(urlBase, "rel/", ver, "/SumatraPDF-", ver);
-    }
-    // TODO: ugly it's different between release and pre-release
-    const char* suff = ".pdb.lzsa";
-    if (gIsPreReleaseBuild) suff = "-32.pdb.lzsa";
-
-#if IS_ARM_64 == 1
-    suff = "-arm64.pdb.lzsa";
-#elif IS_INTEL_64 == 1
-    suff = "-64.pdb.lzsa";
-#endif
-    return str::Join(urlBase, suff);
-}
-
 void InstallCrashHandler(const char* crashDumpPath, const char* crashFilePath, const char* symDir) {
     ReportIf(gDumpEvent || gDumpThread);
 
@@ -802,7 +543,6 @@ void InstallCrashHandler(const char* crashDumpPath, const char* crashFilePath, c
     // when crash handler is invoked. It's ok to use standard
     // allocation functions here.
     gCrashHandlerAllocator = new HeapAllocator();
-    gSymbolsUrl = BuildSymbolsUrl();
 
     TempStr path = GetSettingsPathTemp();
     // can be empty on first run but that's fine because then we know it has default values
@@ -859,7 +599,6 @@ void UninstallCrashHandler() {
     CloseHandle(gDumpEvent);
 
     str::FreePtr(&gCrashDumpPath);
-    str::FreePtr(&gSymbolsUrl);
     str::FreePtr(&gSymbolsDir);
 
     str::FreePtr(&gSystemInfo);

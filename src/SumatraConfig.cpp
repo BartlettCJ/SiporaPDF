@@ -3,6 +3,11 @@
 
 #include "utils/BaseUtil.h"
 #include "utils/BuildConfig.h"
+#include "mupdf/fitz/version.h"
+
+#if __has_include("SiporaBuildConfig.h")
+#include "SiporaBuildConfig.h"
+#endif
 
 #include "resource.h"
 #include "Commands.h"
@@ -33,7 +38,7 @@ const char* builtOn = QM(BUILT_ON);
 const char* builtOn = nullptr;
 #endif
 
-const char* currentVersion = CURR_VERSION_STRA;
+const char* currentVersion = SIPORA_VERSION;
 
 #if defined(PRE_RELEASE_VER)
 const char* preReleaseVersion = QM(PRE_RELEASE_VER);
@@ -41,7 +46,9 @@ const char* preReleaseVersion = QM(PRE_RELEASE_VER);
 const char* preReleaseVersion = nullptr;
 #endif
 
-#if defined(GIT_COMMIT_ID)
+#if defined(SIPORA_GIT_COMMIT)
+const char* gitCommidId = SIPORA_GIT_COMMIT;
+#elif defined(GIT_COMMIT_ID)
 const char* gitCommidId = QM(GIT_COMMIT_ID);
 #else
 const char* gitCommidId = nullptr;
@@ -64,4 +71,19 @@ const char* GetCommitID() {
         return gitCommidId;
     }
     return "unknown";
+}
+
+const char* GetMuPdfVersion() {
+    return FZ_VERSION;
+}
+
+TempStr GetBuildInfoTemp() {
+#if defined(_M_ARM64)
+    const char* architecture = "arm64";
+#elif defined(_WIN64)
+    const char* architecture = "x64";
+#else
+    const char* architecture = "x86";
+#endif
+    return str::FormatTemp(SIPORA_BUILD_INFO_FORMAT, architecture, GetCommitID(), GetMuPdfVersion());
 }

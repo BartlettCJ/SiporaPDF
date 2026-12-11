@@ -3,6 +3,8 @@
 /* Copyright 2022 the SumatraPDF project authors (see AUTHORS file).
    License: Simplified BSD (see COPYING) */
 
+#include "SiporaConfig.h"
+
 struct RenderedBitmap;
 
 enum class DisplayMode {
@@ -785,7 +787,7 @@ static const StructInfo gFILETIMEInfo = {sizeof(FILETIME), 2, gFILETIMEFields, "
 
 static const FieldInfo gGlobalPrefsFields[] = {
     {(size_t)-1, SettingType::Comment,
-     (intptr_t)"For documentation, see https://www.sumatrapdfreader.org/settings/settings3-6.html"},
+     (intptr_t)"SiporaPDF project: " SIPORA_REPOSITORY_URL},
     {(size_t)-1, SettingType::Comment, 0},
     {offsetof(GlobalPrefs, checkForUpdates), SettingType::Bool, false},
     {offsetof(GlobalPrefs, ultraCacheEnabled), SettingType::Bool, true},
