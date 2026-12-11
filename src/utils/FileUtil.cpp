@@ -218,11 +218,7 @@ WCHAR* Join(const WCHAR* path, const WCHAR* fileName, const WCHAR* fileName2) {
 //  replace slashes by backslashes,
 //  convert to long form.
 //
-// Returns a pointer to a memory allocated block containing the normalized string.
-//   The caller is responsible for freeing the block.
-//   Returns nullptr if the file does not exist or if a memory allocation fails.
-//
-// Precondition: the file must exist on the file system.
+// Returns the normalized path in temporary storage, including for paths that do not exist yet.
 //
 // Note:
 //   - the case of the root component is preserved
@@ -252,6 +248,11 @@ static TempWStr NormalizeTemp(const WCHAR* path) {
         if (cch <= MAX_PATH) {
             return normPath;
         }
+    }
+
+    // The name lookups can fail for a missing path even when its full name fits in MAX_PATH.
+    if (str::Len(normPath) < MAX_PATH) {
+        return normPath;
     }
 
     // handle overlong paths: first, try to shorten the path

@@ -225,6 +225,10 @@ bool RemoveInstallRegistryKeys(HKEY hkey, const char* installedExePath) {
         ok &= LoggedDeleteRegValue(hkey, "SOFTWARE\\RegisteredApplications", kAppName);
     }
     ok &= LoggedDeleteRegKey(hkey, kCapabilitiesKey);
+    // Remove the application key itself only when nothing else is stored under it.
+    TempStr appKey = path::GetDirTemp(kCapabilitiesKey);
+    LSTATUS emptyRes = SHDeleteEmptyKeyW(hkey, ToWStrTemp(appKey));
+    logf("SHDeleteEmptyKeyW(%s) => %d\n", appKey, (int)emptyRes);
     ShellNotifyAssociationsChanged();
     return ok;
 }

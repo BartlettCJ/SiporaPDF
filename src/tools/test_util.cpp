@@ -1,4 +1,6 @@
 #include "utils/BaseUtil.h"
+#include "utils/FileUtil.h"
+#include "utils/Log.h"
 #include "utils/WinDynCalls.h"
 #include "SiporaInstall.h"
 
@@ -57,6 +59,46 @@ static void TestSiporaIdentity() {
                              "MuPDF 1.27.0\r\n"));
 }
 
+static void TestMissingInstallPath() {
+    GUID guid{};
+    WCHAR name[40]{};
+    utassert(SUCCEEDED(CoCreateGuid(&guid)));
+    utassert(StringFromGUID2(guid, name, dimof(name)));
+    TempStr temp = GetTempFilePathTemp();
+    utassert(temp);
+    TempStr missing = path::JoinTemp(temp, ToUtf8Temp(name), "SiporaPDF");
+    utassert(!dir::Exists(missing));
+    TempStr normalized = path::NormalizeTemp(missing);
+    utassert(IsSiporaInstallPath(normalized));
+    utassert(str::EqI(normalized, missing));
+}
+
+static void TestSetupLogEncoding() {
+    TempStr path = GetTempFilePathTemp("spl");
+    utassert(path);
+    if (!path) {
+        return;
+    }
+    defer { file::Delete(path); };
+    const char* header = "SiporaPDF setup log test\n";
+    const char* details = "UTF-8: \xE2\x98\x83\r\n";
+    const char* expected = "\xEF\xBB\xBF" "SiporaPDF setup log test\r\nUTF-8: \xE2\x98\x83\r\n";
+    StartLogToFile(path, true);
+    log(header);
+    log(details);
+    StopLogToFile();
+    log("Log file closed\n");
+    ByteSlice streamed = file::ReadFile(path);
+    utassert(streamed.size() == str::Len(expected) && memcmp(streamed.data(), expected, streamed.size()) == 0);
+    streamed.Free();
+
+    utassert(WriteCurrentLogToFile(path, header));
+    ByteSlice saved = file::ReadFile(path);
+    const char* savedExpected = "\xEF\xBB\xBF" "SiporaPDF setup log test\r\nUTF-8: \xE2\x98\x83\r\nLog file closed\r\n";
+    utassert(saved.size() == str::Len(savedExpected) && memcmp(saved.data(), savedExpected, saved.size()) == 0);
+    saved.Free();
+}
+
 int main(int, char**) {
     printf("Running unit tests\n");
 
@@ -81,6 +123,8 @@ int main(int, char**) {
     WinUtilTest();
     SumatraPDF_UnitTests();
     TestSiporaIdentity();
+    TestMissingInstallPath();
+    TestSetupLogEncoding();
 
     int res = utassert_print_results();
     DestroyTempAllocator();

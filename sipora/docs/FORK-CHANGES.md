@@ -64,11 +64,11 @@
 | src/Flags.cpp | Remove retired switches and scope instance reuse. |
 | src/Flags.h | Remove state for retired switches. |
 | src/HomePage.cpp | Display build provenance and link to project, upstream credit and bundled notices. |
-| src/Installer.cpp | Use owned installation paths, a restricted payload and scope-specific shortcuts. |
+| src/Installer.cpp | Use owned installation paths, a restricted payload and scope-specific shortcuts. Finalize setup logs before opening them in interactive mode. |
 | src/Installer.h | Declare the scoped setup and ownership APIs. |
 | src/InstallerCommon.cpp | Enforce directory ownership and allocate unique setup staging paths. |
 | src/Menu.cpp | Remove dormant service menu items. |
-| src/RegistryInstaller.cpp | Register additive, namespaced file associations and Windows Apps metadata. |
+| src/RegistryInstaller.cpp | Register additive, namespaced file associations and Windows Apps metadata; remove the app key on uninstall only when empty. |
 | src/SearchAndDDE.cpp | Accept the namespaced copy-data message tag. |
 | src/SearchAndDDE.h | Define the SiporaPDF DDE server and topic. |
 | src/Settings.h | Use the SiporaPDF settings header and opt-in diagnostics default. |
@@ -81,8 +81,10 @@
 | src/Version.h | Include SiporaPDF constants while preserving the upstream version macros. |
 | src/libmupdf.def | Export the annotation runner already called by the maintenance viewer. |
 | src/libmupdf.rc | Stamp the DLL's SiporaPDF product metadata. |
-| src/tools/test_util.cpp | Check directory-path validation, names and version formatting. |
-| src/utils/Log.cpp | Namespace and disable the developer pipe by default. |
+| src/tools/test_util.cpp | Check directory-path validation, missing install paths, names, version formatting and setup log bytes. |
+| src/utils/FileUtil.cpp | Keep ordinary-length paths unprefixed when the target does not exist yet. |
+| src/utils/Log.cpp | Namespace and disable the developer pipe by default. Write UTF-8 log files with a BOM and CRLF. |
+| src/utils/Log.h | Expose file logging controls for finalizing and saving setup logs. |
 | vs2022/SumatraPDF-dll.vcxproj | Build the branded installer with the MuPDF DLL payload. |
 | vs2022/SumatraPDF.sln | Remove the release viewers' shell-extension build dependencies. |
 | vs2022/SumatraPDF.vcxproj | Stamp the portable product executable. |
