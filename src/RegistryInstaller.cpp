@@ -188,7 +188,6 @@ static bool RegisterForOpenWith(HKEY hkey, const char* installedExePath) {
     return ok;
 }
 
-#if 0
 bool WriteExtendedFileExtensionInfo(HKEY hkey, const char* installedExePath) {
     bool ok = RegisterForOpenWith(hkey, installedExePath);
     if (ok) {

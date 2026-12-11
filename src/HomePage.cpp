@@ -31,6 +31,7 @@
 #include "Version.h"
 #include "Theme.h"
 #include "AppSettings.h"
+#include "AppTools.h"
 #include "DarkModeSubclass.h"
 #include "utils/Log.h"
 
