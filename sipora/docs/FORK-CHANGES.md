@@ -1,5 +1,10 @@
 # SiporaPDF changes to upstream files
 
+## Icon-only About header
+
+- `src/HomePage.cpp` draws the app icon from its existing Windows icon resource above the application name and version.
+- `src/SumatraPDF.rc` and `src/resource.h` drop the two About banner resources.
+
 ## Kindle Print Replica
 
 - `src/EngineCreate.cpp` probes for Kindle Print Replica before dispatching by extension. `src/MobiDoc.cpp` reads the Kindle records with the existing PalmDOC decoder and rejects encrypted wrappers. The `src/SiporaPrintReplica.*` adapter validates the wrapper and selects the embedded PDF, following upstream `c191dc5c8c`, `8862ae401a`, `c12daff862` and `c5f9746c61`.
