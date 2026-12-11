@@ -785,7 +785,7 @@ static const StructInfo gFILETIMEInfo = {sizeof(FILETIME), 2, gFILETIMEFields, "
 
 static const FieldInfo gGlobalPrefsFields[] = {
     {(size_t)-1, SettingType::Comment,
-     (intptr_t)"For documentation, see https://www.sumatrapdfreader.org/settings/settings3-6.html"},
+     (intptr_t)"For documentation, see Help > Manual > Advanced options / settings"},
     {(size_t)-1, SettingType::Comment, 0},
     {offsetof(GlobalPrefs, checkForUpdates), SettingType::Bool, false},
     {offsetof(GlobalPrefs, ultraCacheEnabled), SettingType::Bool, true},

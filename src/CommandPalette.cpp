@@ -88,9 +88,7 @@ static i32 gDocumentNotOpenWhitelist[] = {
     CmdChangeLanguage,
     CmdCheckUpdate,
     CmdHelpOpenManual,
-    CmdHelpOpenManualOnWebsite,
     CmdHelpOpenKeyboardShortcuts,
-    CmdHelpVisitWebsite,
     CmdHelpAbout,
     CmdDebugDownloadSymbols,
     CmdDebugShowNotif,
@@ -120,9 +118,8 @@ static i32 gCommandsNoActivate[] = {
     CmdChangeLanguage,
     CmdHelpAbout,
     CmdHelpOpenManual,
-    CmdHelpOpenManualOnWebsite,
     CmdHelpOpenKeyboardShortcuts,
-    CmdHelpVisitWebsite,
+    CmdContributeTranslation,
     CmdOpenFile,
     CmdProperties,
     CmdNewWindow,
@@ -355,6 +352,9 @@ static bool AllowCommand(const CommandPaletteBuildCtx& ctx, i32 cmdId) {
     }
 
     if (cmdId == CmdCheckUpdate || cmdId == CmdDebugDownloadSymbols) {
+        return false;
+    }
+    if (cmdId == CmdHelpVisitWebsite || cmdId == CmdHelpOpenManualOnWebsite) {
         return false;
     }
 

@@ -538,14 +538,6 @@ static MenuDef menuDefHelp[] = {
         CmdHelpOpenKeyboardShortcuts
     },
     {
-        _TRN("Manual On Website"),
-        CmdHelpOpenManualOnWebsite,
-    },
-    {
-        _TRN("Visit &Website"),
-        CmdHelpVisitWebsite,
-    },
-    {
         kMenuSeparator,
         0,
     },
@@ -978,10 +970,6 @@ UINT_PTR removeIfNoInternetPerms[] = {
     CmdSearchSelectionWithBing,
     CmdSearchSelectionWithWikipedia,
     CmdSearchSelectionWithGoogleScholar,
-    CmdHelpVisitWebsite,
-    CmdHelpOpenManualOnWebsite,
-    CmdHelpOpenKeyboardShortcuts,
-    CmdContributeTranslation,
     0,
 };
 
@@ -1034,7 +1022,9 @@ UINT_PTR removeIfNoDiskAccessPerm[] = {
     CmdRenameFile,
     CmdDeleteFile,
     CmdSendByEmail, // ???
-    CmdContributeTranslation, // ???
+    CmdContributeTranslation,
+    CmdHelpOpenManual,
+    CmdHelpOpenKeyboardShortcuts,
     CmdAdvancedOptions,
     CmdAdvancedSettings,
     CmdFavoriteAdd,

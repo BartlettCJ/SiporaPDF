@@ -1100,12 +1100,12 @@ static bool ShouldInstallMismatchedArch(HWND hwndParent) {
     logf("Mismatch of the OS and executable arch\n");
 
     constexpr int kBtnIdContinue = 100;
-    constexpr int kBtnIdDownload = 101;
+    constexpr int kBtnIdHelp = 101;
     TASKDIALOGCONFIG dialogConfig{};
     TASKDIALOG_BUTTON buttons[2];
 
-    buttons[0].nButtonID = kBtnIdDownload;
-    const char* s = _TRA("Download 64-bit version");
+    buttons[0].nButtonID = kBtnIdHelp;
+    const char* s = "Read about 64-bit installation";
     buttons[0].pszButtonText = ToWStrTemp(s);
     buttons[1].nButtonID = kBtnIdContinue;
     s = _TRA("&Continue installing 32-bit version");
@@ -1119,7 +1119,7 @@ static bool ShouldInstallMismatchedArch(HWND hwndParent) {
     s = _TRA("Installing 32-bit SumatraPDF on 64-bit OS");
     dialogConfig.pszWindowTitle = ToWStrTemp(s);
     // dialogConfig.pszMainInstruction = mainInstr;
-    s = _TRA("You're installing 32-bit SumatraPDF on 64-bit OS.\nWould you like to download\n64-bit version?");
+    s = "You're installing 32-bit SiporaPDF on 64-bit Windows.\nOpen installation help or continue.";
     dialogConfig.pszContent = ToWStrTemp(s);
     dialogConfig.nDefaultButton = kBtnIdContinue;
     dialogConfig.dwFlags = flags;
@@ -1135,12 +1135,8 @@ static bool ShouldInstallMismatchedArch(HWND hwndParent) {
 
     auto hr = TaskDialogIndirect(&dialogConfig, &buttonPressedId, nullptr, nullptr);
     ReportIf(hr == E_INVALIDARG);
-    if (buttonPressedId == kBtnIdDownload) {
-        const char* url = "https://www.sumatrapdfreader.org/download-free-pdf-viewer";
-        if (gIsPreReleaseBuild) {
-            url = "https://www.sumatrapdfreader.org/prerelease";
-        }
-        LaunchBrowser(url);
+    if (buttonPressedId == kBtnIdHelp) {
+        OpenManualAtFile("Installer-cmd-line-arguments.html");
         return false;
     }
     return true;

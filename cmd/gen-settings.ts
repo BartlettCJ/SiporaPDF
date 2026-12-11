@@ -1660,8 +1660,7 @@ export async function main() {
   const settingsFileName = `settings${verUrlized}.html`;
   const langsFileName = `langs${verUrlized}.html`;
 
-  const helpURI = `For documentation, see https://www.sumatrapdfreader.org/settings/settings${verUrlized}.html`;
-  globalPrefs[0].Comment = helpURI;
+  globalPrefs[0].Comment = "For documentation, see Help > Manual > Advanced options / settings";
 
   // Generate C header
   let s = genSettingsStruct();

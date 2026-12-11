@@ -5193,7 +5193,7 @@ static bool ExtractFiles(lzma::SimpleArchive* archive, const char* destDir) {
     return true;
 }
 
-constexpr const char* kManualIndex = "SumatraPDF-documentation.html";
+constexpr const char* kManualIndex = "index.html";
 constexpr const char* kManualKeyboard = "Keyboard-shortcuts.html";
 
 static LoadedDataResource gManualArchiveData;
@@ -5209,46 +5209,66 @@ void DeleteManualBrowserWindow() {
     delete gManualBrowserWindow;
 }
 
-static void OpenManualAtFile(const char* htmlFileName) {
-    TempStr dataDir = GetNotImportantDataDirTemp();
-    TempStr dirName = GetVerDirNameTemp("crashinfo-");
-    TempStr dir = path::JoinTemp(dataDir, dirName);
-    TempStr htmlFilePath = path::JoinTemp(dir, htmlFileName);
-    // in debug build we force extraction because those could be stale files
-    bool ok = !gIsDebugBuild && file::Exists(htmlFilePath);
-    if (ok) {
-        logf("OpenManualAtFile: '%s' already exists\n", htmlFilePath);
-        goto OpenFileInBrowser;
+void OpenManualAtFile(const char* htmlFileName, const char* fragment) {
+    if (!CanAccessDisk() || gPluginMode || !gAllowedLinkProtocols.Contains("file")) {
+        return;
     }
-
-    ok = gManualArchive.filesCount > 0;
-    if (!ok) {
-        ok = LockDataResource(IDR_MANUAL_PAK, &gManualArchiveData);
-        if (!ok) {
+    if (gManualArchive.filesCount == 0) {
+        if (!LockDataResource(IDR_MANUAL_PAK, &gManualArchiveData)) {
             logf("OpenManualAtFile(): LockDataResource() failed\n");
             return;
         }
         auto data = gManualArchiveData.data;
         auto size = gManualArchiveData.dataSize;
-        ok = lzma::ParseSimpleArchive(data, (size_t)size, &gManualArchive);
-        if (!ok) {
+        if (!lzma::ParseSimpleArchive(data, (size_t)size, &gManualArchive)) {
+            gManualArchive.filesCount = 0;
             logf("OpenManualAtFile: lzma:ParseSimpleArchive() failed\n");
             return;
         }
         logf("OpenManualAtFile(): opened manual.dat, %d files\n", gManualArchive.filesCount);
-        ok = gManualArchive.filesCount > 0;
-        if (!ok) {
-            return;
-        }
     }
-    dir::CreateAll(dir);
-    // on error, ExtractFiles() shows error message itself
-    ok = ExtractFiles(&gManualArchive, dir);
-    if (!ok) {
+    if (lzma::GetIdxFromName(&gManualArchive, htmlFileName) < 0) {
         return;
     }
-OpenFileInBrowser:
-    TempStr url = str::JoinTemp("file://", htmlFilePath);
+
+    u8 digest[32];
+    CalcSHA2Digest(gManualArchiveData.data, (int)gManualArchiveData.dataSize, digest);
+    AutoFreeStr key = str::MemToHex(digest, 12);
+    TempStr profile = gCli && gCli->appdataDir ? path::NormalizeTemp(gCli->appdataDir) : GetAppDataDirTemp();
+    TempStr dir = path::JoinTemp(profile, str::JoinTemp("manual-", key));
+    TempStr htmlFilePath = path::JoinTemp(dir, htmlFileName);
+    TempStr complete = path::JoinTemp(dir, ".complete");
+    {
+        // A second viewer can share this profile. Publish the marker only after
+        // every file has been written, so a failed extraction can be retried.
+        TempStr mutexName = str::JoinTemp("Local\\SiporaPDF-manual-", key);
+        AutoCloseHandle mutex = CreateMutexW(nullptr, FALSE, ToWStrTemp(mutexName));
+        if (!mutex.IsValid()) {
+            return;
+        }
+        DWORD result = WaitForSingleObject(mutex, 5000);
+        if (result != WAIT_OBJECT_0 && result != WAIT_ABANDONED) {
+            return;
+        }
+        defer { ReleaseMutex(mutex); };
+        if (!file::Exists(complete) || !file::Exists(htmlFilePath)) {
+            if (file::Exists(complete) && !file::Delete(complete)) {
+                return;
+            }
+            if (!ExtractFiles(&gManualArchive, dir) || !file::WriteFile(complete, {(u8*)"1", 1})) {
+                return;
+            }
+        }
+    }
+    WCHAR fileUrl[4096];
+    DWORD urlLen = dimof(fileUrl);
+    if (FAILED(UrlCreateFromPathW(ToWStrTemp(htmlFilePath), fileUrl, &urlLen, 0))) {
+        return;
+    }
+    TempStr url = ToUtf8Temp(fileUrl);
+    if (fragment) {
+        url = str::JoinTemp(url, "#", fragment);
+    }
 
     if (gUseOurWindowForManual) {
         if (gManualBrowserWindow) {
@@ -5956,10 +5976,8 @@ static LRESULT FrameOnCommand(MainWindow* win, HWND hwnd, UINT msg, WPARAM wp, L
             FindSelection(win, TextSearch::Direction::Backward);
             break;
 
-        case CmdHelpVisitWebsite:
-            SumatraLaunchBrowser(kWebsiteURL);
-            break;
-
+        case CmdHelpVisitWebsite: // legacy shortcut/command IDs
+        case CmdHelpOpenManualOnWebsite:
         case CmdHelpOpenManual:
             OpenManualAtFile(kManualIndex);
             break;
@@ -5968,12 +5986,8 @@ static LRESULT FrameOnCommand(MainWindow* win, HWND hwnd, UINT msg, WPARAM wp, L
             OpenManualAtFile(kManualKeyboard);
             break;
 
-        case CmdHelpOpenManualOnWebsite:
-            SumatraLaunchBrowser(kManualURL);
-            break;
-
         case CmdContributeTranslation:
-            SumatraLaunchBrowser(kContributeTranslationsURL);
+            OpenManualAtFile("Contribute-translation.html");
             break;
 
         case CmdHelpAbout:
@@ -6768,13 +6782,6 @@ void ShowCrashHandlerMessage() {
         return;
     }
 
-#if 0
-    int res = MsgBox(nullptr, _TRA("Sorry, that shouldn't have happened!\n\nPlease press 'Cancel', if you want to help us fix the cause of this crash."), _TRA("SumatraPDF crashed"), MB_ICONERROR | MB_OKCANCEL | MbRtlReadingMaybe());
-    if (IDCANCEL == res) {
-        LaunchBrowser(CRASH_REPORT_URL);
-    }
-#endif
-
     const char* msg = "We're sorry, SumatraPDF crashed.\n\nPress 'Cancel' to see crash report.";
     uint flags = MB_ICONERROR | MB_OK | MB_OKCANCEL | MbRtlReadingMaybe();
     flags |= MB_SETFOREGROUND | MB_TOPMOST;
@@ -6789,8 +6796,7 @@ void ShowCrashHandlerMessage() {
         return;
     }
     LaunchFileIfExists(gCrashFilePath);
-    auto url = "https://www.sumatrapdfreader.org/docs/Submit-crash-report.html";
-    LaunchFileShell(url, nullptr, "open");
+    OpenManualAtFile("Submit-crash-report.html");
 }
 
 void ShutdownCleanup() {
