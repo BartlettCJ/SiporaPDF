@@ -224,9 +224,10 @@ static void HtmlParserFile() {
     if (!d) {
         return;
     }
+    // ParseInPlace keeps names and attribute values in the input buffer.
+    defer { d.Free(); };
     HtmlParser p;
     HtmlElement* root = p.ParseInPlace(d);
-    d.Free();
     utassert(root);
     utassert(709 == p.ElementsCount());
     utassert(955 == p.TotalAttrCount());

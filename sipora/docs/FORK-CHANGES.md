@@ -93,6 +93,10 @@
 - `docs/md/Supported-document-formats.md` lists JPEG XL and its first-frame behavior.
 - `docs/manual.dat` embeds the updated supported-formats page.
 
+## HTML parser fixture lifetime
+
+- `src/utils/tests/TrivialHtmlParser_ut.cpp` keeps the fixture alive through assertions against the in-place parser's results.
+
 ## Release identity and coexistence
 
 | File | Fork change |
