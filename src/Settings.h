@@ -798,7 +798,7 @@ static const FieldInfo gGlobalPrefsFields[] = {
     {offsetof(GlobalPrefs, ultraMissedPageWarning), SettingType::Bool, true},
     {offsetof(GlobalPrefs, ultraUIScalePercent), SettingType::Int, 100},
     {offsetof(GlobalPrefs, ultraAutoUIScale), SettingType::Bool, true},
-    {offsetof(GlobalPrefs, ultraDiagnostics), SettingType::Bool, true},
+    {offsetof(GlobalPrefs, ultraDiagnostics), SettingType::Bool, false},
     {offsetof(GlobalPrefs, customScreenDPI), SettingType::Int, 0},
     {offsetof(GlobalPrefs, defaultDisplayMode), SettingType::String, (intptr_t)"automatic"},
     {offsetof(GlobalPrefs, defaultZoom), SettingType::String, (intptr_t)"fit page"},

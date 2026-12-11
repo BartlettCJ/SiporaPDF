@@ -25,58 +25,18 @@
 /* Returns true, if a Registry entry indicates that this executable has been
    created by an installer (and should be updated through an installer) */
 bool HasBeenInstalled() {
-    // see GetDefaultInstallationDir() in Installer.cpp
-    TempStr regPathUninst = str::JoinTemp("Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\", kAppName);
-    TempStr installedPath = LoggedReadRegStr2Temp(regPathUninst, "InstallLocation");
-    if (!installedPath) {
-        return false;
-    }
-
-    TempStr exePath = GetSelfExePathTemp();
-    if (!str::EndsWithI(installedPath, ".exe")) {
-        installedPath = path::JoinTemp(installedPath, path::GetBaseNameTemp(exePath));
-    }
-    return path::IsSame(installedPath, exePath);
-}
-
-static char* PathStripBaseName(char* path) {
-    // base will either return path or a pointer inside path right after last "/"
-    char* base = (char*)path::GetBaseNameTemp(path);
-    if (base > path) {
-        base[-1] = 0;
-        return path;
-    }
-    return nullptr;
-}
-
-// return true if path is in a given dir, even if dir is a junction etc.
-static bool IsPathInDirSmart(const char* path, const char* dir) {
-    char* dir2 = str::DupTemp(path);
-    while (dir2) {
-        if (path::IsSame(dir, dir2)) {
+    TempStr key = str::JoinTemp("Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\", kAppName);
+    TempStr ownExe = GetSelfExePathTemp();
+    for (HKEY hive : {HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE}) {
+        TempStr dir = LoggedReadRegStrTemp(hive, key, "InstallLocation");
+        if (dir && path::IsSame(path::JoinTemp(dir, SIPORA_EXE_NAME), ownExe)) {
             return true;
         }
-        dir2 = PathStripBaseName(dir2);
     }
     return false;
 }
 
-static bool IsExeInProgramFiles() {
-    TempStr exePath = GetSelfExePathTemp();
-    TempStr dir = GetSpecialFolderTemp(CSIDL_PROGRAM_FILES);
-    if (IsPathInDirSmart(exePath, dir)) {
-        return true;
-    }
-    dir = GetSpecialFolderTemp(CSIDL_PROGRAM_FILESX86);
-    if (IsPathInDirSmart(exePath, dir)) {
-        return true;
-    }
-    return false;
-}
-
-/* Return false if this program has been started from "Program Files" directory
-   (which is an indicator that it has been installed) or from the last known
-   location of a SumatraPDF installation: */
+// A portable profile is explicitly selected by the settings file beside the executable.
 bool IsRunningInPortableMode() {
     // cache the result so that it will be consistent during the lifetime of the process
     static int sCacheIsPortable = -1; // -1 == uninitialized, 0 == installed, 1 == portable
@@ -93,9 +53,8 @@ bool IsRunningInPortableMode() {
         return false;
     }
 
-    if (!IsExeInProgramFiles()) {
-        sCacheIsPortable = 1;
-    }
+    TempStr settings = path::JoinTemp(GetSelfExeDirTemp(), SIPORA_SETTINGS_FILE);
+    sCacheIsPortable = file::Exists(settings) ? 1 : 0;
     return sCacheIsPortable != 0;
 }
 
@@ -128,16 +87,7 @@ TempStr GetAppDataDirTemp() {
     bool isPortable = IsRunningInPortableMode();
     TempStr dir = nullptr;
     if (isPortable) {
-        dir = path::JoinTemp(GetSelfExeDirTemp(), "UltraProfile");
-        if (!dir::CreateAll(dir) && !dir::Exists(dir)) {
-            dir = nullptr;
-        }
-        // sometimes people put executable in directory like c:\windows
-        // and we can't write to it. in that case we'll fall back to %APPDATA%
-        if (!dir || !dir::HasWriteAccess(dir)) {
-            logf("GetAppDataDirTemp: no write access to '%s'\n", dir);
-            dir = nullptr;
-        }
+        dir = GetSelfExeDirTemp();
     }
     if (!dir) {
         dir = GetSpecialFolderTemp(CSIDL_LOCAL_APPDATA, true);

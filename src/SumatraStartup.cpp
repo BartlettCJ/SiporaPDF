@@ -135,19 +135,14 @@ static bool InstanceInit() {
     return true;
 }
 
-static void SendMyselfDDE(const char* cmdA, HWND targetHwnd) {
-    WCHAR* cmd = ToWStrTemp(cmdA);
-    if (targetHwnd) {
-        // try WM_COPYDATA first, as that allows targetting a specific window
-        size_t cbData = (str::Len(cmd) + 1) * sizeof(WCHAR);
-        COPYDATASTRUCT cds = {0x44646557 /* DdeW */, (DWORD)cbData, (void*)cmd};
-        LRESULT res = SendMessageW(targetHwnd, WM_COPYDATA, 0, (LPARAM)&cds);
-        if (res) {
-            return;
-        }
-        // fall-through to DDEExecute if wasn't handled
+static bool SendMyselfDDE(const char* cmdA, HWND targetHwnd) {
+    if (!targetHwnd) {
+        return false;
     }
-    DDEExecute(kSumatraDdeServer, kSumatraDdeTopic, cmd);
+    WCHAR* cmd = ToWStrTemp(cmdA);
+    size_t cbData = (str::Len(cmd) + 1) * sizeof(WCHAR);
+    COPYDATASTRUCT cds = {SIPORA_COPYDATA_TAG, (DWORD)cbData, cmd};
+    return SendMessageW(targetHwnd, WM_COPYDATA, 0, (LPARAM)&cds) != 0;
 }
 
 // delegate file opening to a previously running instance by sending a DDE message
@@ -183,9 +178,6 @@ static void OpenUsingDDE(HWND targetHwnd, const char* path, Flags& i, bool isFir
         cmd.AppendFmt("[Search(\"%s\",\"%s\")]", fullPath, i.search);
     }
 
-    if (i.reuseDdeInstance) {
-        targetHwnd = nullptr; // force DDEExecute
-    }
     SendMyselfDDE(cmd.Get(), targetHwnd);
 }
 
@@ -403,7 +395,7 @@ static HWND FindPrevInstWindow(HANDLE* hMutex) {
     TempStr combinedPath = str::JoinTemp(GetSelfExePathTemp(), "|", GetAppDataDirTemp());
     str::ToLowerInPlace(combinedPath);
     u32 hash = MurmurHash2(combinedPath, str::Len(combinedPath));
-    TempStr mapId = str::FormatTemp("SumatraPDF-%08x", hash);
+    TempStr mapId = str::FormatTemp(SIPORA_INSTANCE_MAP_FORMAT, hash);
 
     int retriesLeft = 3;
     HANDLE hMap = nullptr;
@@ -826,42 +818,6 @@ static void ShowNoAdminErrorMessage() {
     dialogConfig.pszMainIcon = TD_INFORMATION_ICON;
 
     TaskDialogIndirect(&dialogConfig, nullptr, nullptr, nullptr);
-}
-
-// delete symbols and manual from possibly previous versions
-static void DeleteStaleFilesAsync() {
-    TempStr dir = GetNotImportantDataDirTemp();
-    TempStr ver = GetVerDirNameTemp("");
-    logf("DeleteStaleFilesAsync: dir: '%s', gIsPreRelaseBuild: %d, ver: %s\n", dir, (int)gIsPreReleaseBuild, ver);
-
-    DirIter di{dir};
-    di.includeFiles = false;
-    di.includeDirs = true;
-    for (DirIterEntry* de : di) {
-        const char* name = de->name;
-        bool maybeDelete = str::StartsWith(name, "manual-") || str::StartsWith(name, "crashinfo-");
-        if (!maybeDelete) {
-            logf("DeleteStaleFilesAsync: skipping '%s' because not manual-* or crsahinfo-*\n", name);
-            continue;
-        }
-        TempStr currVer = GetVerDirNameTemp("");
-        if (str::Contains(name, currVer)) {
-            logf("DeleteStaleFilesAsync: skipping '%s' because our ver '%s'\n", name, currVer);
-            continue;
-        }
-        bool ok = dir::RemoveAll(dir);
-        logf("DeleteStaleFilesAsync: dir::RemoveAll('%s') returned %d\n", dir, ok);
-    }
-}
-
-void StartDeleteStaleFiles() {
-    // for now we only care about pre-release builds as they can be updated frequently
-    if (!(gIsPreReleaseBuild || gIsDebugBuild)) {
-        logf("DeleteStaleFiles: skipping because gIsPreRelaseBuild: %d\n", (int)gIsPreReleaseBuild);
-        return;
-    }
-    auto fn = MkFunc0Void(DeleteStaleFilesAsync);
-    RunAsync(fn, "DeleteStaleFilesThread");
 }
 
 // non-admin process cannot send DDE messages to admin process
@@ -2300,15 +2256,13 @@ int APIENTRY WinMain(_In_ HINSTANCE hInstance, _In_opt_ HINSTANCE, _In_ LPSTR, _
 
     if (flags.printDialog || flags.stressTestPath || gPluginMode) {
         // TODO: pass print request through to previous instance?
-    } else if (flags.reuseDdeInstance || flags.dde) {
-        existingHwnd = FindWindow(FRAME_CLASS_NAME, nullptr);
-    } else if (gGlobalPrefs->reuseInstance || gGlobalPrefs->useTabs) {
+    } else if (flags.reuseDdeInstance || flags.dde || gGlobalPrefs->reuseInstance || gGlobalPrefs->useTabs) {
         existingHwnd = existingInstanceHwnd;
     }
 
     if (flags.dde) {
         logf("sending flags.dde '%s', hwnd: 0x%p\n", flags.dde, existingHwnd);
-        SendMyselfDDE(flags.dde, existingHwnd);
+        exitCode = SendMyselfDDE(flags.dde, existingHwnd) ? 0 : 1;
         goto Exit;
     }
 
@@ -2482,7 +2436,6 @@ ContinueOpenWindow:
 
     BringWindowToTop(win->hwndFrame);
 
-    StartDeleteStaleFiles();
 
     exitCode = RunMessageLoop();
     SafeCloseHandle(&hMutex);

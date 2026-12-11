@@ -568,7 +568,7 @@ const globalPrefs: Field[] = [
   mkField("UltraMissedPageWarning", Bool, true, "Keep track of pages passed without being displayed."),
   mkField("UltraUIScalePercent", Int, 100, "Application chrome scale from 75 to 250 percent, applied on restart."),
   mkField("UltraAutoUIScale", Bool, true, "Increase the default UI scale on 4K displays."),
-  mkField("UltraDiagnostics", Bool, true, "Save bounded local performance traces. Changes apply on restart."),
+  mkField("UltraDiagnostics", Bool, false, "Save bounded local performance traces. Changes apply on restart."),
   setVersion(
     setExpert(
       mkField(

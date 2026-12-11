@@ -473,8 +473,7 @@ void ParseFlags(const WCHAR* cmdLine, Flags& i) {
             continue;
         }
         if (arg == Arg::ReuseInstance) {
-            // for backwards compatibility, -reuse-instance reuses whatever
-            // instance has registered as DDE server
+            // Reuse a window from the same executable and profile.
             i.reuseDdeInstance = true;
             continue;
         }

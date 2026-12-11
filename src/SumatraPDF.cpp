@@ -93,7 +93,7 @@
 
 #include "utils/Log.h"
 
-constexpr const char* kRestrictionsFileName = "sumatrapdfrestrict.ini";
+constexpr const char* kRestrictionsFileName = SIPORA_RESTRICTIONS_FILE;
 
 constexpr const char* kSumatraWindowTitle = "SiporaPDF";
 constexpr const WCHAR* kSumatraWindowTitleW = L"SiporaPDF";
@@ -193,13 +193,13 @@ void InitializePolicies(bool restrict) {
     ReportIf(gPolicyRestrictions != Perm::RestrictedUse);
     ReportIf(gAllowedLinkProtocols.Size() != 0 || gAllowedFileTypes.Size() != 0);
 
-    // the -restrict command line flag overrides any sumatrapdfrestrict.ini configuration
+    // the -restrict command line flag overrides any SiporaPDF-restrict.ini configuration
     if (restrict) {
         return;
     }
 
     // allow to restrict SumatraPDF's functionality from an INI file in the
-    // same directory as SumatraPDF.exe (see ../docs/sumatrapdfrestrict.ini)
+    // same directory as SumatraPDF.exe (see ../docs/SiporaPDF-restrict.ini)
     // (if the file isn't there, everything is allowed)
     TempStr restrictPath = GetPathInExeDirTemp(kRestrictionsFileName);
     if (!file::Exists(restrictPath)) {
@@ -223,7 +223,7 @@ void InitializePolicies(bool restrict) {
     static SeqStrings permNames =
         "InternetAccess\0DiskAccess\0SavePreferences\0RegistryAccess\0PrinterAccess\0CopySelection\0FullscreenAccess\0";
 
-    // enable policies as indicated in sumatrapdfrestrict.ini
+    // enable policies as indicated in SiporaPDF-restrict.ini
     for (int i = 0; i < dimofi(perms); i++) {
         const char* name = seqstrings::IdxToStr(permNames, i);
         const char* val = polsec->GetValue(name);
@@ -4977,7 +4977,7 @@ TempStr GetNotImportantDataDirTemp() {
     if (!dir) {
         return nullptr;
     }
-    return path::JoinTemp(dir, "SumatraPDF-data");
+    return path::JoinTemp(dir, SIPORA_SUPPORT_DIR);
 }
 
 TempStr GetLogFilePathTemp() {
@@ -4986,7 +4986,7 @@ TempStr GetLogFilePathTemp() {
         return nullptr;
     }
     // TODO: maybe use unique name
-    return path::JoinTemp(dir, "sumatra-log.txt");
+    return path::JoinTemp(dir, SIPORA_LOG_FILE);
 }
 
 // separate directory for each build number / type
