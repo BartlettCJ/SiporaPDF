@@ -140,6 +140,9 @@ struct DisplayModel : DocController {
     int GetRotation() const;
     float GetZoomReal(int pageNo, bool cachedLayoutOnly = false) const;
     void Relayout(float zoomVirtual, int rotation);
+    bool IsSpreadOverview() const;
+    bool IsContinuousLayout() const;
+    void ToggleSpreadOverview(int pageNo = 0);
 
     Rect GetViewPort() const;
     bool IsHScrollbarVisible() const;
@@ -239,6 +242,18 @@ struct DisplayModel : DocController {
     void GoToPage(int pageNo, int scrollY, bool addNavPt = false, int scrollX = -1, bool sequential = false);
     bool GoToPrevPage(int scrollY);
     int GetPageNextToPoint(Point pt) const;
+
+    bool UsesOverviewBookPairing() const;
+    int CurrentOverviewPage() const;
+    void RelayoutOverview(float newZoomVirtual);
+    void UpdateOverviewLayout(float newZoomVirtual, const Point* fixPt, Size newViewport);
+    void LeaveSpreadOverview(int pageNo, DisplayMode mode);
+    void RefreshOverview(bool sequential, u64 startedUs, int previousPage = kInvalidPageNo);
+    void GoToOverviewPage(int pageNo, int scrollY, int scrollX, bool sequential, u64 startedUs);
+    bool AdvanceOverviewSpread(int direction);
+    float overviewSavedZoom = kInvalidZoom;
+    int overviewPage = 0;
+    int overviewColumns = 1;
 
     EngineBase* engine = nullptr;
 

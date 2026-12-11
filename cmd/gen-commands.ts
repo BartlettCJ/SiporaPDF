@@ -193,6 +193,7 @@ export const commands = [
     "CmdDebugToggleRtl", "Debug: Toggle Rtl",
     "CmdToggleAntiAlias", "Toggle Anti-Alias Rendering",
     "CmdNone", "Do nothing",
+    "CmdSpreadOverview", "Spread overview",
 ];
 
 function getNames(): string[] {

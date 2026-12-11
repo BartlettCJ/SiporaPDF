@@ -120,7 +120,9 @@ static void OnVScroll(MainWindow* win, WPARAM wp) {
 
     int currPos = si.nPos;
     auto* ctrl = win->ctrl;
-    bool isSinglePageMode = gGlobalPrefs->scrollbarInSinglePage && (ctrl->GetDisplayMode() == DisplayMode::SinglePage);
+    const bool overview = win->AsFixed()->IsSpreadOverview();
+    bool isSinglePageMode = !overview && gGlobalPrefs->scrollbarInSinglePage &&
+                            (ctrl->GetDisplayMode() == DisplayMode::SinglePage);
 
     if (isSinglePageMode) {
         // In SinglePage mode, scrollbar position directly corresponds to page number
@@ -172,7 +174,7 @@ static void OnVScroll(MainWindow* win, WPARAM wp) {
     // Original logic for other display modes
     int lineHeight = DpiScale(win->hwndCanvas, 16);
     bool isFitPage = (kZoomFitPage == ctrl->GetZoomVirtual());
-    if (!IsContinuous(ctrl->GetDisplayMode()) && isFitPage) {
+    if (!overview && !IsContinuous(ctrl->GetDisplayMode()) && isFitPage) {
         lineHeight = 1;
     }
 
@@ -889,6 +891,15 @@ static void OnMouseLeftButtonUp(MainWindow* win, int x, int y, WPARAM key) {
 bool gDisableInteractiveInverseSearch = false;
 
 static void OnMouseLeftButtonDblClk(MainWindow* win, int x, int y, WPARAM key) {
+    DisplayModel* dm = win->AsFixed();
+    if (dm->IsSpreadOverview()) {
+        const int page = dm->GetPageNoByPoint(Point(x, y));
+        if (dm->ValidPageNo(page)) {
+            KillTimer(win->hwndCanvas, kSmoothScrollTimerID);
+            dm->ToggleSpreadOverview(page);
+        }
+        return;
+    }
     // lf("Left button clicked on %d %d", x, y);
     auto isLeft = bit::IsMaskSet(key, (WPARAM)MK_LBUTTON);
     if (gGlobalPrefs->enableTeXEnhancements && !gDisableInteractiveInverseSearch && isLeft) {
@@ -898,7 +909,6 @@ static void OnMouseLeftButtonDblClk(MainWindow* win, int x, int y, WPARAM key) {
         }
     }
 
-    DisplayModel* dm = win->AsFixed();
     // note: before 3.5 double-click used to turn 2 pages
     // OnMouseLeftButtonDown(win, x, y, key);
     Point mousePos = Point(x, y);
@@ -1246,7 +1256,8 @@ static bool DrawDocument(MainWindow* win, HDC hdc, RECT* rcArea, Vec<UltraPaintR
         colDocTxt = 0xffffff;
     }
 
-    bool shouldPaint = false;
+    const bool overview = dm->IsSpreadOverview();
+    bool shouldPaint = overview;
     auto* gcols = gGlobalPrefs->fixedPageUI.gradientColors;
     auto nGCols = gcols->size();
     if (paintOnBlackWithoutShadow) {
@@ -1273,7 +1284,7 @@ static bool DrawDocument(MainWindow* win, HDC hdc, RECT* rcArea, Vec<UltraPaintR
         Size size = dm->GetCanvasSize();
         float percTop = 1.0F * dm->GetViewPort().y / size.dy;
         float percBot = 1.0F * dm->GetViewPort().BR().y / size.dy;
-        if (!IsContinuous(dm->GetDisplayMode())) {
+        if (!dm->IsContinuousLayout()) {
             percTop += dm->CurrentPageNo() - 1;
             percTop /= dm->PageCount();
             percBot += dm->CurrentPageNo() - 1;
@@ -1332,7 +1343,7 @@ static bool DrawDocument(MainWindow* win, HDC hdc, RECT* rcArea, Vec<UltraPaintR
 
         Rect bounds = pageInfo->pageOnScreen.Intersect(screen);
         // don't paint the frame background for images
-        if (!dm->GetEngine()->IsImageCollection()) {
+        if (!overview && !isImage) {
             Rect r = pageInfo->pageOnScreen;
             auto presMode = win->presentation;
             PaintPageFrameAndShadow(hdc, bounds, r, presMode);
@@ -1349,7 +1360,7 @@ static bool DrawDocument(MainWindow* win, HDC hdc, RECT* rcArea, Vec<UltraPaintR
             trace->failures += renderDelay == RENDER_DELAY_FAILED;
             trace->changed += !bounds.IsEmpty() && covered.dx == bounds.dx && covered.dy == bounds.dy;
         }
-        if (dm->ultraProof && gGlobalPrefs->ultraMissedPageWarning) {
+        if (!overview && dm->ultraProof && gGlobalPrefs->ultraMissedPageWarning) {
             const i64 feasibleArea = (i64)std::min(screen.dx, pageInfo->pageOnScreen.dx) *
                                      std::min(screen.dy, pageInfo->pageOnScreen.dy);
             if (feasibleArea > 0 && (i64)covered.dx * covered.dy >= (feasibleArea + 4) / 5) {
@@ -1361,6 +1372,9 @@ static bool DrawDocument(MainWindow* win, HDC hdc, RECT* rcArea, Vec<UltraPaintR
                 }
                 receipts.Append({pageNo, state});
             }
+        }
+        if (overview && renderDelay != 0) {
+            continue;
         }
         if (strictProof && renderDelay != 0) {
             RECT placeholder{bounds.x, bounds.y, bounds.x + bounds.dx, bounds.y + bounds.dy};
@@ -1714,7 +1728,8 @@ static LRESULT CanvasOnMouseWheel(MainWindow* win, UINT msg, WPARAM wp, LPARAM l
     }
     int& accumulated = accelerated ? win->shiftWheelAccumDelta : win->wheelAccumDelta;
     bool vScroll = !hScroll;
-    bool isCont = !IsContinuous(win->ctrl->GetDisplayMode());
+    const bool overview = dm && dm->IsSpreadOverview();
+    bool isCont = !overview && !IsContinuous(win->ctrl->GetDisplayMode());
 
     // logf("delta: %d, accumDelta: %d, hscroll: %d, continuous: %d, gDeltaPerLine: %d\n", (int)delta,
     // win->wheelAccumDelta,
@@ -1728,8 +1743,8 @@ static LRESULT CanvasOnMouseWheel(MainWindow* win, UINT msg, WPARAM wp, LPARAM l
 
     int delta = GET_WHEEL_DELTA_WPARAM(wp) * multiplier;
     // Handle page-by-page navigation for non-continuous modes and SinglePage mode
-    bool isSinglePageMode =
-        gGlobalPrefs->scrollbarInSinglePage && (win->ctrl->GetDisplayMode() == DisplayMode::SinglePage);
+    bool isSinglePageMode = !overview && gGlobalPrefs->scrollbarInSinglePage &&
+                            (win->ctrl->GetDisplayMode() == DisplayMode::SinglePage);
 
     // For SinglePage mode with content requiring scrolling, use continuous scrolling behavior
     if (vScroll && (!dm || !dm->NeedVScroll()) &&
@@ -1739,7 +1754,7 @@ static LRESULT CanvasOnMouseWheel(MainWindow* win, UINT msg, WPARAM wp, LPARAM l
     }
 
     // Handle page-by-page navigation for other non-continuous modes (but not SinglePage mode)
-    if (vScroll && !isCont && !isSinglePageMode) {
+    if (vScroll && !overview && !isCont && !isSinglePageMode) {
         int pageFlipDelta = WHEEL_DELTA * 3; // Three wheel clicks = one page (original behavior)
 
         float zoomVirt = win->ctrl->GetZoomVirtual();

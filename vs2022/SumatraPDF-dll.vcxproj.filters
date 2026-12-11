@@ -246,6 +246,12 @@
     <ClInclude Include="..\src\UltraDiagnostics.h">
       <Filter>src</Filter>
     </ClInclude>
+    <ClInclude Include="..\src\UltraOverview.h">
+      <Filter>src</Filter>
+    </ClInclude>
+    <ClInclude Include="..\src\UltraScroll.h">
+      <Filter>src</Filter>
+    </ClInclude>
     <ClInclude Include="..\src\Scratch.h">
       <Filter>src</Filter>
     </ClInclude>
@@ -555,6 +561,12 @@
       <Filter>src</Filter>
     </ClCompile>
     <ClCompile Include="..\src\UltraDiagnostics.cpp">
+      <Filter>src</Filter>
+    </ClCompile>
+    <ClCompile Include="..\src\UltraOverview.cpp">
+      <Filter>src</Filter>
+    </ClCompile>
+    <ClCompile Include="..\src\UltraOverviewView.cpp">
       <Filter>src</Filter>
     </ClCompile>
     <ClCompile Include="..\src\Scratch.cpp">

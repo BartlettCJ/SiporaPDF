@@ -19,6 +19,7 @@
 #include "Flags.h"
 #include "Commands.h"
 #include "UltraRetention.h"
+#include "UltraOverview.h"
 
 #include <float.h>
 #include <math.h>
@@ -320,8 +321,61 @@ static void TestUltraRetention() {
     utassert(farAhead < nearAhead);
 }
 
+static void TestUltraOverview() {
+    const std::vector<SizeF> regular(5, SizeF(100, 140));
+    const Size gap(20, 30);
+    const ultra::OverviewGrid book(regular, true);
+    const auto bookLayout = book.Layout(1, 2, gap, false);
+    utassert(bookLayout.size == Size(420, 310));
+    utassert(bookLayout.pages[0] == Rect(100, 0, 100, 140));
+    utassert(bookLayout.pages[1] == Rect(220, 0, 100, 140));
+    utassert(bookLayout.pages[2] == Rect(320, 0, 100, 140));
+    utassert(bookLayout.pages[3] == Rect(0, 170, 100, 140));
+    utassert(ultra::OverviewSpreadIndex(3, true) == 1 && ultra::OverviewFirstPage(1, true) == 2);
+
+    const ultra::OverviewGrid facing(regular, false);
+    const auto facingLayout = facing.Layout(1, 2, gap, false);
+    utassert(facingLayout.pages[0] == Rect(0, 0, 100, 140));
+    utassert(facingLayout.pages[3] == Rect(320, 0, 100, 140));
+    utassert(facingLayout.pages[4] == Rect(0, 170, 100, 140));
+    utassert(ultra::OverviewSpreadIndex(3, false) == 1 && ultra::OverviewFirstPage(1, false) == 3);
+
+    const auto mirrored = book.Layout(1, 2, gap, true);
+    utassert(mirrored.pages[0] == Rect(220, 0, 100, 140));
+    utassert(mirrored.pages[1] == Rect(100, 0, 100, 140));
+    utassert(mirrored.pages[2] == Rect(0, 0, 100, 140));
+    utassert(mirrored.pages[3] == Rect(320, 170, 100, 140));
+
+    const ultra::OverviewGrid mixed({{240, 130}, {80, 170}, {110, 120}, {100, 140}, {90, 150}}, true);
+    const auto mixedLayout = mixed.Layout(1, 2, gap, false);
+    utassert(mixedLayout.size == Size(500, 350));
+    utassert(mixedLayout.pages[0] == Rect(0, 0, 240, 130));
+    utassert(mixedLayout.pages[1] == Rect(300, 0, 80, 170));
+    utassert(mixedLayout.pages[2] == Rect(380, 0, 110, 120));
+    utassert(mixedLayout.pages[3] == Rect(20, 200, 100, 140));
+
+    utassert(book.Columns(1, 190, gap.dx) == 1);
+    const auto oneColumn = book.Layout(1, 1, gap, false);
+    utassert(oneColumn.size == Size(200, 480));
+    utassert(oneColumn.pages[2].y == 170 && oneColumn.pages[4].y == 340);
+    const double widthZoom = book.FitWidth(2, 380, gap.dx);
+    utassert_fequal(widthZoom, 0.9);
+    utassert(book.Columns(widthZoom, 380, gap.dx) == 2);
+
+    const auto fitHeight = book.FitPage(Size(420, 282), gap, 0.1, 10);
+    utassert(fitHeight.columns == 2);
+    utassert_fequal(fitHeight.zoom, 0.9);
+    utassert(book.Measure(fitHeight.zoom, fitHeight.columns, gap) == Size(380, 282));
+    const auto fitWidth = book.FitPage(Size(330, 500), gap, 0.1, 10);
+    utassert(fitWidth.columns == 1);
+    utassert_fequal(fitWidth.zoom, 440.0 / 420);
+    const auto tooSmall = book.FitPage(Size(10, 10), gap, 0.1, 10);
+    utassert(tooSmall.columns == 1 && tooSmall.zoom == 0.1);
+}
+
 void SumatraPDF_UnitTests() {
     TestUltraRetention();
+    TestUltraOverview();
     parseCommandsTest();
     colorTest();
     BenchRangeTest();
