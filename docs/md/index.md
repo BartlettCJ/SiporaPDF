@@ -5,6 +5,8 @@ SiporaPDF is a Windows viewer for [PDF, eBooks, comic books and other formats](S
 ## Reading and navigating
 
 - [Scrolling and zooming](Scrolling-and-zooming.md)
+- [Spread overview](Spread-overview.md)
+- [Missed pages and review](Missed-pages.md)
 - [Keyboard shortcuts](Keyboard-shortcuts.md)
 - [Command Palette](Command-Palette.md)
 - [Editing annotations](Editing-annotations.md)
@@ -19,9 +21,16 @@ SiporaPDF is a Windows viewer for [PDF, eBooks, comic books and other formats](S
 - [Customizing keyboard shortcuts](Customizing-keyboard-shortcuts.md)
 - [Customize the toolbar](Customize-toolbar.md)
 - [Customize theme colors](Customize-theme-colors.md)
+- [UI scale](UI-scale.md)
 - [Customize external viewers](Customize-external-viewers.md)
 - [Customize search and translation services](Customize-search-translation-services.md)
 - [Configure for restricted use](Configure-for-restricted-use.md)
+
+## Performance
+
+- [Page cache and warm-up](Page-cache.md)
+- [The page cache map](Page-cache-map.md)
+- [Idle recovery](Idle-recovery.md)
 
 ## Automation and integration
 
