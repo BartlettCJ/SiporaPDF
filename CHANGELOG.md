@@ -1,0 +1,108 @@
+# Changelog
+
+SiporaPDF's version numbers have the form `vX.XXX`. Each build advances the number by 0.001, so released versions
+can skip numbers. `SiporaPDF.exe -version` prints the version, the build revision, the SumatraPDF base and the MuPDF
+version.
+
+## First public release: SiporaPDF vX.XXX
+
+This first release is based on SumatraPDF 3.6.1 and the fixes made since on SumatraPDF's 3.6 maintenance branch (up
+to revision `ee062cec54`). Everything below is a difference from that base.
+
+### Reading long documents
+
+- **Page cache and warm-up.** While you read, SiporaPDF draws the pages around you in advance, mostly in the
+  direction you are moving, so the next page is usually ready the moment you turn to it. By default it warms the whole
+  document when it fits in the cache. The cache uses up to an eighth of the computer's memory (at most 12 GB), keeps
+  at least 2 GB free for other programs, and steps back when free memory or Windows graphics resources run low.
+  Warm-up gives way to the pages on screen, follows the window you are using, and pauses on battery power.
+  **Settings > Extended render cache** switches back to SumatraPDF's standard cache. Settings: `PageCacheEnabled`,
+  `PrefetchWholeDocument`, `PageCacheMiB`, `MemoryReserveMiB`.
+- **Cache map.** A bar on the toolbar shows which pages are cached, partly cached, waiting or not cached, with a
+  label such as `Caching 120/400`. The states differ in height and position as well as colour, and the map follows
+  Windows high-contrast mode.
+- **Idle recovery.** After 15 minutes without use, SiporaPDF gives cached pages back gradually, keeping the pages on
+  screen, and warm-up rebuilds the cache when you return. Switching to another program keeps the cache for at least
+  5 more minutes. Both times can be set under **Settings > Options** (`CacheIdleSeconds`, `CacheBackgroundSeconds`).
+- **Pages are shown only when drawn at the current zoom.** A page that is not ready yet appears as a plain
+  "rendering" placeholder rather than as a stretched copy of an older drawing.
+- **Missed pages.** Pages that go past before they have been drawn are listed with the reason. `Ctrl + Shift + M`,
+  **Settings > Review missed pages** or a click on the cache map opens the list; a missed page drawn later comes off
+  it by itself. On by default (`MissedPageWarning`).
+- **Spread overview.** `Ctrl + 9`, **View > Spread overview** or the Command Palette shows the whole document as a
+  grid of two-page spreads, paired as in Facing or Book view and right to left for manga and right-to-left
+  documents. Double-click a page to open it.
+- **Fast scrolling.** `Shift` + mouse wheel scrolls three times as fast when the page has nothing to scroll sideways
+  (`ShiftScrollSpeed`, 2 to 10; 1 restores sideways scrolling).
+- **UI scale.** **Settings > UI Scale** makes the toolbar, tabs and sidebars larger or smaller, from 75% to 250%.
+  Automatic, the default, enlarges them on 4K screens (`UIScalePercent`, `AutoUIScale`).
+- **Performance traces** for diagnosing speed problems: local files of timings and memory figures, off by default
+  (`PerformanceTraces`).
+
+### Formats
+
+- **RAR 5 comic books.** RAR archives are read by unarr, with libarchive 3.8.11's RAR 5 reader as a fallback, so
+  unencrypted RAR 5 `.cbr` files open, including solid archives. Password-protected archives and entries that span
+  several volumes need extracting first.
+- **JPEG XL images** (`.jxl`), through jxldec, taken from SumatraPDF's development branch. Animated files show their
+  first frame.
+- **HEIC and AVIF photos** through heicdec, SumatraPDF's own decoder from its development branch, with dav1d 1.5.5.
+  HEIC photos, such as those taken on phones, now open. heicdec replaces libheif.
+- **Kindle Print Replica** (`.azw4`, unencrypted): the PDF inside is shown, and **Save As** saves it as a PDF.
+- **Kindle KF8 books** made of fixed-layout images now display their images. Encrypted Kindle books are not supported.
+- **CHM help files** open in the built-in offline renderer by default. Setting `UseFixedPageUI = false` (under
+  `ChmUI`) brings back the Windows browser engine, which can load web content that the help file refers to.
+- **EPUB:** WebP images with an embedded colour profile, which showed only as a placeholder before, now appear;
+  chapters marked as outside the reading order come after it; and page counts no longer include empty space at the
+  end of a chapter.
+- **Ebooks** in general: fixes for older CSS written with a space before the colon and for a character too wide for
+  its line, and safer page caching in the ebook view.
+- **Office files** (`.docx`, `.xlsx`, `.pptx`) are no longer mistaken for XPS documents.
+- **Damaged comic books** stay readable: a page that cannot be decoded shows a labelled placeholder.
+- The UnRAR library has been removed, as its licence terms are not compatible with the GPL. A few very old RAR
+  compression methods that only UnRAR could read now need extracting first.
+
+### Security and maintenance
+
+- **MuPDF 1.28.7** (up from 1.27.0), the engine for PDF, XPS and EPUB, with the fixes Artifex has made since. Its
+  libraries are now Brotli 1.2.1, FreeType 2.14.3, HarfBuzz 13.0.1, jbig2dec 0.20, libjpeg-turbo 3.2.1,
+  libwebp 1.6.0, Little CMS 2.19.1 (lcms2mt), MuJS 1.3.10, OpenJPEG 2.5.4 (Artifex snapshot), zlib 1.3.2 and a newer
+  Extract snapshot. JavaScript in PDF documents stays switched off.
+- **Security fixes ported from SumatraPDF's development branch and from library maintainers**, applied to the 3.6
+  code:
+  - PDF: page-label arithmetic, embedded-stream handling and engine lifetimes; the Brotli decoder error path; a JBIG2
+    image size check; a nesting limit for XPS metadata.
+  - CHM: CHMLib decompression and directory checks, and bounds on help-file metadata.
+  - Images: EXIF orientation, JPEG, TIFF and JPEG 2000 header checks.
+  - Archives: limits on the number of entries and on their unpacked size in comic book archives.
+  - Ebooks: MOBI, PalmDOC and HUFF/CDIC bounds and work limits; tear-down of deeply nested HTML without recursion;
+    a nesting limit when converting HTML.
+  - DjVu: a stream lifetime fix and a bounds check in the MMR decoder.
+  - Inverse search: document-supplied file names are checked before an editor is started, and editor templates keep
+    their quoting. SyncTeX files are read the same way whatever the system's number format.
+  - DDE and window-message commands can no longer start external programs, and the menus and Command Palette apply
+    the restricted-use permissions before anything else.
+- **Stability:** fixes for cancelling a print job, for searching while switching documents and for a negative custom
+  screen DPI setting; the print dialog starts at one copy instead of remembering the previous job's count.
+
+### Installer and coexistence with SumatraPDF
+
+- SiporaPDF has its own program name (`SiporaPDF.exe`), installation folder (`%LOCALAPPDATA%\Programs\SiporaPDF` for
+  one user, `%ProgramFiles%\SiporaPDF` for all users), settings folder (`%LOCALAPPDATA%\SiporaPDF`), registry entries,
+  DDE server name and window identities, so it runs beside an official SumatraPDF without touching it.
+- The installer adds SiporaPDF to **Open with** for the file types it reads and leaves your default apps unchanged.
+- The uninstaller checks that the folder and registry entries belong to this SiporaPDF installation before removing
+  anything, removes only its own files, and keeps your settings.
+- The installer checks the names of the files it unpacks, and the uninstaller runs from a protected temporary folder.
+- The Windows Explorer preview and search extensions are not installed, because they would share identities with
+  SumatraPDF's.
+- A portable copy keeps its settings beside `SiporaPDF.exe` when a `SiporaPDF-settings.txt` file is present there.
+- The manual is built into the program and opens offline (`F1`, **Help > Manual**).
+
+### Privacy
+
+- No update checks or downloads, no crash-report uploads, no promotions on the start page and no usage statistics.
+- No thumbnails of your documents are saved for the start page.
+- Performance traces are off by default and stay on your computer.
+- The developer log pipe, which streams log messages to a separate log viewer, is off by default.
+- See [Privacy](docs/md/Privacy.md) for what SiporaPDF does and does not do over the network.

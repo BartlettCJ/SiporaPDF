@@ -18,6 +18,7 @@ SiporaPDF is a Windows viewer for [PDF, eBooks, comic books and other formats](S
 
 - [Advanced options / settings](Advanced-options-settings.md)
 - [Where settings are stored](How-we-store-settings.md)
+- [Privacy](Privacy.md)
 - [Customizing keyboard shortcuts](Customizing-keyboard-shortcuts.md)
 - [Customize the toolbar](Customize-toolbar.md)
 - [Customize theme colors](Customize-theme-colors.md)
