@@ -14,6 +14,7 @@
 - `src/EngineImages.cpp` renders placeholders for unreadable pages and releases page references on allocation failures.
 - `src/utils/GuessFileType.cpp` and `src/utils/GuessFileType.h` identify Office Open XML packages by their main parts. `src/EngineCreate.cpp` checks for Office packages before dispatching `.xps` and `.oxps` files.
 - `src/AppSettings.cpp`, `src/SumatraPDF.cpp` and `src/DisplayModel.cpp` keep the screen DPI positive when settings contain a negative override.
+- `ext/libdjvu/MMRDecoder.cpp` rejects a previous-run cursor below the start of its scanline buffer.
 
 ## Spread overview and fast scrolling
 
