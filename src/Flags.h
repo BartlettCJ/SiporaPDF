@@ -107,12 +107,8 @@ struct Flags {
     bool storeInstaller = false;
 
     // for internal use
-    char* updateSelfTo = nullptr;
-    char* deleteFile = nullptr;
 
-    // for some commands, will sleep for sleepMs milliseconds
     // before proceeding
-    int sleepMs = 0;
 
     // for preview pipe mode (used by previewer DLL)
     char* previewPipeName = nullptr;

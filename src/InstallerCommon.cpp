@@ -93,6 +93,27 @@ void SetMsg(const char* msg, Color color) {
     gMsgColor = color;
 }
 
+HANDLE AcquireSiporaSetupLock() {
+    HANDLE mutex = CreateMutexW(nullptr, TRUE, ToWStrTemp(SIPORA_SETUP_MUTEX));
+    if (mutex && GetLastError() == ERROR_ALREADY_EXISTS) {
+        CloseHandle(mutex);
+        return nullptr;
+    }
+    return mutex;
+}
+
+TempStr NormalizeSiporaInstallDirTemp(const char* dir) {
+    if (str::IsEmpty(dir)) {
+        return nullptr;
+    }
+    TempStr normalized = path::NormalizeTemp(dir);
+    size_t size = str::Len(normalized);
+    while (size > 3 && normalized[size - 1] == '\\') {
+        normalized[--size] = 0;
+    }
+    return normalized;
+}
+
 TempStr GetRegisteredInstallDirTemp(bool allUsers) {
     HKEY hive = allUsers ? HKEY_LOCAL_MACHINE : HKEY_CURRENT_USER;
     return LoggedReadRegStrTemp(hive, GetRegPathUninstTemp(kAppName), "InstallLocation");
@@ -462,7 +483,7 @@ static void DrawSumatraLetters(Graphics& g, Font* f, Font* fVer, float y) {
     float x2 = 15;
     float y2 = -34;
 
-    const WCHAR* ver_s = L"v" CURR_VERSION_STR;
+    const WCHAR* ver_s = L"v" TEXT(SIPORA_VERSION);
     if (kDrawTextShadow) {
         SolidBrush b1(Color(0, 0, 0));
         g.DrawString(ver_s, -1, fVer, Gdiplus::PointF(x2 - 2, y2 - 1), &b1);

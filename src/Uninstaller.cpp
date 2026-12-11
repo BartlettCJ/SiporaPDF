@@ -2,6 +2,7 @@
    License: GPLv3 */
 #include "utils/BaseUtil.h"
 #include "utils/FileUtil.h"
+#include "utils/ScopedWin.h"
 #include "utils/Timer.h"
 
 #include "utils/WinUtil.h"
@@ -50,7 +51,10 @@ static void UninstallerThread() {
     TempStr exe = path::JoinTemp(dir, kExeName);
     TempStr dll = path::JoinTemp(dir, SIPORA_INSTALL_PAYLOAD);
 
-    if (!IsOwnedInstallDirectory(dir, allUsers) || !IsSafeInstallFile(exe) || !IsSafeInstallFile(dll)) {
+    AutoCloseHandle lock(AcquireSiporaSetupLock());
+    if (!lock.IsValid()) {
+        NotifyFailed("Another SiporaPDF setup operation is active.");
+    } else if (!IsOwnedInstallDirectory(dir, allUsers) || !IsSafeInstallFile(exe) || !IsSafeInstallFile(dll)) {
         NotifyFailed("Could not verify ownership of the SiporaPDF installation.");
     } else if (!DeleteOwnedInstallFile(dll) || !DeleteOwnedInstallFile(exe)) {
         NotifyFailed("Could not remove the installed files. Close SiporaPDF and try again.");
@@ -71,6 +75,9 @@ static void UninstallerThread() {
             NotifyFailed("Could not finish cleaning up the SiporaPDF installation.");
         }
         success = ok;
+    }
+    if (lock.IsValid()) {
+        ReleaseMutex(lock);
     }
     if (!gCli->silent) {
         PostMessageW(gHwndFrame, WM_APP_INSTALLATION_FINISHED, 0, 0);
@@ -103,6 +110,7 @@ void OnUninstallationFinished() {
     HwndRepaintNow(gHwndFrame);
 
     CloseHandle(hThread);
+    hThread = nullptr;
 }
 
 static bool UninstallerOnWmCommand(WPARAM wp) {
@@ -162,6 +170,12 @@ static LRESULT CALLBACK WndProcUninstallerFrame(HWND hwnd, UINT msg, WPARAM wp, 
             SetBkMode(hdc, TRANSPARENT);
             return (LRESULT)ghbrBackground;
         }
+
+        case WM_CLOSE:
+            if (hThread) {
+                return 0;
+            }
+            return DefWindowProc(hwnd, msg, wp, lp);
 
         case WM_DESTROY:
             PostQuitMessage(0);
@@ -322,7 +336,7 @@ int RunUninstaller() {
     TempStr name = path::GetBaseNameTemp(ownPath);
     bool temporary = str::EqI(name, SIPORA_UNINSTALLER_FILE) && gCli->installDir &&
                      str::StartsWith(path::GetBaseNameTemp(ownDir), SIPORA_SETUP_TEMP_PREFIX) &&
-                     str::EqI(path::GetDirTemp(ownDir), path::NormalizeTemp(GetTempDirTemp()));
+                     str::EqI(path::GetDirTemp(ownDir), NormalizeSiporaInstallDirTemp(GetTempDirTemp()));
     if (!temporary && !str::EqI(name, kExeName)) {
         return ReportUninstallFailure("Run the uninstaller from the installed SiporaPDF executable.");
     }
@@ -345,9 +359,15 @@ int RunUninstaller() {
         StartLogToFile(logPath, true);
     }
     gDefaultMsg = "Are you sure you want to uninstall SiporaPDF?";
+    DWORD parentPid = 0;
+    TempStr parentPath = GetParentProcessPath(&parentPid);
+    if (parentPid && str::EqI(parentPath, path::JoinTemp(dir, kExeName))) {
+        AutoCloseHandle parent(OpenProcess(SYNCHRONIZE, FALSE, parentPid));
+        if (parent.IsValid()) {
+            WaitForSingleObject(parent, 3000);
+        }
+    }
     if (gCli->silent) {
-        // The installed executable may still be exiting after launching this worker.
-        Sleep(500);
         UninstallerThread();
     } else if (RegisterWinClass() && InstanceInit()) {
         RunApp();

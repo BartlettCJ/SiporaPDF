@@ -204,11 +204,14 @@ bool RemoveAppShortcuts(bool allUsers, const char* installedExePath) {
 static void InstallerThread(Flags* cli) {
     ScopedOle ole;
     gInstallFailed = true;
-    TempStr dir = cli->installDir ? path::NormalizeTemp(cli->installDir) : nullptr;
+    TempStr dir = NormalizeSiporaInstallDirTemp(cli->installDir);
     bool allUsers = cli->allUsers;
     HKEY key = allUsers ? HKEY_LOCAL_MACHINE : HKEY_CURRENT_USER;
 
-    if (!PrepareInstallDirectory(dir, allUsers)) {
+    AutoCloseHandle lock(AcquireSiporaSetupLock());
+    if (!lock.IsValid()) {
+        NotifyFailed("Another SiporaPDF setup operation is active.");
+    } else if (!PrepareInstallDirectory(dir, allUsers)) {
         NotifyFailed("Choose an empty folder or the existing SiporaPDF installation for this scope.");
     } else if (ExtractInstallerFiles(dir)) {
         TempStr installedExePath = path::JoinTemp(dir, kExeName);
@@ -223,6 +226,9 @@ static void InstallerThread(Flags* cli) {
         }
     }
 
+    if (lock.IsValid()) {
+        ReleaseMutex(lock);
+    }
     ProgressStep();
     log("Installer thread finished\n");
     if (gWnd && gWnd->hwnd) {
@@ -399,6 +405,7 @@ static void OnInstallationFinished(Flags* cli) {
     HwndRepaintNow(gWnd->hwnd);
 
     CloseHandle(gWnd->hThread);
+    gWnd->hThread = nullptr;
 
     if (cli->fastInstall && !gInstallFailed) {
         StartSumatra();
@@ -718,6 +725,12 @@ static LRESULT CALLBACK WndProcInstallerFrame(HWND hwnd, UINT msg, WPARAM wp, LP
             SetBkMode(hdc, TRANSPARENT);
             return (LRESULT)gWnd->hbrBackground;
         }
+
+        case WM_CLOSE:
+            if (gWnd && gWnd->hThread) {
+                return 0;
+            }
+            return DefWindowProc(hwnd, msg, wp, lp);
 
         case WM_DESTROY:
             PostQuitMessage(0);

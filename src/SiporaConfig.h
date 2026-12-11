@@ -7,6 +7,7 @@
 #define SIPORA_VERSION_RESOURCE 1,0,0,0
 #define SIPORA_PUBLISHER "SiporaPDF project"
 #define SIPORA_UPSTREAM "SumatraPDF 3.6.1 + 3.6 maintenance fixes (ee062cec54)"
+#define SIPORA_BUILD_INFO_FORMAT kAppName " " SIPORA_VERSION " (Windows %s)\r\nBuild %s\r\nUpstream " SIPORA_UPSTREAM "\r\nMuPDF %s\r\n"
 
 #define SIPORA_REPOSITORY_URL "https://github.com/BartlettCJ/SiporaPDF"
 #define SIPORA_ISSUES_URL SIPORA_REPOSITORY_URL "/issues"
@@ -21,6 +22,7 @@
 #define SIPORA_SETUP_LOG_FILE kAppName "-setup.log"
 #define SIPORA_SETUP_TEMP_PREFIX kAppName "-setup-"
 #define SIPORA_UNINSTALLER_FILE kAppName "-uninstaller.exe"
+#define SIPORA_SETUP_MUTEX "Global\\" kAppName "-Setup"
 #define SIPORA_INSTALL_MARKER ".SiporaPDF-install"
 #define SIPORA_INSTALL_PAYLOAD "libmupdf.dll"
 #define SIPORA_NOTICES_FILE "Open-source-notices.txt"

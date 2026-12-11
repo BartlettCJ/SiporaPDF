@@ -25,3 +25,7 @@ inline bool IsSiporaInstallPath(const char* path) {
 inline const char* SiporaInstallMarkerPrefix(bool allUsers) {
     return allUsers ? kAppName " installation v1 machine\n" : kAppName " installation v1 user\n";
 }
+
+inline TempStr SiporaProgIdTemp(const char* extension) {
+    return str::JoinTemp(kAppName, extension);
+}

@@ -41,6 +41,8 @@ void SetDefaultMsg();
 
 TempStr GetShortcutPathTemp(int csidl);
 bool ExtractInstallerFiles(char* dir);
+HANDLE AcquireSiporaSetupLock();
+TempStr NormalizeSiporaInstallDirTemp(const char* dir);
 TempStr GetRegisteredInstallDirTemp(bool allUsers);
 TempStr GetDefaultSiporaInstallDirTemp(bool allUsers);
 bool IsOwnedInstallDirectory(const char* dir, bool allUsers);

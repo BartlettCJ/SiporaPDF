@@ -9,6 +9,7 @@
 #include "SumatraConfig.h"
 #include "Version.h"
 #include "Installer.h"
+#include "SiporaInstall.h"
 
 #include "utils/Log.h"
 
@@ -104,10 +105,6 @@ bool WriteUninstallerRegistryInfo(HKEY hkey, bool allUsers, const char* installD
 
 static constexpr const char* kCapabilitiesKey = "SOFTWARE\\" kAppName "\\Capabilities";
 
-static TempStr GetProgIdTemp(const char* extension) {
-    return str::JoinTemp(kAppName, extension);
-}
-
 static TempStr GetOpenCommandTemp(const char* exePath) {
     return str::FormatTemp(R"("%s" "%%1" "%%2" "%%3" "%%4")", exePath);
 }
@@ -128,7 +125,7 @@ static bool RegisterForDefaultPrograms(HKEY hkey) {
 
     auto ext = gSupportedExts;
     while (ext) {
-        ok &= LoggedWriteRegStr(hkey, keyAssoc, ext, GetProgIdTemp(ext));
+        ok &= LoggedWriteRegStr(hkey, keyAssoc, ext, SiporaProgIdTemp(ext));
         seqstrings::Next(ext);
     }
 
@@ -146,7 +143,7 @@ static bool RegisterForOpenWith(HKEY hkey, const char* installedExePath) {
     bool ok = true;
     while (exts) {
         const char* ext = exts;
-        char* progIDName = GetProgIdTemp(ext);
+        char* progIDName = SiporaProgIdTemp(ext);
         char* progIDKey = str::JoinTemp("Software\\Classes\\", progIDName);
         // ok &= CreateRegKey(hkey, progIDKey);
 
@@ -217,14 +214,16 @@ bool RemoveInstallRegistryKeys(HKEY hkey, const char* installedExePath) {
     TempStr openCommand = GetOpenCommandTemp(installedExePath);
     auto exts = gSupportedExts;
     while (exts) {
-        TempStr progId = GetProgIdTemp(exts);
+        TempStr progId = SiporaProgIdTemp(exts);
         TempStr progKey = str::JoinTemp("Software\\Classes\\", progId);
         TempStr commandKey = str::JoinTemp(progKey, "\\shell\\open\\command");
         TempStr command = LoggedReadRegStrTemp(hkey, commandKey, nullptr);
         if (str::EqI(command, openCommand)) {
             TempStr openWith = str::JoinTemp("Software\\Classes\\", exts, "\\OpenWithProgids");
-            LoggedDeleteRegValue(hkey, openWith, progId);
-            ok &= LoggedDeleteRegKey(hkey, progKey);
+            ok &= LoggedDeleteRegValue(hkey, openWith, progId);
+            if (ok) {
+                ok = LoggedDeleteRegKey(hkey, progKey);
+            }
         }
         seqstrings::Next(exts);
     }
