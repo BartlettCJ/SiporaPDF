@@ -75,6 +75,9 @@
     <ClInclude Include="..\ext\unarr\zip\zip.h">
       <Filter>ext\unarr\zip</Filter>
     </ClInclude>
+    <ClInclude Include="..\ext\zlib\zlib.h">
+      <Filter>ext\zlib</Filter>
+    </ClInclude>
     <ClInclude Include="..\src\utils\BaseUtil.h">
       <Filter>src\utils</Filter>
     </ClInclude>
@@ -245,43 +248,7 @@
     <ClCompile Include="..\ext\unarr\zip\zip.c">
       <Filter>ext\unarr\zip</Filter>
     </ClCompile>
-    <ClCompile Include="..\ext\zlib\adler32.c">
-      <Filter>ext\zlib</Filter>
-    </ClCompile>
-    <ClCompile Include="..\ext\zlib\compress.c">
-      <Filter>ext\zlib</Filter>
-    </ClCompile>
-    <ClCompile Include="..\ext\zlib\crc32.c">
-      <Filter>ext\zlib</Filter>
-    </ClCompile>
-    <ClCompile Include="..\ext\zlib\deflate.c">
-      <Filter>ext\zlib</Filter>
-    </ClCompile>
-    <ClCompile Include="..\ext\zlib\gzclose.c">
-      <Filter>ext\zlib</Filter>
-    </ClCompile>
-    <ClCompile Include="..\ext\zlib\gzlib.c">
-      <Filter>ext\zlib</Filter>
-    </ClCompile>
-    <ClCompile Include="..\ext\zlib\gzread.c">
-      <Filter>ext\zlib</Filter>
-    </ClCompile>
-    <ClCompile Include="..\ext\zlib\gzwrite.c">
-      <Filter>ext\zlib</Filter>
-    </ClCompile>
-    <ClCompile Include="..\ext\zlib\inffast.c">
-      <Filter>ext\zlib</Filter>
-    </ClCompile>
-    <ClCompile Include="..\ext\zlib\inflate.c">
-      <Filter>ext\zlib</Filter>
-    </ClCompile>
-    <ClCompile Include="..\ext\zlib\inftrees.c">
-      <Filter>ext\zlib</Filter>
-    </ClCompile>
-    <ClCompile Include="..\ext\zlib\trees.c">
-      <Filter>ext\zlib</Filter>
-    </ClCompile>
-    <ClCompile Include="..\ext\zlib\zutil.c">
+    <ClCompile Include="..\ext\zlib\zlib.c">
       <Filter>ext\zlib</Filter>
     </ClCompile>
     <ClCompile Include="..\src\tools\MakeLzSA.cpp">

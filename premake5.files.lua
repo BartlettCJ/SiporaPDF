@@ -52,26 +52,11 @@ function makelzsa_files()
 end
 
 function brotli_files()
-  files_in_dir("ext/brotli/c/common", {
-    "*.h",
-    "*.c",
-  })
-  files_in_dir("ext/brotli/c/dec", {
-    "*.h",
-    "*.c",
-  })
-  files_in_dir("ext/brotli/c/enc", {
-    "*.h",
-    "*.c",
-  })
+  files { "ext/brotli/brotli.c", "ext/brotli/*.h", "ext/brotli/brotli/*.h" }
 end
 
 function zlib_files()
-  files_in_dir("ext/zlib", {
-    "adler32.c", "compress.c", "crc32.c", "deflate.c", "inffast.c",
-    "inflate.c", "inftrees.c", "trees.c", "zutil.c", "gzlib.c",
-    "gzread.c", "gzwrite.c", "gzclose.c",
-  })
+  files { "ext/zlib/zlib.c", "ext/zlib/zlib.h" }
 end
 
 function zlib_ng_files()
@@ -179,25 +164,7 @@ function unarr_no_bzip_files()
 end
 
 function jbig2dec_files()
-  -- TODO: probably can be
-  -- files { "ext/jbig2dec/jbig2*.c", "ext/jbig2dec/jbig2*.h" }
-  files_in_dir("ext/jbig2dec", {
-    "jbig2.c",
-    "jbig2_arith.c",
-    "jbig2_arith_iaid.c",
-    "jbig2_arith_int.c",
-    "jbig2_generic.c",
-    "jbig2_huffman.c",
-    "jbig2_hufftab.c",
-    "jbig2_halftone.c",
-    "jbig2_image.c",
-    "jbig2_mmr.c",
-    "jbig2_page.c",
-    "jbig2_refinement.c",
-    "jbig2_segment.c",
-    "jbig2_symbol_dict.c",
-    "jbig2_text.c",
-  })
+  files { "ext/jbig2dec/jbig2dec.c", "ext/jbig2dec/jbig2.h" }
 end
 
 function libheif_files()
@@ -387,248 +354,108 @@ function dav1d_files()
 end
 
 function openjpeg_files()
-  files_in_dir("ext/openjpeg/src/lib/openjp2", {
-    "bio.c",
-    "cidx_manager.c",
-    "cio.c",
-    "dwt.c",
-    "event.c",
-    "function_list.c",
-    "ht_dec.c",
-    "image.c",
-    "invert.c",
-    "j2k.c",
-    "jp2.c",
-    "mct.c",
-    "mqc.c",
-    "openjpeg.c",
-    "opj_clock.c",
-    --"opj_malloc.c",
-    "phix_manager.c",
-    "pi.c",
-    "ppix_manager.c",
-    "sparse_array.c",
-    "t1.c",
-    "t2.c",
-    "tcd.c",
-    "tgt.c",
-    "thix_manager.c",
-    "thread.c",
-    "tpix_manager.c",
-    "*.h",
-  })
+  files { "ext/openjpeg/openjpeg.c", "ext/openjpeg/*.h" }
 end
 
 function extract_files()
-  files_in_dir("ext/extract/src", {
-    "alloc.*",
-    "astring.*",
-    "boxer.*",
-    "buffer.*",
-    "document.*",
-    "docx.*",
-    "docx_template.*",
-    "extract.*",
-    "html.*",
-    "join.*",
-    "json.*",
-    "mem.*",
-    "memento.*",
-    "odt_template.*",
-    "odt.*",
-    "outf.*",
-    "rect.*",
-    "sys.*",
-    "text.*",
-    "xml.*",
-    "zip.*",
-  })
-  files_in_dir("ext/extract/include", {
-    "*.h",
-  })
+  files { "ext/extract/extract.c", "ext/extract/memento.h", "ext/extract/extract/*.h" }
 end
 
 function libwebp_files()
-  files("ext/libwebp/src/dec/*.c")
-
-  files_in_dir("ext/libwebp/src/dsp", {
-    "alpha_processing.c",
-    "alpha_processing_sse2.c",
-    "alpha_processing_sse41.c",
-    "alpha_processing_neon.c",
-    "cost.c",
-    "cpu.c",
-    "dec.c",
-    "dec_clip_tables.c",
-    "dec_sse2.c",
-    "dec_sse41.c",
-    "dec_neon.c",
-    "filters.c",
-    "filters_sse2.c",
-    "filters_neon.c",
-    "lossless.c",
-    "lossless_sse2.c",
-    "lossless_sse41.c",
-    "lossless_neon.c",
-    "rescaler.c",
-    "rescaler_sse2.c",
-    "rescaler_neon.c",
-    "ssim.c",
-    "ssim_sse2.c",
-    "upsampling.c",
-    "upsampling_sse2.c",
-    "upsampling_sse41.c",
-    "upsampling_neon.c",
-    "yuv.c",
-    "yuv_sse2.c",
-    "yuv_sse41.c",
-    "yuv_neon.c",
-  })
-
-  files("ext/libwebp/src/sharpyuv/*.c")
-
-  files("ext/libwebp/src/utils/*.c")
+  files { "ext/libwebp/libwebp.c", "ext/libwebp/webp/*.h" }
 end
 
 function libjpeg_turbo_files()
-  files_in_dir("ext/libjpeg-turbo", {
-    "jcomapi.c", "jdapimin.c", "jdapistd.c", "jdatadst.c", "jdatasrc.c",
-    "jdcoefct.c", "jdcolor.c", "jddctmgr.c", "jdhuff.c", "jdinput.c", "jdmainct.c",
-    "jdmarker.c", "jdmaster.c", "jdmerge.c", "jdpostct.c", "jdsample.c", "jdtrans.c",
-    "jerror.c", "jfdctflt.c", "jfdctint.c", "jidctflt.c", "jidctfst.c",
-    "jidctint.c", "jquant1.c", "jquant2.c", "jutils.c", "jmemmgr.c", "jmemnobs.c",
-    "jaricom.c", "jdarith.c", "jfdctfst.c", "jdphuff.c", "jidctred.c",
-    "jcapimin.c", "jcapistd.c", "jcarith.c", "jccoefct.c", "jccolor.c",
-    "jcdctmgr.c", "jchuff.c", "jcinit.c", "jcmainct.c", "jcmarker.c",
-    "jcmaster.c", "jcparam.c", "jcprepct.c", "jcsample.c", "jcphuff.c"
+  -- libjpeg-turbo 3.x: core (precision-independent) sources
+  files_in_dir("ext/libjpeg-turbo/src", {
+    "jaricom.c", "jcapimin.c", "jcarith.c", "jchuff.c", "jcicc.c",
+    "jcinit.c", "jclhuff.c", "jcmarker.c", "jcmaster.c", "jcomapi.c",
+    "jcparam.c", "jcphuff.c", "jctrans.c", "jdapimin.c", "jdarith.c",
+    "jdatadst.c", "jdatasrc.c", "jdhuff.c", "jdicc.c", "jdinput.c",
+    "jdlhuff.c", "jdmarker.c", "jdmaster.c", "jdphuff.c", "jdtrans.c",
+    "jerror.c", "jfdctflt.c", "jmemmgr.c", "jmemnobs.c", "jpeg_nbits.c",
   })
 
-  filter { 'platforms:arm64' }
-  files { "ext/libjpeg-turbo/jsimd_none.c" }
+  -- libjpeg-turbo 3.x: 8-bit precision wrappers only. Each #includes the
+  -- matching ../<name>.c with BITS_IN_JSAMPLE=8. 12/16-bit wrappers are
+  -- omitted (MuPDF only uses the 8-bit API); jcinit/jdmaster/jdtrans reject
+  -- higher data_precision with JERR_BAD_PRECISION.
+  files_in_dir("ext/libjpeg-turbo/src/wrapper", {
+    "jcapistd-8.c",
+    "jccoefct-8.c",
+    "jccolor-8.c",
+    "jcdctmgr-8.c",
+    "jcdiffct-8.c",
+    "jclossls-8.c",
+    "jcmainct-8.c",
+    "jcprepct-8.c",
+    "jcsample-8.c",
+    "jdapistd-8.c",
+    "jdcoefct-8.c",
+    "jdcolor-8.c",
+    "jddctmgr-8.c",
+    "jddiffct-8.c",
+    "jdlossls-8.c",
+    "jdmainct-8.c",
+    "jdmerge-8.c",
+    "jdpostct-8.c",
+    "jdsample-8.c",
+    "jfdctfst-8.c",
+    "jfdctint-8.c",
+    "jidctflt-8.c",
+    "jidctfst-8.c",
+    "jidctint-8.c",
+    "jidctred-8.c",
+    "jquant1-8.c",
+    "jquant2-8.c",
+    "jutils-8.c",
+  })
+
+  -- arm64: no SIMD (WITH_SIMD is left undefined in jconfig.h/jconfigint.h).
 
   filter { 'platforms:x86' }
-  files_in_dir("ext/libjpeg-turbo/simd", {
-    "jsimdcpu.asm", "jccolmmx.asm", "jcgrammx.asm", "jdcolmmx.asm",
-    "jcsammmx.asm", "jdsammmx.asm", "jdmermmx.asm", "jcqntmmx.asm",
-    "jfmmxfst.asm", "jfmmxint.asm", "jimmxred.asm", "jimmxint.asm",
-    "jimmxfst.asm", "jcqnt3dn.asm", "jf3dnflt.asm", "ji3dnflt.asm",
-    "jcqntsse.asm", "jfsseflt.asm", "jisseflt.asm", "jccolss2.asm",
-    "jcgrass2.asm", "jdcolss2.asm", "jcsamss2.asm", "jdsamss2.asm",
-    "jdmerss2.asm", "jcqnts2i.asm", "jfss2fst.asm", "jfss2int.asm",
-    "jiss2red.asm", "jiss2int.asm", "jiss2fst.asm", "jcqnts2f.asm",
-    "jiss2flt.asm",
+  files_in_dir("ext/libjpeg-turbo/simd/i386", {
+    "jsimdcpu.asm", "jfdctflt-3dn.asm", "jidctflt-3dn.asm", "jquantf-3dn.asm",
+    "jccolor-mmx.asm", "jcgray-mmx.asm", "jcsample-mmx.asm", "jdcolor-mmx.asm",
+    "jdmerge-mmx.asm", "jdsample-mmx.asm", "jfdctfst-mmx.asm", "jfdctint-mmx.asm",
+    "jidctfst-mmx.asm", "jidctint-mmx.asm", "jidctred-mmx.asm", "jquanti-mmx.asm",
+    "jfdctflt-sse.asm", "jidctflt-sse.asm", "jquantf-sse.asm",
+    "jccolor-sse2.asm", "jcgray-sse2.asm", "jchuff-sse2.asm", "jcphuff-sse2.asm",
+    "jcsample-sse2.asm", "jdcolor-sse2.asm", "jdmerge-sse2.asm", "jdsample-sse2.asm",
+    "jfdctfst-sse2.asm", "jfdctint-sse2.asm", "jidctflt-sse2.asm", "jidctfst-sse2.asm",
+    "jidctint-sse2.asm", "jidctred-sse2.asm", "jquantf-sse2.asm", "jquanti-sse2.asm",
+    "jccolor-avx2.asm", "jcgray-avx2.asm", "jcsample-avx2.asm", "jdcolor-avx2.asm",
+    "jdmerge-avx2.asm", "jdsample-avx2.asm", "jfdctint-avx2.asm", "jidctint-avx2.asm",
+    "jquanti-avx2.asm",
   })
-  files { "ext/libjpeg-turbo/simd/jsimd_i386.c" }
+  files { "ext/libjpeg-turbo/simd/jsimd.c" }
 
   filter { 'platforms:x64 or x64_asan' }
-  files_in_dir("ext/libjpeg-turbo/simd", {
-    "jfsseflt-64.asm", "jccolss2-64.asm", "jdcolss2-64.asm", "jcgrass2-64.asm",
-    "jcsamss2-64.asm", "jdsamss2-64.asm", "jdmerss2-64.asm", "jcqnts2i-64.asm",
-    "jfss2fst-64.asm", "jfss2int-64.asm", "jiss2red-64.asm", "jiss2int-64.asm",
-    "jiss2fst-64.asm", "jcqnts2f-64.asm", "jiss2flt-64.asm",
+  files_in_dir("ext/libjpeg-turbo/simd/x86_64", {
+    "jsimdcpu.asm", "jfdctflt-sse.asm",
+    "jccolor-sse2.asm", "jcgray-sse2.asm", "jchuff-sse2.asm", "jcphuff-sse2.asm",
+    "jcsample-sse2.asm", "jdcolor-sse2.asm", "jdmerge-sse2.asm", "jdsample-sse2.asm",
+    "jfdctfst-sse2.asm", "jfdctint-sse2.asm", "jidctflt-sse2.asm", "jidctfst-sse2.asm",
+    "jidctint-sse2.asm", "jidctred-sse2.asm", "jquantf-sse2.asm", "jquanti-sse2.asm",
+    "jccolor-avx2.asm", "jcgray-avx2.asm", "jcsample-avx2.asm", "jdcolor-avx2.asm",
+    "jdmerge-avx2.asm", "jdsample-avx2.asm", "jfdctint-avx2.asm", "jidctint-avx2.asm",
+    "jquanti-avx2.asm",
   })
-  files { "ext/libjpeg-turbo/simd/jsimd_x86_64.c" }
+  files { "ext/libjpeg-turbo/simd/jsimd.c" }
 
   filter {}
 end
 
 function lcms2_files()
-  files_in_dir("ext/lcms2/src", {
-    "*.c", "*.h"
-  })
-  files { "ext/lcms/include.*.h" }
+  files { "ext/lcms2/lcms2.c", "ext/lcms2/*.h" }
 end
 
 function harfbuzz_files()
-  files_in_dir("ext/harfbuzz/src", {
-    "hb-aat-layout.cc",
-    "hb-aat-map.cc",
-    "hb-blob.cc",
-    "hb-buffer.cc",
-    "hb-buffer-verify.cc",
-    "hb-buffer-serialize.cc",
-    "hb-common.cc",
-    "hb-face.cc",
-    "hb-fallback-shape.cc",
-    "hb-font.cc",
-    "hb-ft.cc",
-    "hb-map.cc",
-    "hb-number.cc",
-    "hb-ot-cff1-table.cc",
-    "hb-ot-cff2-table.cc",
-    "hb-ot-color.cc",
-    "hb-ot-face.cc",
-    "hb-ot-font.cc",
-    "hb-ot-layout.cc",
-    "hb-ot-map.cc",
-    "hb-ot-math.cc",
-    "hb-ot-meta.cc",
-    "hb-ot-metrics.cc",
-    "hb-ot-name.cc",
-    "hb-ot-shape.cc",
-    "hb-ot-shaper-arabic.cc",
-    "hb-ot-shaper-default.cc",
-    "hb-ot-shaper-hangul.cc",
-    "hb-ot-shaper-hebrew.cc",
-    "hb-ot-shaper-indic-table.cc",
-    "hb-ot-shaper-indic.cc",
-    "hb-ot-shaper-khmer.cc",
-    "hb-ot-shaper-myanmar.cc",
-    "hb-ot-shaper-syllabic.cc",
-    "hb-ot-shaper-thai.cc",
-    "hb-ot-shaper-use.cc",
-    "hb-ot-shaper-vowel-constraints.cc",
-    "hb-ot-shape-fallback.cc",
-    "hb-ot-shape-normalize.cc",
-    "hb-ot-tag.cc",
-    "hb-ot-var.cc",
-    "hb-set.cc",
-    "hb-shape.cc",
-    "hb-shape-plan.cc",
-    "hb-shaper.cc",
-    "hb-static.cc",
-    "hb-unicode.cc",
-    "hb-subset-cff-common.cc",
-    "hb-subset-cff1.cc",
-    "hb-subset-cff2.cc",
-    "hb-subset-input.cc",
-    "hb-subset-plan.cc",
-    "hb-subset.cc",
-    "hb-ucd.cc",
-  })
+  files { "ext/harfbuzz/harfbuzz.cc", "ext/harfbuzz/*.h", "ext/harfbuzz/*.hh" }
 end
 
 function freetype_files()
-  files_in_dir("ext/freetype/src/base", {
-    "ftbase.c",
-    "ftbbox.c",
-    "ftbitmap.c",
-    "ftdebug.c",
-    "ftfstype.c",
-    "ftgasp.c",
-    "ftglyph.c",
-    "ftinit.c",
-    "ftstroke.c",
-    "ftsynth.c",
-    "ftsystem.c",
-    "fttype1.c",
-
-    -- TODO: temporary
-    "ftotval.c"
-  })
-
-  files_in_dir("ext/freetype/src", {
-    "cff/cff.c",
-    "psaux/psaux.c",
-    "pshinter/pshinter.c",
-    "psnames/psnames.c",
-    "raster/raster.c",
-    "sfnt/sfnt.c",
-    "smooth/smooth.c",
-    "truetype/truetype.c",
-    "type1/type1.c",
-    "cid/type1cid.c",
-  })
+  files { "ext/freetype/freetype.c", "ext/freetype/include/**.h" }
 end
 
 files {
@@ -909,9 +736,11 @@ function mupdf_files()
     "colorspace.c",
     "compress.c",
     "compressed-buffer.c",
+    "cull-device.c",
     "context.c",
     "crypt-aes.c",
     "crypt-arc4.c",
+    "crypt-chacha20.c",
     "crypt-md5.c",
     "crypt-sha2.c",
     "deskew.c",
@@ -975,10 +804,12 @@ function mupdf_files()
     "load-pnm.c",
     "load-psd.c",
     "load-tiff.c",
+    "load-webp.c",
     "log.c",
     "memento.c",
     "memory.c",
     "noto.c",
+    "options.c",
     "outline.c",
     "output.c",
     "output-cbz.c",
@@ -1007,6 +838,7 @@ function mupdf_files()
     "stext-device.c",
     "stext-iterator.c",
     "stext-output.c",
+    "stext-raft.c",
     "stext-para.c",
     "stext-search.c",
     "stext-table.c",
@@ -1101,6 +933,7 @@ function mupdf_files()
     "pdf-shade.c",
     "pdf-signature.c",
     "pdf-store.c",
+    "pdf-struct.c",
     "pdf-stream.c",
     "pdf-subset.c",
     "pdf-type3.c",
@@ -1394,13 +1227,7 @@ function search_filter2_files()
 end
 
 function gumbo_files()
-  files_in_dir("ext/gumbo-parser/src", {
-    "*.c",
-    "*.h",
-  })
-  files_in_dir("ext/gumbo-parser/include", {
-    "*.h",
-  })
+  files { "ext/gumbo-parser/gumbo.c", "ext/gumbo-parser/gumbo.h" }
 end
 
 function bin2coff_files()

@@ -162,6 +162,9 @@
     <ClInclude Include="..\mupdf\include\mupdf\fitz\log.h">
       <Filter>mupdf\include\mupdf\fitz</Filter>
     </ClInclude>
+    <ClInclude Include="..\mupdf\include\mupdf\fitz\options.h">
+      <Filter>mupdf\include\mupdf\fitz</Filter>
+    </ClInclude>
     <ClInclude Include="..\mupdf\include\mupdf\fitz\outline.h">
       <Filter>mupdf\include\mupdf\fitz</Filter>
     </ClInclude>
@@ -178,6 +181,9 @@
       <Filter>mupdf\include\mupdf\fitz</Filter>
     </ClInclude>
     <ClInclude Include="..\mupdf\include\mupdf\fitz\pool.h">
+      <Filter>mupdf\include\mupdf\fitz</Filter>
+    </ClInclude>
+    <ClInclude Include="..\mupdf\include\mupdf\fitz\regexp.h">
       <Filter>mupdf\include\mupdf\fitz</Filter>
     </ClInclude>
     <ClInclude Include="..\mupdf\include\mupdf\fitz\separation.h">
@@ -339,6 +345,9 @@
     <ClInclude Include="..\mupdf\source\fitz\encodings.h">
       <Filter>mupdf\source\fitz</Filter>
     </ClInclude>
+    <ClInclude Include="..\mupdf\source\fitz\fitz-imp.h">
+      <Filter>mupdf\source\fitz</Filter>
+    </ClInclude>
     <ClInclude Include="..\mupdf\source\fitz\font-table.h">
       <Filter>mupdf\source\fitz</Filter>
     </ClInclude>
@@ -464,10 +473,16 @@
     <ClCompile Include="..\mupdf\source\fitz\crypt-arc4.c">
       <Filter>mupdf\source\fitz</Filter>
     </ClCompile>
+    <ClCompile Include="..\mupdf\source\fitz\crypt-chacha20.c">
+      <Filter>mupdf\source\fitz</Filter>
+    </ClCompile>
     <ClCompile Include="..\mupdf\source\fitz\crypt-md5.c">
       <Filter>mupdf\source\fitz</Filter>
     </ClCompile>
     <ClCompile Include="..\mupdf\source\fitz\crypt-sha2.c">
+      <Filter>mupdf\source\fitz</Filter>
+    </ClCompile>
+    <ClCompile Include="..\mupdf\source\fitz\cull-device.c">
       <Filter>mupdf\source\fitz</Filter>
     </ClCompile>
     <ClCompile Include="..\mupdf\source\fitz\deskew.c">
@@ -650,6 +665,9 @@
     <ClCompile Include="..\mupdf\source\fitz\load-tiff.c">
       <Filter>mupdf\source\fitz</Filter>
     </ClCompile>
+    <ClCompile Include="..\mupdf\source\fitz\load-webp.c">
+      <Filter>mupdf\source\fitz</Filter>
+    </ClCompile>
     <ClCompile Include="..\mupdf\source\fitz\log.c">
       <Filter>mupdf\source\fitz</Filter>
     </ClCompile>
@@ -660,6 +678,9 @@
       <Filter>mupdf\source\fitz</Filter>
     </ClCompile>
     <ClCompile Include="..\mupdf\source\fitz\noto.c">
+      <Filter>mupdf\source\fitz</Filter>
+    </ClCompile>
+    <ClCompile Include="..\mupdf\source\fitz\options.c">
       <Filter>mupdf\source\fitz</Filter>
     </ClCompile>
     <ClCompile Include="..\mupdf\source\fitz\outline.c">
@@ -747,6 +768,9 @@
       <Filter>mupdf\source\fitz</Filter>
     </ClCompile>
     <ClCompile Include="..\mupdf\source\fitz\stext-para.c">
+      <Filter>mupdf\source\fitz</Filter>
+    </ClCompile>
+    <ClCompile Include="..\mupdf\source\fitz\stext-raft.c">
       <Filter>mupdf\source\fitz</Filter>
     </ClCompile>
     <ClCompile Include="..\mupdf\source\fitz\stext-search.c">
@@ -1005,6 +1029,9 @@
       <Filter>mupdf\source\pdf</Filter>
     </ClCompile>
     <ClCompile Include="..\mupdf\source\pdf\pdf-stream.c">
+      <Filter>mupdf\source\pdf</Filter>
+    </ClCompile>
+    <ClCompile Include="..\mupdf\source\pdf\pdf-struct.c">
       <Filter>mupdf\source\pdf</Filter>
     </ClCompile>
     <ClCompile Include="..\mupdf\source\pdf\pdf-subset.c">

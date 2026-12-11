@@ -826,19 +826,10 @@
     </ProjectReference>
   </ItemDefinitionGroup>
   <ItemGroup>
-    <ClCompile Include="..\ext\zlib\adler32.c" />
-    <ClCompile Include="..\ext\zlib\compress.c" />
-    <ClCompile Include="..\ext\zlib\crc32.c" />
-    <ClCompile Include="..\ext\zlib\deflate.c" />
-    <ClCompile Include="..\ext\zlib\gzclose.c" />
-    <ClCompile Include="..\ext\zlib\gzlib.c" />
-    <ClCompile Include="..\ext\zlib\gzread.c" />
-    <ClCompile Include="..\ext\zlib\gzwrite.c" />
-    <ClCompile Include="..\ext\zlib\inffast.c" />
-    <ClCompile Include="..\ext\zlib\inflate.c" />
-    <ClCompile Include="..\ext\zlib\inftrees.c" />
-    <ClCompile Include="..\ext\zlib\trees.c" />
-    <ClCompile Include="..\ext\zlib\zutil.c" />
+    <ClInclude Include="..\ext\zlib\zlib.h" />
+  </ItemGroup>
+  <ItemGroup>
+    <ClCompile Include="..\ext\zlib\zlib.c" />
   </ItemGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
   <ImportGroup Label="ExtensionTargets">
