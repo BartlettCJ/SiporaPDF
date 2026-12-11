@@ -1126,6 +1126,9 @@ static DWORD WINAPI RenderCacheThread(LPVOID data) {
             args.timings = &phases;
         }
         const u64 beforeRender = req.traceId ? UltraNowUs() : 0;
+        // a previous render might have run a 3rd-party WIC codec that unmasked
+        // fp exceptions on this thread, which would crash mupdf float math
+        MaskFpExceptions();
         auto timeStart = TimeGet();
         if (req.speculative) {
             SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_BELOW_NORMAL);
