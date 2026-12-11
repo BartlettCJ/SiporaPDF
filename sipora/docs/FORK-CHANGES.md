@@ -68,7 +68,7 @@
 | src/Installer.h | Declare the scoped setup and ownership APIs. |
 | src/InstallerCommon.cpp | Enforce directory ownership and allocate unique setup staging paths. |
 | src/Menu.cpp | Remove dormant service menu items. |
-| src/RegistryInstaller.cpp | Register additive, namespaced file associations and Windows Apps metadata. |
+| src/RegistryInstaller.cpp | Register additive, namespaced file associations and Windows Apps metadata; remove the app key on uninstall only when empty. |
 | src/SearchAndDDE.cpp | Accept the namespaced copy-data message tag. |
 | src/SearchAndDDE.h | Define the SiporaPDF DDE server and topic. |
 | src/Settings.h | Use the SiporaPDF settings header and opt-in diagnostics default. |
