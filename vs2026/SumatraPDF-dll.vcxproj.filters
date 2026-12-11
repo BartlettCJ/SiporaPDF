@@ -171,6 +171,9 @@
     <ClInclude Include="..\src\EngineBase.h">
       <Filter>src</Filter>
     </ClInclude>
+    <ClInclude Include="..\src\SiporaRar5.h">
+      <Filter>src</Filter>
+    </ClInclude>
     <ClInclude Include="..\src\EngineMupdf.h">
       <Filter>src</Filter>
     </ClInclude>
@@ -471,6 +474,9 @@
       <Filter>src</Filter>
     </ClCompile>
     <ClCompile Include="..\src\EngineImages.cpp">
+      <Filter>src</Filter>
+    </ClCompile>
+    <ClCompile Include="..\src\SiporaRar5.cpp">
       <Filter>src</Filter>
     </ClCompile>
     <ClCompile Include="..\src\EngineMupdf.cpp">

@@ -10,11 +10,13 @@ SiporaPDF supports the following document types:
     - .pdb (Palm DOC format)
     - .tcr
 - comic book files: .cbz, .cbr, .cbt, .cb7
-- archive files (.7z, .rar, .tar, .zip) with images
+- archive files (.7z, .rar, .tar, .zip) with images. RAR support includes unencrypted RAR 5 and many older RAR formats. Entries that span several volumes require extraction first.
 - DjVu (.djv, .djvu)
 - Microsoft Compiled HTML Help (.chm)
 - XPS (.xps, .oxps, .xod)
-- images (.jpg, .png, .gif, .webp, .tiff, .tga, .j2k, .bmp, .dib, .avif)
+- images (.jpg, .png, .gif, .webp, .tiff, .tga, .j2k, .bmp, .dib, .avif, .jxl)
+
+JPEG XL (.jxl) images display the first frame, including for animated files.
 
 An external [Ghostscript](https://ghostscript.com/) installation enables PostScript (.ps, .eps) and PJL (Printer Job Language) support. The x64 viewer includes an AVIF decoder.
 

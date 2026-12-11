@@ -325,6 +325,24 @@ workspace "SumatraPDF"
     includedirs { "ext/bzip2", "ext/lzma/C" }
     unarr_files()
 
+  project "libarchive"
+    kind "StaticLib"
+    language "C"
+    optimized_conf()
+    defines { "HAVE_CONFIG_H", "LIBARCHIVE_STATIC", "_CRT_SECURE_NO_WARNINGS", "_CRT_NONSTDC_NO_WARNINGS" }
+    disablewarnings { "4018", "4100", "4244", "4245", "4267", "4706", "4996" }
+    files { "ext/libarchive/*.c", "ext/libarchive/*.h" }
+
+  local function rar5_viewer_conf()
+    links { "libarchive" }
+    filter "files:src/EngineImages.cpp"
+      defines { "SIPORA_RAR5" }
+    filter "files:src/SiporaRar5.cpp"
+      defines { "LIBARCHIVE_STATIC" }
+      includedirs { "ext/libarchive", "ext/unarr" }
+    filter {}
+  end
+
   project "libwebp"
     kind "StaticLib"
     language "C"
@@ -332,6 +350,15 @@ workspace "SumatraPDF"
     disablewarnings { "4204", "4244", "4057", "4245", "4310", "4701" }
     includedirs { "ext/libwebp" }
     libwebp_files()
+
+  project "jxldec"
+    kind "StaticLib"
+    language "C"
+    optimized_conf()
+    optimize "Speed"
+    defines { "_CRT_SECURE_NO_WARNINGS" }
+    disablewarnings { "4018", "4100", "4127", "4204", "4244", "4245", "4267", "4389", "4456", "4701", "4702", "4996" }
+    files { "ext/jxldec/jxl.c", "ext/jxldec/jxl.h" }
 
   -- ARGS = "-Isrc\libdav1d_entrypoint.a.p" "-Isrc" "-I..\src" "-I." "-I.." "-Iinclude\dav1d" "-I..\include\dav1d" "-Iinclude" "-I..\include" "-I..\include\compat\msvc" "-DNDEBUG" "/MD" "/nologo" "/showIncludes" "/utf-8" "/W3" "/O2" "/Gw" "-D_POSIX_C_SOURCE=200112L" "-wd4028" "-wd4090" "-wd4996" "/Fdsrc\libdav1d_entrypoint.a.p\thread_task.c.pdb"
 
@@ -708,6 +735,11 @@ workspace "SumatraPDF"
     includedirs { "src", "ext/lzma/C" }
     includedirs { "ext/libheif/libheif/api", "ext/libwebp/src", "ext/dav1d/include", "ext/unarr", "mupdf/include" }
     utils_files()
+    files { "src/SiporaJxlReader.*" }
+    links { "jxldec" }
+    filter "files:src/SiporaJxlReader.cpp"
+      includedirs { "ext/jxldec" }
+    filter {}
 
   ---- executables
 
@@ -831,6 +863,7 @@ workspace "SumatraPDF"
     uia_files()
     engines_files()
     sumatrapdf_files()
+    rar5_viewer_conf()
 
     defines { "_CRT_SECURE_NO_WARNINGS" }
     defines { "DISABLE_DOCUMENT_RESTRICTIONS" }
@@ -894,6 +927,7 @@ workspace "SumatraPDF"
     uia_files()
     engines_files()
     sumatrapdf_files()
+    rar5_viewer_conf()
 
     webview_conf()
 

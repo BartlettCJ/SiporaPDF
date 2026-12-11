@@ -119,12 +119,12 @@ ByteSlice MultiFormatArchive::GetFileDataById(size_t fileId) {
         return res;
     }
 
-    if (!ar_) {
+    if (!ar_ && !readRarFallback_) {
         return {};
     }
 
     auto filePos = fileInfo->filePos;
-    if (!ar_parse_entry_at(ar_, filePos)) {
+    if (!readRarFallback_ && !ar_parse_entry_at(ar_, filePos)) {
         return {};
     }
     size_t size = fileInfo->fileSizeUncompressed;
@@ -135,7 +135,8 @@ ByteSlice MultiFormatArchive::GetFileDataById(size_t fileId) {
     if (!data) {
         return {};
     }
-    if (!ar_entry_uncompress(ar_, data, size)) {
+    bool ok = readRarFallback_ ? readRarFallback_(data_, *fileInfo, data) : ar_entry_uncompress(ar_, data, size);
+    if (!ok) {
         free(data);
         return {};
     }
@@ -172,10 +173,8 @@ static ar_archive* ar_open_zip_archive_deflated(ar_stream* stream) {
     return ar_open_zip_archive(stream, true);
 }
 
-static MultiFormatArchive* open(MultiFormatArchive* archive, const char* path) {
-    WCHAR* pathW = ToWStrTemp(path);
-    ar_stream* stm = ar_open_file_w(pathW);
-    bool ok = archive->Open(stm);
+static MultiFormatArchive* open(MultiFormatArchive* archive, ar_stream* stream, RarArchiveFallback fallback) {
+    bool ok = archive->Open(stream) || (stream && fallback && fallback(archive, stream));
     if (!ok) {
         delete archive;
         return nullptr;
@@ -183,13 +182,12 @@ static MultiFormatArchive* open(MultiFormatArchive* archive, const char* path) {
     return archive;
 }
 
-static MultiFormatArchive* open(MultiFormatArchive* archive, IStream* stream) {
-    bool ok = archive->Open(ar_open_istream(stream));
-    if (!ok) {
-        delete archive;
-        return nullptr;
-    }
-    return archive;
+static MultiFormatArchive* open(MultiFormatArchive* archive, const char* path, RarArchiveFallback fallback = nullptr) {
+    return open(archive, ar_open_file_w(ToWStrTemp(path)), fallback);
+}
+
+static MultiFormatArchive* open(MultiFormatArchive* archive, IStream* stream, RarArchiveFallback fallback = nullptr) {
+    return open(archive, ar_open_istream(stream), fallback);
 }
 
 MultiFormatArchive* OpenZipArchive(const char* path, bool deflatedOnly) {
@@ -211,9 +209,9 @@ MultiFormatArchive* OpenTarArchive(const char* path) {
     return open(archive, path);
 }
 
-MultiFormatArchive* OpenRarArchive(const char* path) {
+MultiFormatArchive* OpenRarArchive(const char* path, RarArchiveFallback fallback) {
     auto* archive = new MultiFormatArchive(ar_open_rar_archive, MultiFormatArchive::Format::Rar);
-    return open(archive, path);
+    return open(archive, path, fallback);
 }
 
 MultiFormatArchive* OpenZipArchive(IStream* stream, bool deflatedOnly) {
@@ -235,7 +233,7 @@ MultiFormatArchive* OpenTarArchive(IStream* stream) {
     return open(archive, stream);
 }
 
-MultiFormatArchive* OpenRarArchive(IStream* stream) {
+MultiFormatArchive* OpenRarArchive(IStream* stream, RarArchiveFallback fallback) {
     auto* archive = new MultiFormatArchive(ar_open_rar_archive, MultiFormatArchive::Format::Rar);
-    return open(archive, stream);
+    return open(archive, stream, fallback);
 }

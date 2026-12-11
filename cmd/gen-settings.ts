@@ -315,8 +315,8 @@ const chmUI: Field[] = [
   mkField(
     "UseFixedPageUI",
     Bool,
-    false,
-    "if true, the UI used for PDF documents will be used for CHM documents as well",
+    true,
+    "use the built-in offline CHM renderer by default. Set to false to use Windows' browser engine, which can load web content referenced by the CHM file",
   ),
 ];
 

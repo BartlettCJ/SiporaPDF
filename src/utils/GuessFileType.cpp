@@ -46,6 +46,7 @@ Kind kindFileTxt = "fileTxt";
 Kind kindFileSvg = "fileSvg";
 Kind kindFileHeic = "fileHeic";
 Kind kindFileAvif = "fileAvif";
+Kind kindFileJxl = "fileJxl";
 
 // http://en.wikipedia.org/wiki/.nfo
 // http://en.wikipedia.org/wiki/FILE_ID.DIZ
@@ -115,6 +116,7 @@ Kind kindFileAvif = "fileAvif";
     V(".7z", kindFile7Z)          \
     V(".heic", kindFileHeic)      \
     V(".avif", kindFileAvif)      \
+    V(".jxl", kindFileJxl)        \
     V(".tar", kindFileTar)
 
 #define EXT(ext, kind) ext "\0"
@@ -311,6 +313,10 @@ Kind GuessFileTypeFromContent(const ByteSlice& d) {
             return gFileSigs[i].kind;
         }
     }
+    if ((len >= 2 && memeq(data, "\xFF\x0A", 2)) ||
+        (len >= 12 && memeq(data, "\0\0\0\x0C" "JXL \x0D\x0A\x87\x0A", 12))) {
+        return kindFileJxl;
+    }
     Kind kind = DetectHicAndAvif(d);
     if (kind) {
         return kind;
@@ -505,7 +511,8 @@ static const Kind gImageKinds[] = {
     kindFileWebp,
     kindFileJp2,
     kindFileHeic,
-    kindFileAvif
+    kindFileAvif,
+    kindFileJxl
 };
 
 static const char* gImageFormatExts =
@@ -522,6 +529,7 @@ static const char* gImageFormatExts =
     ".jp2\0"
     ".heic\0"
     ".avif\0"
+    ".jxl\0"
     "\0";
 // clang-format on
 

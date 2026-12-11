@@ -693,6 +693,7 @@ function sumatrapdf_files()
     "UltraDiagnostics.*",
     "UltraOverview.*",
     "UltraOverviewView.cpp",
+    "SiporaRar5.*",
     "UltraRetention.h",
     "UltraScroll.h",
     "RegistryInstaller.*",

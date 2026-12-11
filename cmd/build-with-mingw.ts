@@ -397,6 +397,14 @@ const libwebp: LibDef = {
   ],
 };
 
+const jxldec: LibDef = {
+  name: "jxldec",
+  alwaysOptimize: true,
+  defines: ["_CRT_SECURE_NO_WARNINGS"],
+  includes: [],
+  files: [{ dir: "ext/jxldec", patterns: ["jxl.c"] }],
+};
+
 const dav1d: LibDef = {
   name: "dav1d",
   alwaysOptimize: true,
@@ -1155,11 +1163,13 @@ const utils: LibDef = {
     "ext/libheif/libheif/api",
     "ext/libwebp/src",
     "ext/dav1d/include",
+    "ext/jxldec",
     "ext/unarr",
     "mupdf/include",
     "ext/zlib",
   ],
   files: [
+    { dir: "src", patterns: ["SiporaJxlReader.cpp"] },
     {
       dir: "src/utils",
       patterns: [
@@ -1683,7 +1693,7 @@ namespace _com_util {
 
 // Order: libraries that have no deps first, then dependents.
 // The link order for archives is: most-dependent first, least-dependent last.
-const ALL_LIBS: LibDef[] = [zlib, libdjvu, chm, unarrlib, libwebp, dav1d, libheif, mupdfLibs, mupdf, utils];
+const ALL_LIBS: LibDef[] = [zlib, libdjvu, chm, unarrlib, libwebp, jxldec, dav1d, libheif, mupdfLibs, mupdf, utils];
 
 async function build(isRelease: boolean, clean: boolean): Promise<void> {
   const config = isRelease ? "release" : "debug";

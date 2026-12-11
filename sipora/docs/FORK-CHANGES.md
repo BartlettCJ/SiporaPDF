@@ -46,6 +46,57 @@
 - `vs2022/PdfFilter.vcxproj` and `vs2026/PdfFilter.vcxproj` drop the search filter's UnRAR reference.
 - `vs2022/PdfPreview.vcxproj` and `vs2026/PdfPreview.vcxproj` drop the preview handler's UnRAR reference.
 
+## Offline CHM rendering
+
+- `cmd/gen-settings.ts` defaults to the built-in CHM renderer and explains the Windows browser option.
+- `src/Settings.h` mirrors the generator's default and setting description.
+- `src/SumatraPDF.cpp` gates the Windows CHM controller on explicit opt-in and points to the setting on load errors.
+- `docs/md/Advanced-options-settings.md` documents the default and the browser engine's web access.
+- `docs/manual.dat` embeds the updated settings reference.
+
+## RAR 5 comics
+
+- `src/EngineImages.cpp` enables the RAR 5 fallback for viewer file and stream loads.
+- `src/utils/Archive.cpp` tries the optional fallback after unarr and dispatches its entry reads through the existing archive interface.
+- `src/utils/Archive.h` declares the optional RAR backend hooks.
+- `ext/versions.txt` records libarchive and its upstream release.
+- `premake5.lua` defines the static libarchive library and links it to the two viewer targets.
+- `premake5.files.lua` adds the viewer's RAR 5 adapter sources.
+- `vs2022/SumatraPDF.sln` lists the libarchive project and its configuration mappings.
+- `vs2022/SumatraPDF.vcxproj` compiles the adapter and links libarchive in the viewer.
+- `vs2022/SumatraPDF.vcxproj.filters` lists the adapter files in the viewer.
+- `vs2022/SumatraPDF-dll.vcxproj` compiles the adapter and links libarchive in the DLL-backed viewer.
+- `vs2022/SumatraPDF-dll.vcxproj.filters` lists the adapter files in the DLL-backed viewer.
+- `vs2026/SumatraPDF.slnx` lists the libarchive project.
+- `vs2026/SumatraPDF.vcxproj` compiles the adapter and links libarchive in the viewer.
+- `vs2026/SumatraPDF.vcxproj.filters` lists the adapter files in the viewer.
+- `vs2026/SumatraPDF-dll.vcxproj` compiles the adapter and links libarchive in the DLL-backed viewer.
+- `vs2026/SumatraPDF-dll.vcxproj.filters` lists the adapter files in the DLL-backed viewer.
+- `docs/md/Supported-document-formats.md` documents RAR 5 support and multi-volume limits.
+- `docs/manual.dat` embeds the updated supported-formats page.
+
+## JPEG XL images
+
+- `src/utils/GuessFileType.cpp` recognizes the JXL extension and both JPEG XL signatures.
+- `src/utils/GuessFileType.h` declares the JPEG XL image kind.
+- `src/utils/GdiPlusUtil.cpp` dispatches JPEG XL pixel and size reads through the new reader.
+- `src/EngineImages.cpp` enables JPEG XL in the image engine.
+- `src/RegistryInstaller.cpp` adds .jxl to the image associations.
+- `src/SumatraPDF.cpp` includes .jxl in the Open dialog's Images filter.
+- `ext/versions.txt` records the upstream jxldec snapshot.
+- `premake5.lua` builds and links jxldec with the image utilities.
+- `cmd/build-with-mingw.ts` supplies the codec and its reader to the MinGW image utilities.
+- `vs2022/SumatraPDF.sln` lists the jxldec project and its configuration mappings.
+- `vs2022/utils.vcxproj` compiles the reader and links it to jxldec.
+- `vs2026/SumatraPDF.slnx` lists the jxldec project.
+- `vs2026/utils.vcxproj` compiles the reader and links it to jxldec.
+- `docs/md/Supported-document-formats.md` lists JPEG XL and its first-frame behavior.
+- `docs/manual.dat` embeds the updated supported-formats page.
+
+## HTML parser fixture lifetime
+
+- `src/utils/tests/TrivialHtmlParser_ut.cpp` keeps the fixture alive through assertions against the in-place parser's results.
+
 ## Release identity and coexistence
 
 | File | Fork change |

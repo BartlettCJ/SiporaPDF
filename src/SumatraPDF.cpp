@@ -964,10 +964,8 @@ DocController* CreateControllerForEngineOrFile(EngineBase* engine, const char* p
         engine = CreateEngineFromFile(path, pwdUI, chmInFixedUI);
     }
     if (!engine) {
-        // as a last resort, try to open as chm file
-        auto ctrl = CreateControllerForChm(path, pwdUI, win);
-        gMostRecentlyOpenedDoc = ctrl;
-        return ctrl;
+        gMostRecentlyOpenedDoc = chmInFixedUI ? nullptr : CreateControllerForChm(path, pwdUI, win);
+        return gMostRecentlyOpenedDoc;
     }
     int nPages = engine ? engine->pageCount : 0;
     auto dur = TimeSinceInMs(timeStart);
@@ -1734,6 +1732,11 @@ void ShowErrorLoadingNotification(MainWindow* win, const char* path, bool noSave
     NotificationCreateArgs nargs;
     nargs.hwndParent = win->hwndCanvas;
     nargs.msg = str::FormatTemp(_TRA("Error loading %s"), path);
+    if (gGlobalPrefs->chmUI.useFixedPageUI && GuessFileType(path, true) == kindFileChm) {
+        TempStr fileName = path::GetBaseNameTemp(path);
+        TempStr error = str::FormatTemp(_TRA("Error loading %s"), fileName);
+        nargs.msg = str::FormatTemp("%s (ChmUI.UseFixedPageUI)", error);
+    }
     nargs.warning = true;
     nargs.timeoutMs = 1000 * 5;
     ShowNotification(nargs);
@@ -1993,8 +1996,7 @@ void StartLoadDocument(LoadArgs* argsIn) {
     // violates threading rules and that happens as part of CreateControllerForEngineOrFile()
     // we could probably delay creating web control but that's more complicated
     if (!gGlobalPrefs->chmUI.useFixedPageUI) {
-        Kind kind = GuessFileTypeFromName(path);
-        bool isChm = ChmModel::IsSupportedFileType(kind);
+        bool isChm = ChmModel::IsSupportedFileType(GuessFileType(path, true));
         if (isChm) {
             // TODO: repeating the code below
             DocController* ctrl = nullptr;
@@ -3456,7 +3458,7 @@ static TempWStr GetFileFilterTemp() {
         {_TRA("Mobi documents"), "*.mobi", true},
         {_TRA("FictionBook documents"), "*.fb2;*.fb2z;*.zfb2;*.fb2.zip", true},
         {_TRA("PalmDoc documents"), "*.pdb;*.prc", true},
-        {_TRA("Images"), "*.bmp;*.dib;*.gif;*.jpg;*.jpeg;*.jxr;*.png;*.tga;*.tif;*.tiff;*.webp;*.heic;*.avif", true},
+        {_TRA("Images"), "*.bmp;*.dib;*.gif;*.jpg;*.jpeg;*.jxl;*.jxr;*.png;*.tga;*.tif;*.tiff;*.webp;*.heic;*.avif", true},
         {_TRA("Text documents"), "*.txt;*.log;*.nfo;file_id.diz;read.me;*.tcr", true},
     };
     // Prepare the file filters (use \1 instead of \0 so that the

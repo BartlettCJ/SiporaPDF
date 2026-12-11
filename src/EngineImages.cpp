@@ -23,6 +23,13 @@
 #include "EngineAll.h"
 #include "PdfCreator.h"
 
+#ifdef SIPORA_RAR5
+#include "SiporaRar5.h"
+static constexpr RarArchiveFallback rar5Fallback = OpenSiporaRar5;
+#else
+static constexpr RarArchiveFallback rar5Fallback = nullptr;
+#endif
+
 #include "utils/Log.h"
 
 using Gdiplus::ARGB;
@@ -770,7 +777,7 @@ static Kind imageEngineKinds[] = {
     kindFileTiff, kindFileBmp,  kindFileTga,
     kindFileJxr,  kindFileHdp,  kindFileWdp,
     kindFileWebp, kindFileJp2,  kindFileHeic,
-    kindFileAvif
+    kindFileAvif, kindFileJxl
 };
 // clang-format on
 
@@ -1379,7 +1386,7 @@ EngineBase* EngineCbx::CreateFromFile(const char* path) {
     if (kind == kindFileZip) {
         archive = OpenZipArchive(path, false);
     } else if (kind == kindFileRar) {
-        archive = OpenRarArchive(path);
+        archive = OpenRarArchive(path, rar5Fallback);
     } else if (kind == kindFile7Z) {
         archive = Open7zArchive(path);
     }
@@ -1413,7 +1420,7 @@ EngineBase* EngineCbx::CreateFromStream(IStream* stream) {
         SafeEngineRelease(&engine);
     }
 
-    archive = OpenRarArchive(stream);
+    archive = OpenRarArchive(stream, rar5Fallback);
     if (archive) {
         EngineCbx* engine = new EngineCbx(archive);
         if (engine->LoadFromStream(stream)) {
