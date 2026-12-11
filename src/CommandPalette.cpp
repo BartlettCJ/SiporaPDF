@@ -468,6 +468,12 @@ static const char* UpdateCommandNameTemp(MainWindow* win, int cmdId, const char*
                 newIsOn = !IsContinuous(win->ctrl->GetDisplayMode());
             }
         } break;
+        case CmdSpreadOverview: {
+            if (auto* dm = win->AsFixed()) {
+                isToggle = true;
+                newIsOn = !dm->IsSpreadOverview();
+            }
+        } break;
         case CmdToggleMangaMode: {
             DisplayModel* dm = win->AsFixed();
             if (dm) {

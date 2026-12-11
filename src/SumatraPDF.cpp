@@ -355,6 +355,9 @@ void SwitchToDisplayMode(MainWindow* win, DisplayMode displayMode, bool keepCont
         return;
     }
 
+    if (win->AsFixed() && win->AsFixed()->IsSpreadOverview()) {
+        KillTimer(win->hwndCanvas, kSmoothScrollTimerID);
+    }
     win->ctrl->SetDisplayMode(displayMode, keepContinuous);
     UpdateToolbarState(win);
 }
@@ -765,7 +768,8 @@ void ControllerCallbackHandler::UpdateScrollbars(Size canvas) {
     ShowScrollBar(win->hwndCanvas, SB_HORZ, showHScroll);
     SetScrollInfo(win->hwndCanvas, SB_HORZ, &si, TRUE);
 
-    bool isSinglePageMode = gGlobalPrefs->scrollbarInSinglePage && (dm->GetDisplayMode() == DisplayMode::SinglePage);
+    bool isSinglePageMode = !dm->IsSpreadOverview() && gGlobalPrefs->scrollbarInSinglePage &&
+                            (dm->GetDisplayMode() == DisplayMode::SinglePage);
     bool showVScroll = true;
     if (isSinglePageMode) {
         int pageCount = dm->PageCount();
@@ -783,7 +787,7 @@ void ControllerCallbackHandler::UpdateScrollbars(Size canvas) {
             si.nMax = canvas.dy - 1;
             si.nPage = viewPort.dy;
 
-            if (kZoomFitPage != dm->GetZoomVirtual()) {
+            if (!dm->IsSpreadOverview() && kZoomFitPage != dm->GetZoomVirtual()) {
                 // keep the top/bottom 5% of the previous page visible after paging down/up
                 si.nPage = (uint)(si.nPage * 0.95);
                 si.nMax -= viewPort.dy - si.nPage;
@@ -3938,6 +3942,13 @@ static void ToggleMangaMode(MainWindow* win) {
     if (!dm) {
         return;
     }
+    if (dm->IsSpreadOverview()) {
+        const int page = dm->CurrentPageNo();
+        dm->SetDisplayR2L(!dm->GetDisplayR2L());
+        dm->Relayout(dm->GetZoomVirtual(), dm->GetRotation());
+        dm->GoToPage(page, false);
+        return;
+    }
     dm->SetDisplayR2L(!dm->GetDisplayR2L());
     ScrollState state = dm->GetScrollState();
     dm->Relayout(dm->GetZoomVirtual(), dm->GetRotation());
@@ -4048,13 +4059,17 @@ void SmartZoom(MainWindow* win, float newZoom, Point* suggestedPoint, bool smart
     Point* pt = suggestedPoint;
 
     Point ptSmart;
-    if (smartZoom) {
+    const bool overview = win->AsFixed() && win->AsFixed()->IsSpreadOverview();
+    if (overview) {
+        KillTimer(win->hwndCanvas, kSmoothScrollTimerID);
+    }
+    if (smartZoom && !overview) {
         ptSmart = GetSmartZoomPos(win, ptSmart);
         if (!ptSmart.IsEmpty()) {
             pt = &ptSmart;
         }
     }
-    if (newZoom < 0) {
+    if (newZoom < 0 && !overview) {
         // if newZoom is one of kZoomFit* constants, we don't do smartZoom
         // TODO: shouldn't happen if !smartZoom
         pt = nullptr;
@@ -4079,6 +4094,10 @@ static void OnMenuZoom(MainWindow* win, int menuId) {
 
 static void ChangeZoomLevel(MainWindow* win, float newZoom, bool pagesContinuously) {
     if (!win->IsDocLoaded()) {
+        return;
+    }
+    if (win->AsFixed() && win->AsFixed()->IsSpreadOverview()) {
+        SmartZoom(win, newZoom, nullptr, false);
         return;
     }
 
@@ -5720,6 +5739,14 @@ static LRESULT FrameOnCommand(MainWindow* win, HWND hwnd, UINT msg, WPARAM wp, L
             SwitchToDisplayMode(win, DisplayMode::BookView, true);
             break;
 
+        case CmdSpreadOverview:
+            if (dm) {
+                KillTimer(win->hwndCanvas, kSmoothScrollTimerID);
+                dm->ToggleSpreadOverview();
+                UpdateToolbarState(win);
+            }
+            break;
+
         case CmdToggleContinuousView:
             ToggleContinuousView(win);
             break;
@@ -5790,6 +5817,10 @@ static LRESULT FrameOnCommand(MainWindow* win, HWND hwnd, UINT msg, WPARAM wp, L
             if (!win->IsDocLoaded()) {
                 return 0;
             }
+            if (dm && dm->IsSpreadOverview()) {
+                SendMessageW(win->hwndCanvas, WM_VSCROLL, SB_PAGEUP, 0);
+                break;
+            }
             int currentPos = GetScrollPos(win->hwndCanvas, SB_VERT);
             if (win->ctrl->GetZoomVirtual() != kZoomFitContent) {
                 SendMessageW(win->hwndCanvas, WM_VSCROLL, SB_PAGEUP, 0);
@@ -5851,6 +5882,10 @@ static LRESULT FrameOnCommand(MainWindow* win, HWND hwnd, UINT msg, WPARAM wp, L
         case CmdScrollDownPage: {
             if (!win->IsDocLoaded()) {
                 return 0;
+            }
+            if (dm && dm->IsSpreadOverview()) {
+                SendMessageW(win->hwndCanvas, WM_VSCROLL, SB_PAGEDOWN, 0);
+                break;
             }
             int currentPos = GetScrollPos(win->hwndCanvas, SB_VERT);
             if (win->ctrl->GetZoomVirtual() != kZoomFitContent) {

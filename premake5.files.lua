@@ -747,7 +747,10 @@ function sumatrapdf_files()
     "PreviewPipe.*",
     "RenderCache.*",
     "UltraDiagnostics.*",
+    "UltraOverview.*",
+    "UltraOverviewView.cpp",
     "UltraRetention.h",
+    "UltraScroll.h",
     "RegistryInstaller.*",
     "RegistryPreview.*",
     "RegistrySearchFilter.*",
@@ -1307,6 +1310,7 @@ function test_util_files()
     "SumatraConfig.*",
     "SettingsStructs.*",
     "SumatraUnitTests.cpp",
+    "UltraOverview.*",
     "tools/test_util.cpp"
   })
 end

@@ -231,6 +231,10 @@ static MenuDef menuDefView[] = {
         CmdBookView,
     },
     {
+        _TRN("Spread overview"),
+        CmdSpreadOverview,
+    },
+    {
         _TRN("Show &Pages Continuously"),
         CmdToggleContinuousView,
     },
@@ -1067,6 +1071,7 @@ UINT_PTR removeIfChm[] = {
     CmdSinglePageView,
     CmdFacingView,
     CmdBookView,
+    CmdSpreadOverview,
     CmdToggleContinuousView,
     CmdRotateLeft,
     CmdRotateRight,
@@ -1638,6 +1643,9 @@ void MenuUpdateDisplayMode(MainWindow* win) {
     }
 
     CheckMenuRadioItem(win->menu, CmdViewLayoutFirst, CmdViewLayoutLast, id, MF_BYCOMMAND);
+    DisplayModel* dm = enabled ? win->AsFixed() : nullptr;
+    MenuSetEnabled(win->menu, CmdSpreadOverview, dm && !dm->InPresentation());
+    MenuSetChecked(win->menu, CmdSpreadOverview, dm && dm->IsSpreadOverview());
     MenuSetChecked(win->menu, CmdToggleContinuousView, IsContinuous(displayMode));
 
     if (win->CurrentTab() && win->CurrentTab()->GetEngineType() == kindEngineComicBooks) {

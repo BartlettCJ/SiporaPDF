@@ -569,6 +569,7 @@ const globalPrefs: Field[] = [
   mkField("UltraUIScalePercent", Int, 100, "Application chrome scale from 75 to 250 percent, applied on restart."),
   mkField("UltraAutoUIScale", Bool, true, "Increase the default UI scale on 4K displays."),
   mkField("UltraDiagnostics", Bool, true, "Save bounded local performance traces. Changes apply on restart."),
+  mkField("ShiftScrollSpeed", Int, 3, "Vertical Shift+wheel multiplier when horizontal scrolling is unavailable. Values at or below 1 disable it; maximum 10."),
   setVersion(
     setExpert(
       mkField(
