@@ -42,6 +42,7 @@
 #include "EditAnnotations.h"
 #include "Notifications.h"
 #include "MainWindow.h"
+#include "UltraScroll.h"
 #include "resource.h"
 #include "Commands.h"
 #include "Canvas.h"
@@ -1704,6 +1705,14 @@ static LRESULT CanvasOnMouseWheel(MainWindow* win, UINT msg, WPARAM wp, LPARAM l
     }
 
     bool hScroll = (LOWORD(wp) & MK_SHIFT) || IsShiftPressed();
+    const int multiplier = ShiftWheelMultiplier(dm, hScroll, isAlt);
+    const bool accelerated = multiplier > 1;
+    if (accelerated) {
+        hScroll = false;
+    } else {
+        win->shiftWheelAccumDelta = 0;
+    }
+    int& accumulated = accelerated ? win->shiftWheelAccumDelta : win->wheelAccumDelta;
     bool vScroll = !hScroll;
     bool isCont = !IsContinuous(win->ctrl->GetDisplayMode());
 
@@ -1717,32 +1726,16 @@ static LRESULT CanvasOnMouseWheel(MainWindow* win, UINT msg, WPARAM wp, LPARAM l
         gSupressNextAltMenuTrigger = true;
     }
 
-    short delta = GET_WHEEL_DELTA_WPARAM(wp);
+    int delta = GET_WHEEL_DELTA_WPARAM(wp) * multiplier;
     // Handle page-by-page navigation for non-continuous modes and SinglePage mode
     bool isSinglePageMode =
         gGlobalPrefs->scrollbarInSinglePage && (win->ctrl->GetDisplayMode() == DisplayMode::SinglePage);
 
     // For SinglePage mode with content requiring scrolling, use continuous scrolling behavior
-    if (isSinglePageMode && vScroll) {
-        if (dm && dm->NeedVScroll()) {
-            // Content is larger than viewport, use continuous scrolling
-            // Fall through to the default scrolling behavior below
-        } else {
-            // Content fits in viewport, use page-by-page navigation
-            int pageFlipDelta = WHEEL_DELTA; // One wheel click = one page
-            win->wheelAccumDelta += delta;
-            if (win->wheelAccumDelta >= pageFlipDelta) {
-                win->ctrl->GoToPrevPage();
-                win->wheelAccumDelta -= pageFlipDelta;
-                return 0;
-            }
-            if (win->wheelAccumDelta <= -pageFlipDelta) {
-                win->ctrl->GoToNextPage();
-                win->wheelAccumDelta += pageFlipDelta;
-                return 0;
-            }
-            return 0;
-        }
+    if (vScroll && (!dm || !dm->NeedVScroll()) &&
+        (isSinglePageMode || (accelerated && isCont && gDeltaPerLine != 0))) {
+        WheelFlipPages(win->ctrl, accumulated, delta, WHEEL_DELTA, accelerated);
+        return 0;
     }
 
     // Handle page-by-page navigation for other non-continuous modes (but not SinglePage mode)
@@ -1761,17 +1754,7 @@ static LRESULT CanvasOnMouseWheel(MainWindow* win, UINT msg, WPARAM wp, LPARAM l
         // int scrolLPos = GetScrollPos(win->hwndCanvas, SB_VERT);
         //  Note: pre 3.6 didn't care about horizontallScroll and kZoomFitPage was handled below
         if (flipPage) {
-            win->wheelAccumDelta += delta;
-            if (win->wheelAccumDelta >= pageFlipDelta) {
-                win->ctrl->GoToPrevPage();
-                win->wheelAccumDelta -= pageFlipDelta;
-                return 0;
-            }
-            if (win->wheelAccumDelta <= -pageFlipDelta) {
-                win->ctrl->GoToNextPage();
-                win->wheelAccumDelta += pageFlipDelta;
-                return 0;
-            }
+            WheelFlipPages(win->ctrl, accumulated, delta, pageFlipDelta, accelerated);
             return 0;
         }
     }
@@ -1825,7 +1808,7 @@ static LRESULT CanvasOnMouseWheel(MainWindow* win, UINT msg, WPARAM wp, LPARAM l
         return 0;
     }
 
-    if (gGlobalPrefs->fastScrollOverScrollbar) {
+    if (!accelerated && gGlobalPrefs->fastScrollOverScrollbar) {
         // scroll faster if the cursor is over the scroll bar
         if (IsCursorOverWindow(win->hwndCanvas)) {
             Point pt = HwndGetCursorPos(win->hwndCanvas);
@@ -1837,24 +1820,24 @@ static LRESULT CanvasOnMouseWheel(MainWindow* win, UINT msg, WPARAM wp, LPARAM l
         }
     }
 
-    win->wheelAccumDelta += delta;
+    accumulated += delta;
     int prevScrollPos = GetScrollPos(win->hwndCanvas, SB_VERT);
 
     UINT scrollMsg = hScroll ? WM_HSCROLL : WM_VSCROLL;
     bool didScrollByLine = false;
-    if (win->wheelAccumDelta < 0) {
+    if (accumulated < 0) {
         WPARAM scrollWp = hScroll ? SB_LINERIGHT : SB_LINEDOWN;
-        while (win->wheelAccumDelta <= -gDeltaPerLine) {
+        while (accumulated <= -gDeltaPerLine) {
             SendMessageW(win->hwndCanvas, scrollMsg, scrollWp, 0);
-            win->wheelAccumDelta += gDeltaPerLine;
+            accumulated += gDeltaPerLine;
             // logf("  line down\n");
             didScrollByLine = true;
         }
     } else {
         WPARAM scrollWp = hScroll ? SB_LINELEFT : SB_LINEUP;
-        while (win->wheelAccumDelta >= gDeltaPerLine) {
+        while (accumulated >= gDeltaPerLine) {
             SendMessageW(win->hwndCanvas, scrollMsg, scrollWp, 0);
-            win->wheelAccumDelta -= gDeltaPerLine;
+            accumulated -= gDeltaPerLine;
             // logf("  line up\n");
             didScrollByLine = true;
         }

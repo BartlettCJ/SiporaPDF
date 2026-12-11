@@ -38,3 +38,9 @@ pages**.
 
 The map needs room on the toolbar. If the toolbar is hidden or too narrow, the map is not shown, and the missed-page
 count appears in the corner of the document area instead.
+
+## Fast Shift+wheel scrolling
+
+`ShiftScrollSpeed` is an integer advanced setting. The default is `3`. Values `2` through `10` select a speed multiplier, values above `10` use `10`, and `1` or less keeps the original horizontal Shift+wheel action.
+
+When the view has horizontal overflow, Shift+wheel scrolls horizontally. Otherwise it applies the multiplier to vertical wheel movement, including in Single Page views. When the wheel flips pages, the same multiplier reduces the wheel travel needed for a flip and can advance several pages per notch. Ctrl+wheel zoom, Alt+wheel, horizontal tilt-wheel messages and Windows touchpad gestures keep their existing behavior. A driver that presents touchpad scrolling to Windows as mouse-wheel input receives the mouse-wheel behavior.

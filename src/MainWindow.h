@@ -198,6 +198,7 @@ struct MainWindow {
     int currPageNo = 0; // cached value, needed to determine when to auto-update the ToC selection
 
     int wheelAccumDelta = 0;
+    int shiftWheelAccumDelta = 0;
     UINT_PTR delayedRepaintTimer = 0;
 
     HANDLE printThread = nullptr;
