@@ -3,24 +3,6 @@
 
 constexpr int kInstallerWinDy = 340;
 
-enum class PreviousInstallationType {
-    None = 0,
-    User = 1,
-    Machine = 2,
-    Both = 3
-};
-
-struct PreviousInstallationInfo {
-    char* installationDir = nullptr;
-    PreviousInstallationType typ = PreviousInstallationType::None;
-    bool searchFilterInstalled = false;
-    bool previewInstalled = false;
-    bool allUsers = false;
-
-    PreviousInstallationInfo() = default;
-    ~PreviousInstallationInfo();
-};
-
 // This is the height of the lower part
 extern int gBottomPartDy;
 
@@ -57,38 +39,28 @@ void NotifyFailed(const char* msg);
 void SetMsg(const char* msg, Gdiplus::Color color);
 void SetDefaultMsg();
 
-int KillProcessesWithModule(const char* modulePath, bool waitUntilTerminated);
-
 TempStr GetShortcutPathTemp(int csidl);
-
 bool ExtractInstallerFiles(char* dir);
-
-char* GetExistingInstallationDir();
-
-void GetPreviousInstallInfo(PreviousInstallationInfo* info);
-
-char* GetInstallationFilePathTemp(const char* installDir, const char* name);
-
-void RegisterPreviewer(bool allUsers, const char* installDir);
-void UnRegisterPreviewer();
-
-void RegisterSearchFilter(bool allUsers, const char* installDir);
-void UnRegisterSearchFilter();
-
-void UninstallBrowserPlugin();
-
-bool CheckInstallUninstallPossible(HWND hwnd, bool silent = false);
+HANDLE AcquireSiporaSetupLock();
+TempStr NormalizeSiporaInstallDirTemp(const char* dir);
+TempStr GetRegisteredInstallDirTemp(bool allUsers);
+TempStr GetDefaultSiporaInstallDirTemp(bool allUsers);
+bool IsOwnedInstallDirectory(const char* dir, bool allUsers);
+bool IsSafeInstallFile(const char* path);
+bool IsEmptyInstallDirectory(const char* dir);
+bool PrepareInstallDirectory(const char* dir, bool allUsers);
+TempStr CreateSiporaSetupTempDir();
 char* GetInstallerLogPath();
 
 TempStr GetRegPathUninstTemp(const char* appName);
 
 // Installer.cpp
-void RemoveAppShortcuts();
+bool RemoveAppShortcuts(bool allUsers, const char* installedExePath);
 
 // RegistryInstaller.cpp
 
 bool WriteUninstallerRegistryInfo(HKEY hkey, bool allUsers, const char* installedExePat);
 bool WriteExtendedFileExtensionInfo(HKEY hkey, const char* installedExePat);
 bool RemoveUninstallerRegistryInfo(HKEY hkey);
-void RemoveInstallRegistryKeys(HKEY hkey);
+bool RemoveInstallRegistryKeys(HKEY hkey, const char* installedExePath);
 int GetInstallerWinDx();

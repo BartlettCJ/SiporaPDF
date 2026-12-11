@@ -6,7 +6,7 @@ Build the Windows x64 viewer with Visual Studio 2022, the C++ build tools and th
 msbuild vs2022\SumatraPDF.sln /t:SumatraPDF /p:Configuration=Release /p:Platform=x64
 ```
 
-The standalone viewer is built as `out/rel64/SumatraPDF.exe`. The portable package can name it `SiporaPDF.exe`. The solution also contains a DLL-based viewer target for installer packaging.
+The standalone viewer is built as `out/rel64/SiporaPDF.exe`. The `SumatraPDF-dll` project builds the x64 installer, named `SiporaPDF-<version>-64-install.exe`.
 
 ## Build the manual
 

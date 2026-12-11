@@ -2,6 +2,7 @@
    License: GPLv3 */
 #include "utils/BaseUtil.h"
 #include "utils/FileUtil.h"
+#include "utils/ScopedWin.h"
 #include "utils/Timer.h"
 
 #include "utils/WinUtil.h"
@@ -24,8 +25,6 @@
 #include "Translations.h"
 #include "Version.h"
 
-#include "RegistryPreview.h"
-#include "RegistrySearchFilter.h"
 
 #include "utils/Log.h"
 
@@ -34,107 +33,61 @@ static HANDLE hThread = nullptr;
 static bool success = false;
 static Button* gButtonExit = nullptr;
 static Button* gButtonUninstaller = nullptr;
-static bool gWasSearchFilterInstalled = false;
-static bool gWasPreviewInstaller = false;
-static char* gUninstallerLogPath = nullptr;
 
-#if 0
-// The following list is used to verify that all the required files have been
-// installed (install flag set) and to know what files are to be removed at
-// uninstallation (all listed files that actually exist).
-// When a file is no longer shipped, just disable the install flag so that the
-// file is still correctly removed when SumatraPDF is eventually uninstalled.
-// clang-format off
-const char* gInstalledFiles[] = {
-    "libmupdf.dll",
-    "PdfFilter.dll",
-    "PdfPreview.dll",
-    // those probably won't delete because in use
-    "SumatraPDF.exe",
-    "RA-MICRO PDF Viewer.exe",
-    // files no longer shipped, to be deleted
-    "DroidSansFallback.ttf",
-    "npPdfViewer.dll",
-    "uninstall.exe",
-    // other files we might generate
-    "sumatrapdfprefs.dat",
-    "SumatraPDF-settings.txt",
-};
-// clang-format on
-#endif
-
-static void RemoveInstalledFiles() {
-    // can't use GetExistingInstallationDir() anymore because we
-    // delete registry entries
-    char* dir = gCli->installDir;
-    if (!dir) {
-        log("RemoveInstalledFiles(): dir is empty\n");
+static bool DeleteOwnedInstallFile(const char* path) {
+    if (!IsSafeInstallFile(path)) {
+        return false;
     }
-#if 0
-    size_t n = dimof(gInstalledFiles);
-    for (size_t i = 0; i < n; i++) {
-        const char* s = gInstalledFiles[i];
-        auto relPath = ToWStrTemp(s);
-        AutoFreeWStr path = path::Join(dir, relPath);
-        BOOL ok = file::Delete(path);
-        if (ok) {
-            logf(L"RemoveInstalledFiles(): removed '%s'\n", path.Get());
-        }
+    if (DeleteFileW(ToWStrTemp(path))) {
+        return true;
     }
-#endif
-    bool ok = dir::RemoveAll(dir);
-    logf("RemoveInstalledFiles(): removed dir '%s', ok = %d\n", dir, (int)ok);
-}
-
-static TempStr GetInstalledExePathTemp() {
-    TempStr dir = gCli->installDir;
-    return path::JoinTemp(dir, kExeName);
+    return GetLastError() == ERROR_FILE_NOT_FOUND;
 }
 
 static void UninstallerThread() {
-    log("UninstallerThread started\n");
-    // also kill the original uninstaller, if it's just spawned
-    // a DELETE_ON_CLOSE copy from the temp directory
-    TempStr exePath = GetInstalledExePathTemp();
-    TempStr ownPath = GetSelfExePathTemp();
-    if (!path::IsSame(exePath, ownPath)) {
-        KillProcessesWithModule(exePath, true);
+    ScopedOle ole;
+    const char* dir = gCli->installDir;
+    bool allUsers = gCli->allUsers;
+    TempStr exe = path::JoinTemp(dir, kExeName);
+    TempStr dll = path::JoinTemp(dir, SIPORA_INSTALL_PAYLOAD);
+
+    AutoCloseHandle lock(AcquireSiporaSetupLock());
+    if (!lock.IsValid()) {
+        NotifyFailed("Another SiporaPDF setup operation is active.");
+    } else if (!IsOwnedInstallDirectory(dir, allUsers) || !IsSafeInstallFile(exe) || !IsSafeInstallFile(dll)) {
+        NotifyFailed("Could not verify ownership of the SiporaPDF installation.");
+    } else if (!DeleteOwnedInstallFile(dll) || !DeleteOwnedInstallFile(exe)) {
+        NotifyFailed("Could not remove the installed files. Close SiporaPDF and try again.");
+    } else {
+        HKEY hive = allUsers ? HKEY_LOCAL_MACHINE : HKEY_CURRENT_USER;
+        bool ok = RemoveAppShortcuts(allUsers, exe);
+        ok &= RemoveInstallRegistryKeys(hive, exe);
+        if (ok) {
+            ok = RemoveUninstallerRegistryInfo(hive);
+        }
+        if (ok) {
+            ok = DeleteOwnedInstallFile(path::JoinTemp(dir, SIPORA_INSTALL_MARKER));
+        } else {
+            // Keep the Windows Apps command usable for a retry after partial registry cleanup.
+            file::Copy(exe, GetSelfExePathTemp(), true);
+        }
+        if (ok) {
+            // Windows removes the folder only if it is empty.
+            RemoveDirectoryW(ToWStrTemp(dir));
+        } else {
+            NotifyFailed("Could not finish cleaning up the SiporaPDF installation.");
+        }
+        success = ok;
     }
-
-    // TODO: reconsider what is failure
-    bool ok = RemoveUninstallerRegistryInfo(HKEY_LOCAL_MACHINE);
-    ok |= RemoveUninstallerRegistryInfo(HKEY_CURRENT_USER);
-
-    if (!ok) {
-        log("RemoveUninstallerRegistryInfo failed\n");
-        NotifyFailed(_TRA("Failed to delete uninstaller registry keys"));
+    if (lock.IsValid()) {
+        ReleaseMutex(lock);
     }
-
-    // mark them as uninstalled
-    gWasSearchFilterInstalled = false;
-    gWasPreviewInstaller = false;
-
-    UninstallBrowserPlugin();
-    RemoveInstallRegistryKeys(HKEY_LOCAL_MACHINE);
-    RemoveInstallRegistryKeys(HKEY_CURRENT_USER);
-    RemoveAppShortcuts();
-
-    RemoveInstalledFiles();
-
-    // always succeed, even for partial uninstallations
-    success = true;
-
-    log("UninstallerThread finished\n");
     if (!gCli->silent) {
         PostMessageW(gHwndFrame, WM_APP_INSTALLATION_FINISHED, 0, 0);
     }
 }
 
 static void OnButtonUninstall() {
-    if (!CheckInstallUninstallPossible(gHwndFrame)) {
-        return;
-    }
-
     // disable the button during uninstallation
     gButtonUninstaller->SetIsEnabled(false);
     SetMsg(_TRA("Uninstallation in progress..."), COLOR_MSG_INSTALLATION);
@@ -154,11 +107,13 @@ void OnUninstallationFinished() {
     gButtonUninstaller = nullptr;
     gButtonExit = CreateDefaultButton(gHwndFrame, _TRA("Close"), isRtl);
     gButtonExit->onClick = MkFunc0Void(OnButtonExit);
-    SetMsg(_TRA("SumatraPDF has been uninstalled."), gMsgError ? COLOR_MSG_FAILED : COLOR_MSG_OK);
     gMsgError = gFirstError;
+    SetMsg(success ? "SiporaPDF has been uninstalled." : "SiporaPDF uninstallation failed.",
+           success ? COLOR_MSG_OK : COLOR_MSG_FAILED);
     HwndRepaintNow(gHwndFrame);
 
     CloseHandle(hThread);
+    hThread = nullptr;
 }
 
 static bool UninstallerOnWmCommand(WPARAM wp) {
@@ -176,7 +131,7 @@ static bool UninstallerOnWmCommand(WPARAM wp) {
 #define kInstallerWindowClassName L"SUMATRA_PDF_INSTALLER_FRAME"
 
 static void CreateUninstallerWindow() {
-    TempStr title = str::FormatTemp(_TRA("SumatraPDF %s Uninstaller"), CURR_VERSION_STRA);
+    TempStr title = str::DupTemp("SiporaPDF Uninstaller");
     int x = CW_USEDEFAULT;
     int y = CW_USEDEFAULT;
     int dx = GetInstallerWinDx();
@@ -190,20 +145,13 @@ static void CreateUninstallerWindow() {
     HwndResizeClientSize(gHwndFrame, dx, dy);
 
     auto isRtl = IsUIRtl();
-    gButtonUninstaller = CreateDefaultButton(gHwndFrame, _TRA("Uninstall SumatraPDF"), isRtl);
+    gButtonUninstaller = CreateDefaultButton(gHwndFrame, "Uninstall SiporaPDF", isRtl);
     gButtonUninstaller->onClick = MkFunc0Void(OnButtonUninstall);
 }
 
 static void ShowUsage() {
-    // Note: translation services aren't initialized at this point, so English only
-    TempStr caption = str::JoinTemp(kAppName, " Uninstaller Usage");
-    TempStr msg = str::FormatTemp(
-        "uninstall.exe [/s][/d <path>]\n\
-    \n\
-    /s\tuninstalls %s silently (without user interaction).\n\
-    /d\tchanges the directory from where %s will be uninstalled.",
-        kAppName, kAppName);
-    MsgBox(nullptr, msg, caption, MB_OK | MB_ICONINFORMATION);
+    MsgBox(nullptr, SIPORA_EXE_NAME " -uninstall [-silent] [-all-users]", "SiporaPDF Uninstaller Usage",
+           MB_OK | MB_ICONINFORMATION);
 }
 
 static LRESULT CALLBACK WndProcUninstallerFrame(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
@@ -225,6 +173,12 @@ static LRESULT CALLBACK WndProcUninstallerFrame(HWND hwnd, UINT msg, WPARAM wp, 
             SetBkMode(hdc, TRANSPARENT);
             return (LRESULT)ghbrBackground;
         }
+
+        case WM_CLOSE:
+            if (hThread) {
+                return 0;
+            }
+            return DefWindowProc(hwnd, msg, wp, lp);
 
         case WM_DESTROY:
             PostQuitMessage(0);
@@ -293,7 +247,6 @@ static bool InstanceInit() {
 static int RunApp() {
     MSG msg;
     FrameTimeoutCalculator ftc(60);
-    auto t = TimeGet();
     for (;;) {
         const DWORD timeout = ftc.GetTimeoutInMilliseconds();
         DWORD res = WAIT_TIMEOUT;
@@ -314,224 +267,115 @@ static int RunApp() {
                 DispatchMessage(&msg);
             }
         }
-        // check if there are processes that need to be closed but
-        // not more frequently than once per ten seconds and
-        // only before (un)installation starts.
-        auto dur = TimeSinceInMs(t);
-        if (dur > 10000 && gButtonUninstaller && gButtonUninstaller->IsEnabled()) {
-            CheckInstallUninstallPossible(gHwndFrame, true);
-            t = TimeGet();
-        }
+
     }
 }
 
-static char* GetUninstallerPathInTemp() {
-    WCHAR tempDir[MAX_PATH + 14]{};
-    DWORD res = ::GetTempPathW(dimof(tempDir), tempDir);
-    ReportIf(res == 0 || res >= dimof(tempDir));
-    char* dirA = ToUtf8Temp(tempDir);
-    return path::Join(dirA, "Sumatra-Uninstaller.exe");
+static int ReportUninstallFailure(const char* message) {
+    logf("%s\n", message);
+    if (!gCli->silent) {
+        MsgBox(nullptr, message, "SiporaPDF uninstallation failed", MB_ICONEXCLAMATION | MB_OK);
+    }
+    return 1;
 }
 
-// to be able to delete installation directory we must copy
-// ourselves to temp directory and re-launch
-static void RelaunchMaybeElevatedFromTempDirectory(Flags* cli) {
-    log("RelaunchMaybeElevatedFromTempDirectory()\n");
-    if (gIsDebugBuild) {
-        // for easier debugging, debug build doesn't need
-        // to be copied / re-launched
+static TempStr GetUninstallArgsTemp(bool useTarget) {
+    return str::FormatTemp("-uninstall%s%s%s%s%s%s", gCli->allUsers ? " -all-users" : "",
+                           gCli->silent ? " -silent" : "", gCli->log ? " -log" : "",
+                           useTarget ? " -d \"" : "", useTarget ? gCli->installDir : "", useTarget ? "\"" : "");
+}
+
+static int StartTemporaryUninstaller() {
+    TempStr ownPath = GetSelfExePathTemp();
+    if (gCli->allUsers && !IsProcessRunningElevated()) {
+        if (LaunchElevated(ownPath, GetUninstallArgsTemp(false))) {
+            return 0;
+        }
+        return ReportUninstallFailure("Could not start the SiporaPDF uninstaller with administrator access.");
+    }
+    TempStr dir = CreateSiporaSetupTempDir();
+    if (!dir) {
+        return ReportUninstallFailure("Could not create a temporary folder for the SiporaPDF uninstaller.");
+    }
+    TempStr copy = path::JoinTemp(dir, SIPORA_UNINSTALLER_FILE);
+    HANDLE worker = nullptr;
+    if (file::Copy(copy, ownPath, true)) {
+        worker = LaunchProcessWithCmdLine(copy, GetUninstallArgsTemp(true));
+    }
+    if (worker) {
+        CloseHandle(worker);
+        return 0;
+    }
+    DeleteFileW(ToWStrTemp(copy));
+    RemoveDirectoryW(ToWStrTemp(dir));
+    return ReportUninstallFailure("Could not start the temporary SiporaPDF uninstaller.");
+}
+
+static void ScheduleTempCopyDeletion() {
+    // Use a fixed relative filename in the unique staging directory. Avoid
+    // inserting a filesystem path into commands interpreted by cmd.exe.
+    WCHAR sysDir[MAX_PATH]{};
+    UINT n = GetSystemDirectoryW(sysDir, dimof(sysDir));
+    if (!n || n >= dimof(sysDir)) {
         return;
     }
-
-    char* installerTempPath = GetUninstallerPathInTemp();
-    char* ownPath = GetSelfExePathTemp();
-    if (str::EqI(installerTempPath, ownPath)) {
-        if (!gCli->allUsers) {
-            log("  already running from temp dir\n");
-            return;
-        }
-        if (IsProcessRunningElevated()) {
-            log("  already running elevated and from temp dir\n");
-            return;
-        }
+    TempStr cmd = path::JoinTemp(ToUtf8Temp(sysDir), "cmd.exe");
+    TempStr command = str::FormatTemp(
+        "\"%s\" /d /c \"timeout /t 2 /nobreak >nul & del /q " SIPORA_UNINSTALLER_FILE "\"", cmd);
+    HANDLE process = LaunchProcessInDir(command, GetSelfExeDirTemp(), CREATE_NO_WINDOW);
+    if (process) {
+        CloseHandle(process);
     }
-
-    logf("  copying installer '%s' to '%s'\n", ownPath, installerTempPath);
-    bool ok = file::Copy(installerTempPath, ownPath, false);
-    if (!ok) {
-        logf("  failed to copy installer\n");
-        return;
-    }
-
-    // TODO: should extract cmd-line from GetCommandLineW() by skipping the first
-    // item, which is path to the executable
-    str::Str cmdLine = "-uninstall";
-    if (cli->silent) {
-        cmdLine.Append(" -silent");
-    }
-    if (cli->log) {
-        cmdLine.Append(" -log");
-    }
-    if (cli->allUsers) {
-        cmdLine.Append(" -all-users");
-    }
-    char* cl = cmdLine.CStr();
-    if (cli->allUsers) {
-        logf("LaunchElevated('%s', '%s')\n", installerTempPath, cl);
-        ok = LaunchElevated(installerTempPath, cl);
-        if (!ok) {
-            logf("LaunchElevated() failed to launch '%s' '%s'\n", installerTempPath, cl);
-            LogLastError();
-        } else {
-            logf("LaunchElevated() launched '%s' '%s' ok!\n", installerTempPath, cl);
-        }
-    } else {
-        logf("LaunchProcessWithCmdLine('%s' '%s')\n", installerTempPath, cl);
-        HANDLE h = LaunchProcessWithCmdLine(installerTempPath, cl);
-        if (!h) {
-            logf("LaunchProcessWithCmdLine() failed to launch '%s' '%s'\n", installerTempPath, cl);
-            LogLastError();
-        } else {
-            logf("LaunchProcessWithCmdLine() launched '%s' '%s' ok!\n", installerTempPath, cl);
-        }
-    }
-    ::ExitProcess(0);
-}
-
-static char* GetSelfDeleteBatchPathInTemp() {
-    WCHAR tempDir[MAX_PATH + 14]{};
-    DWORD res = ::GetTempPathW(dimof(tempDir), tempDir);
-    ReportIf(res == 0 || res >= dimof(tempDir));
-    char* tempDirA = ToUtf8Temp(tempDir);
-    return path::JoinTemp(tempDirA, "sumatra-self-del.bat");
-}
-
-// a hack to allow deleting our own executable
-// we create a bash script that deletes us
-static void InitSelfDelete() {
-    log("InitSelfDelete()\n");
-    TempStr exePath = GetSelfExePathTemp();
-    str::Str script;
-    // wait 2 seconds to give our process time to exit
-    // alternatively use ping,
-    // https://stackoverflow.com/questions/1672338/how-to-sleep-for-five-seconds-in-a-batch-file-cmd
-    script.Append("timeout /t 2 /nobreak >nul\r\n");
-    // delete our executable
-    script.AppendFmt("del \"%s\"\r\n", exePath);
-    // del itself
-    // https://stackoverflow.com/questions/2888976/how-to-make-bat-file-delete-it-self-after-completion
-    script.Append("(goto) 2>nul & del \"%~f0\"\r\n");
-
-    char* scriptPath = GetSelfDeleteBatchPathInTemp();
-    bool ok = file::WriteFile(scriptPath, script.AsByteSlice());
-    if (!ok) {
-        logf("Failed to write '%s'\n", scriptPath);
-        return;
-    }
-    logf("Created self-delete batch script '%s'\n", scriptPath);
-    TempStr cmdLine = str::FormatTemp("cmd.exe /C \"%s\"", scriptPath);
-    LaunchProcessInDir(cmdLine, nullptr, CREATE_NO_WINDOW);
 }
 
 int RunUninstaller() {
-    const char* uninstallerLogPath = nullptr;
     trans::SetCurrentLangByCode(trans::DetectUserLang());
-
-    if (gCli->log) {
-        // same as installer
-        uninstallerLogPath = GetInstallerLogPath();
-        if (uninstallerLogPath) {
-            StartLogToFile(uninstallerLogPath, false);
-        }
-        logf("------------- Starting SumatraPDF uninstallation\n");
-    }
-
-    // TODO: remove dependency on this in the uninstaller
-    gCli->installDir = GetExistingInstallationDir();
-    char* instDir = gCli->installDir;
-    TempStr cmdLine = ToUtf8Temp(GetCommandLineW());
-    TempStr exePath = GetSelfExePathTemp();
-    logf("Running uninstaller '%s' with args '%s' for '%s'\n", exePath, cmdLine, instDir);
-
-    if (false) {
-        const char* path = "C:\\Users\\kjk\\AppData\\Local\\Temp\\Sumatra-Uninstaller.exe";
-        const char* cl = "-uninstall";
-        logf("LaunchProcessWithCmdLine('%s' '%s')\n", path, cl);
-        HANDLE h = LaunchProcessWithCmdLine(path, cl);
-        if (!h) {
-            logf("LaunchProcessWithCmdLine() failed to launch '%s' '%s'\n", path, cl);
-            LogLastError();
-        } else {
-            logf("LaunchProcessWithCmdLine() launched '%s' '%s' ok!\n", path, cl);
-        }
-    }
-
-    int ret = 1;
-    auto installerExists = file::Exists(exePath);
-    if (!installerExists) {
-        log("Uninstaller executable doesn't exist\n");
-        auto caption = _TRA("Uninstallation failed");
-        auto msg = _TRA("SumatraPDF installation not found.");
-        MsgBox(nullptr, msg, caption, MB_ICONEXCLAMATION | MB_OK);
-        goto Exit;
-    }
-
     if (gCli->showHelp) {
         ShowUsage();
-        ret = 0;
-        goto Exit;
+        return 0;
     }
-
-    RelaunchMaybeElevatedFromTempDirectory(gCli);
-
-    gWasSearchFilterInstalled = IsSearchFilterInstalled();
-    if (gWasSearchFilterInstalled) {
-        log("Search filter is installed\n");
+    TempStr ownPath = GetSelfExePathTemp();
+    TempStr ownDir = GetSelfExeDirTemp();
+    TempStr name = path::GetBaseNameTemp(ownPath);
+    bool temporary = str::EqI(name, SIPORA_UNINSTALLER_FILE) && gCli->installDir &&
+                     str::StartsWith(path::GetBaseNameTemp(ownDir), SIPORA_SETUP_TEMP_PREFIX) &&
+                     str::EqI(path::GetDirTemp(ownDir), NormalizeSiporaInstallDirTemp(GetTempDirTemp()));
+    if (!temporary && !str::EqI(name, kExeName)) {
+        return ReportUninstallFailure("Run the uninstaller from the installed SiporaPDF executable.");
     }
-    gWasPreviewInstaller = IsPreviewInstalled();
-    if (gWasPreviewInstaller) {
-        log("Previewer is installed\n");
+    if (!temporary && !gCli->allUsers && IsOwnedInstallDirectory(ownDir, true)) {
+        gCli->allUsers = true;
     }
-
-    gDefaultMsg = _TRA("Are you sure you want to uninstall SumatraPDF?");
-
-    // unregister search filter and previewer to reduce
-    // possibility of blocking
-    if (gWasSearchFilterInstalled) {
-        UnRegisterSearchFilter();
+    const char* dir = temporary ? gCli->installDir : ownDir;
+    if (!IsOwnedInstallDirectory(dir, gCli->allUsers)) {
+        return ReportUninstallFailure("Could not verify ownership of the SiporaPDF installation.");
     }
-    if (gWasPreviewInstaller) {
-        UnRegisterPreviewer();
+    if (!temporary) {
+        str::ReplaceWithCopy(&gCli->installDir, dir);
+        return StartTemporaryUninstaller();
     }
-
+    if (gCli->allUsers && !IsProcessRunningElevated()) {
+        return ReportUninstallFailure("Administrator access is required to uninstall SiporaPDF for all users.");
+    }
+    const char* logPath = gCli->log ? GetInstallerLogPath() : nullptr;
+    if (logPath) {
+        StartLogToFile(logPath, true);
+    }
+    gDefaultMsg = "Are you sure you want to uninstall SiporaPDF?";
+    DWORD parentPid = 0;
+    TempStr parentPath = GetParentProcessPath(&parentPid);
+    if (parentPid && str::EqI(parentPath, path::JoinTemp(dir, kExeName))) {
+        AutoCloseHandle parent(OpenProcess(SYNCHRONIZE, FALSE, parentPid));
+        if (parent.IsValid()) {
+            WaitForSingleObject(parent, 3000);
+        }
+    }
     if (gCli->silent) {
         UninstallerThread();
-        ret = success ? 0 : 1;
-        goto Exit;
+    } else if (RegisterWinClass() && InstanceInit()) {
+        RunApp();
+        LaunchFileIfExists(logPath);
     }
-
-    if (!RegisterWinClass()) {
-        goto Exit;
-    }
-
-    if (!InstanceInit()) {
-        goto Exit;
-    }
-    ret = RunApp();
-
-    // re-register if we un-registered but uninstallation was cancelled
-    if (gWasSearchFilterInstalled) {
-        RegisterSearchFilter(gCli->allUsers, gCli->installDir);
-    }
-    if (gWasPreviewInstaller) {
-        RegisterPreviewer(gCli->allUsers, gCli->installDir);
-    }
-    InitSelfDelete();
-    LaunchFileIfExists(uninstallerLogPath);
-
-Exit:
-#if 0 // technically a leak but there's no point
-    free(gFirstError);
-#endif
-    return ret;
+    ScheduleTempCopyDeletion();
+    return success ? 0 : 1;
 }

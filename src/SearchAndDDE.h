@@ -1,8 +1,10 @@
 /* Copyright 2022 the SumatraPDF project authors (see AUTHORS file).
    License: GPLv3 */
 
-#define kSumatraDdeServer L"SUMATRA"
-#define kSumatraDdeTopic L"control"
+#include "SiporaConfig.h"
+
+#define kSumatraDdeServer TEXT(SIPORA_DDE_SERVER)
+#define kSumatraDdeTopic TEXT(SIPORA_DDE_TOPIC)
 
 LRESULT OnDDEInitiate(HWND hwnd, WPARAM wp, LPARAM lp);
 LRESULT OnDDExecute(HWND hwnd, WPARAM wp, LPARAM lp);

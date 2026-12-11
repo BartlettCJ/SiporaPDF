@@ -28,8 +28,8 @@ LANGUAGE LANG_ENGLISH, SUBLANG_ENGLISH_US
 //
 
 VS_VERSION_INFO VERSIONINFO
- FILEVERSION VER_RESOURCE
- PRODUCTVERSION VER_RESOURCE
+ FILEVERSION SIPORA_VERSION_RESOURCE
+ PRODUCTVERSION SIPORA_VERSION_RESOURCE
  FILEFLAGSMASK 0x0L
 #ifdef _DEBUG
  FILEFLAGS 0x1L
@@ -44,11 +44,13 @@ BEGIN
     BEGIN
         BLOCK "040904E4"
         BEGIN
-            VALUE "FileDescription", kAppName
-            VALUE "FileVersion", VER_RESOURCE_STR
-            VALUE "LegalCopyright", kCopyrightStr
+            VALUE "FileDescription", kAppName " " SIPORA_RELEASE_VERSION
+            VALUE "FileVersion", SIPORA_RELEASE_VERSION
+            VALUE "CompanyName", SIPORA_PUBLISHER
+            VALUE "OriginalFilename", SIPORA_EXE_NAME
+            VALUE "LegalCopyright", SIPORA_LEGAL_COPYRIGHT
             VALUE "ProductName", kAppName
-            VALUE "ProductVersion", VER_RESOURCE_STR
+            VALUE "ProductVersion", SIPORA_RELEASE_VERSION
             VALUE "Comments", "Unofficial fork of SumatraPDF"
         END
     END
@@ -62,13 +64,17 @@ END
 
 // when building fully static, portable executable, INSTALL_PAYLOAD_ZIP is not defined
 // for combined executable / installer, it's an lzsa archive that contains
-// libmupdf.dll, PdfPreview.dll and PdfFilter.dll
+// libmupdf.dll
 #ifdef INSTALL_PAYLOAD_ZIP
 IDR_DLL_PAK             RCDATA               QM(INSTALL_PAYLOAD_ZIP)
 #endif
 
 IDR_TRANSLATIONS        RCDATA "..\\translations\\translations-good.txt"
 //IDR_TRANSLATIONS      RCDATA "..\\translations\\translations.txt"
+
+#define SIPORA_NOTICE(id, title, file) id RCDATA file
+#include "SiporaNotices.inc"
+#undef SIPORA_NOTICE
 
 IDR_MANUAL_PAK          RCDATA               "..\\docs\\manual.dat"
 

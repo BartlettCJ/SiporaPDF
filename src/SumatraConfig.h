@@ -15,8 +15,12 @@ extern const char* currentVersion; // e.g. "3.2.1138"
 extern const char* gitCommidId;
 extern const char* preReleaseVersion;
 
-constexpr const char* kExeName = "SumatraPDF.exe";
+#include "SiporaConfig.h"
+
+constexpr const char* kExeName = SIPORA_EXE_NAME;
 constexpr const WCHAR* kAppUserModelId = L"SiporaPDF.Desktop";
 
 int GetAppIconID();
 const char* GetCommitID();
+const char* GetMuPdfVersion();
+TempStr GetBuildInfoTemp();

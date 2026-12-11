@@ -18,6 +18,6 @@ In restricted mode some actions that are not appropriate in such context are dis
 - opening with Adobe Acrobat
 - e-mailing PDF
 
-Start SiporaPDF with `-restrict` for the built-in restrictive policy. To set individual policies, place `sumatrapdfrestrict.ini` beside the executable. See `docs/sumatrapdfrestrict.ini` in the [source distribution](Source-code-downloads.md) for the setting names and syntax.
+Start SiporaPDF with `-restrict` for the built-in restrictive policy. For a custom policy, copy the example `docs/sumatrapdfrestrict.ini` from the [source distribution](Source-code-downloads.md) to `SiporaPDF-restrict.ini` beside `SiporaPDF.exe`. Start the viewer without `-restrict` to use the custom policy.
 
 Opening the local manual requires disk access and permission to open `file` links. With a custom policy, set `DiskAccess = 1` and include `file` in `LinkProtocols` to allow Help to open. These application policies are independent of the permissions encoded in a PDF.

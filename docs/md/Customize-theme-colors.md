@@ -6,7 +6,7 @@ You can change the colors of the SiporaPDF interface by creating a custom theme 
 
 To create a theme:
 - Navigate to `Settings` / `Advanced Options...` menu (or `Ctrl + K` Command Palette, type `adv` to narrow down and select `Advanced Options...` command)
-- This opens `SumatraPDFUltra-settings.txt` in your default text editor
+- This opens `SiporaPDF-settings.txt` in your default text editor
 - Scroll down to the bottom to find `Themes` array and add new shortcut definitions
 
 Example of customization:
@@ -82,6 +82,6 @@ Meaning of the parameters:
 - `ColorizeControls` should be `true`. If `false` we won't try to change colors of standard windows controls (menu, toolbar, buttons etc.) so a lot of UI will not respect theme colors.
 
 Now, once you save the text file above, there are three main ways to choose a theme that you had created:
-1. Set `Theme` in `SumatraPDFUltra-settings.txt` (e.g. `Theme = Solarized Dark`).
+1. Set `Theme` in `SiporaPDF-settings.txt` (e.g. `Theme = Solarized Dark`).
 2. By launching the Command Palette (`Ctrl + K`), and then typing `theme` (afterwards, select the desired theme from the list). Or,
 3. By navigating to `Settings` / `Theme` and then choosing a theme.

@@ -13,6 +13,7 @@ constexpr int kRightTextFontSize = 14;
 void ShowAboutWindow(MainWindow*);
 
 void DrawAboutPage(MainWindow* win, HDC hdc);
+bool OpenLocalAboutLink(const char* url);
 
 TempStr GetStaticLinkAtTemp(Vec<StaticLink*>& linkInfo, int x, int y, StaticLink** info);
 

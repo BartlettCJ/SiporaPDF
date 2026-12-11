@@ -1,0 +1,31 @@
+<Project xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <PropertyGroup>
+    <SiporaVersionHeader>$([System.IO.File]::ReadAllText('$(MSBuildThisFileDirectory)..\src\SiporaVersion.h'))</SiporaVersionHeader>
+    <SiporaMajor>$([System.Text.RegularExpressions.Regex]::Match('$(SiporaVersionHeader)', 'SIPORA_VERSION_MAJOR ([0-9]+)').Groups[1].Value)</SiporaMajor>
+    <SiporaMinor>$([System.Text.RegularExpressions.Regex]::Match('$(SiporaVersionHeader)', 'SIPORA_VERSION_MINOR ([0-9]+)').Groups[1].Value)</SiporaMinor>
+    <SiporaMinorPadded>$([System.Int32]::Parse('$(SiporaMinor)').ToString('000'))</SiporaMinorPadded>
+    <SiporaVersion>v$(SiporaMajor).$(SiporaMinorPadded)</SiporaVersion>
+    <SiporaInstallerArch Condition="'$(Platform)' == 'Win32'">32</SiporaInstallerArch>
+    <SiporaInstallerArch Condition="'$(Platform)' == 'ARM64'">arm64</SiporaInstallerArch>
+    <SiporaInstallerArch Condition="'$(SiporaInstallerArch)' == ''">64</SiporaInstallerArch>
+    <TargetName>SiporaPDF</TargetName>
+    <TargetName Condition="'$(MSBuildProjectName)' == 'SumatraPDF-dll'">SiporaPDF-$(SiporaVersion)-$(SiporaInstallerArch)-install</TargetName>
+  </PropertyGroup>
+  <ItemDefinitionGroup>
+    <ClCompile>
+      <AdditionalIncludeDirectories>$(IntDir);%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+    </ClCompile>
+  </ItemDefinitionGroup>
+  <Target Name="StampSiporaBuild" BeforeTargets="ClCompile">
+    <Exec Command="git rev-parse --verify HEAD" WorkingDirectory="$(MSBuildThisFileDirectory).."
+          ConsoleToMSBuild="true" StandardOutputImportance="low" IgnoreExitCode="true">
+      <Output TaskParameter="ConsoleOutput" PropertyName="SiporaGitCommit" />
+    </Exec>
+    <PropertyGroup>
+      <SiporaGitCommit Condition="!$([System.Text.RegularExpressions.Regex]::IsMatch('$(SiporaGitCommit)', '^[0-9a-f]{40,64}$'))">unknown</SiporaGitCommit>
+    </PropertyGroup>
+    <MakeDir Directories="$(IntDir)" />
+    <WriteLinesToFile File="$(IntDir)SiporaBuildConfig.h" Lines="#define SIPORA_GIT_COMMIT &quot;$(SiporaGitCommit)&quot;"
+                      Overwrite="true" WriteOnlyWhenDifferent="true" />
+  </Target>
+</Project>

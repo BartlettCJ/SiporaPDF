@@ -1592,6 +1592,7 @@
       <Project>{DD65880B-496F-887C-D2EA-9E7C3EF3937C}</Project>
     </ProjectReference>
   </ItemGroup>
+  <Import Project="SiporaBuild.targets" />
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
   <ImportGroup Label="ExtensionTargets">
   </ImportGroup>

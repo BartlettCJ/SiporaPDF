@@ -135,19 +135,14 @@ static bool InstanceInit() {
     return true;
 }
 
-static void SendMyselfDDE(const char* cmdA, HWND targetHwnd) {
-    WCHAR* cmd = ToWStrTemp(cmdA);
-    if (targetHwnd) {
-        // try WM_COPYDATA first, as that allows targetting a specific window
-        size_t cbData = (str::Len(cmd) + 1) * sizeof(WCHAR);
-        COPYDATASTRUCT cds = {0x44646557 /* DdeW */, (DWORD)cbData, (void*)cmd};
-        LRESULT res = SendMessageW(targetHwnd, WM_COPYDATA, 0, (LPARAM)&cds);
-        if (res) {
-            return;
-        }
-        // fall-through to DDEExecute if wasn't handled
+static bool SendMyselfDDE(const char* cmdA, HWND targetHwnd) {
+    if (!targetHwnd) {
+        return false;
     }
-    DDEExecute(kSumatraDdeServer, kSumatraDdeTopic, cmd);
+    WCHAR* cmd = ToWStrTemp(cmdA);
+    size_t cbData = (str::Len(cmd) + 1) * sizeof(WCHAR);
+    COPYDATASTRUCT cds = {SIPORA_COPYDATA_TAG, (DWORD)cbData, cmd};
+    return SendMessageW(targetHwnd, WM_COPYDATA, 0, (LPARAM)&cds) != 0;
 }
 
 // delegate file opening to a previously running instance by sending a DDE message
@@ -183,9 +178,6 @@ static void OpenUsingDDE(HWND targetHwnd, const char* path, Flags& i, bool isFir
         cmd.AppendFmt("[Search(\"%s\",\"%s\")]", fullPath, i.search);
     }
 
-    if (i.reuseDdeInstance) {
-        targetHwnd = nullptr; // force DDEExecute
-    }
     SendMyselfDDE(cmd.Get(), targetHwnd);
 }
 
@@ -403,7 +395,7 @@ static HWND FindPrevInstWindow(HANDLE* hMutex) {
     TempStr combinedPath = str::JoinTemp(GetSelfExePathTemp(), "|", GetAppDataDirTemp());
     str::ToLowerInPlace(combinedPath);
     u32 hash = MurmurHash2(combinedPath, str::Len(combinedPath));
-    TempStr mapId = str::FormatTemp("SumatraPDF-%08x", hash);
+    TempStr mapId = str::FormatTemp(SIPORA_INSTANCE_MAP_FORMAT, hash);
 
     int retriesLeft = 3;
     HANDLE hMap = nullptr;
@@ -625,20 +617,11 @@ static bool IsInstallerAndNamedAsSuch() {
     return ExeHasNameOfInstaller();
 }
 
-static bool IsOurExeInstalled() {
-    AutoFreeStr installedDir = GetExistingInstallationDir();
-    if (!installedDir.Get()) {
-        return false;
-    }
-    TempStr exeDir = GetSelfExeDirTemp();
-    return str::EqI(installedDir.Get(), exeDir);
-}
-
 static bool IsInstallerButNotInstalled() {
     if (!ExeHasInstallerResources()) {
         return false;
     }
-    return !IsOurExeInstalled();
+    return !HasBeenInstalled();
 }
 
 // we delay load libmupdf.dll but it seems in some cases it fails to load
@@ -685,7 +668,7 @@ static bool LoadLibmupdf(bool showErrorDialog) {
     }
 
     TempStr msg = str::FormatTemp(
-        "SiporaPDF failed to load libmupdf.dll.\nError code: %d\nError message: %s\n"
+        SIPORA_EXE_NAME " failed to load libmupdf.dll.\nError code: %d\nError message: %s\n"
         "Restore the DLL from the same release, or use the portable viewer.",
         (int)err, errStr ? errStr : "unknown");
 
@@ -701,7 +684,7 @@ static bool LoadLibmupdf(bool showErrorDialog) {
         flags |= TDF_RTL_LAYOUT;
     }
     dialogConfig.cbSize = sizeof(TASKDIALOGCONFIG);
-    dialogConfig.pszWindowTitle = L"SumatraPDF";
+    dialogConfig.pszWindowTitle = L"SiporaPDF";
     dialogConfig.pszMainInstruction = L"Failed to load libmupdf.dll";
     dialogConfig.pszContent = ToWStrTemp(msg);
     dialogConfig.nDefaultButton = IDOK;
@@ -732,20 +715,18 @@ static HRESULT CALLBACK TaskdialogHandleLinkscallback(HWND hwnd, UINT msg, WPARA
 }
 
 constexpr const char* kInstallerHelpTmpl = R"(${appName} installer options:
-[-s] [-d <path>] [-with-filter] [-with-preview] [-x]
+[-s] [-all-users] [-d <path>] [-x] [-log]
 
 -s
     installs ${appName} silently (without user interaction)
 -d
-    set installation directory
--with-filter
-    install search filter
--with-preview
-    install shell preview
+    set per-user installation directory
+-all-users
+    install for all users under Program Files
 -x
     extracts the files, doesn't install
 -log
-    writes installation log to %LOCALAPPDATA%\sumatra-install-log.txt
+    writes installation log to %TEMP%\SiporaPDF-setup-{id}\SiporaPDF-setup.log
 )";
 
 static void ShowInstallerHelp() {
@@ -759,7 +740,7 @@ static void ShowInstallerHelp() {
         return;
     }
 
-    const WCHAR* title = L"SumatraPDF installer usage";
+    const WCHAR* title = L"SiporaPDF installer usage";
     TASKDIALOGCONFIG dialogConfig{};
 
     DWORD flags =
@@ -810,8 +791,8 @@ static void ShowNoAdminErrorMessage() {
     DWORD flags = TDF_ALLOW_DIALOG_CANCELLATION | TDF_POSITION_RELATIVE_TO_WINDOW | TDF_ENABLE_HYPERLINKS;
     dialogConfig.cbSize = sizeof(TASKDIALOGCONFIG);
     dialogConfig.cxWidth = 340;
-    dialogConfig.pszWindowTitle = L"SumatraPDF";
-    dialogConfig.pszMainInstruction = L"SumatraPDF is running as admin and cannot open files from a non-admin process";
+    dialogConfig.pszWindowTitle = L"SiporaPDF";
+    dialogConfig.pszMainInstruction = L"SiporaPDF is running as admin and cannot open files from a non-admin process";
     ;
     dialogConfig.pszContent = LR"(<a href="administrator">Read more about this error</a>)";
     dialogConfig.nDefaultButton = IDOK;
@@ -821,42 +802,6 @@ static void ShowNoAdminErrorMessage() {
     dialogConfig.pszMainIcon = TD_INFORMATION_ICON;
 
     TaskDialogIndirect(&dialogConfig, nullptr, nullptr, nullptr);
-}
-
-// delete symbols and manual from possibly previous versions
-static void DeleteStaleFilesAsync() {
-    TempStr dir = GetNotImportantDataDirTemp();
-    TempStr ver = GetVerDirNameTemp("");
-    logf("DeleteStaleFilesAsync: dir: '%s', gIsPreRelaseBuild: %d, ver: %s\n", dir, (int)gIsPreReleaseBuild, ver);
-
-    DirIter di{dir};
-    di.includeFiles = false;
-    di.includeDirs = true;
-    for (DirIterEntry* de : di) {
-        const char* name = de->name;
-        bool maybeDelete = str::StartsWith(name, "manual-") || str::StartsWith(name, "crashinfo-");
-        if (!maybeDelete) {
-            logf("DeleteStaleFilesAsync: skipping '%s' because not manual-* or crsahinfo-*\n", name);
-            continue;
-        }
-        TempStr currVer = GetVerDirNameTemp("");
-        if (str::Contains(name, currVer)) {
-            logf("DeleteStaleFilesAsync: skipping '%s' because our ver '%s'\n", name, currVer);
-            continue;
-        }
-        bool ok = dir::RemoveAll(dir);
-        logf("DeleteStaleFilesAsync: dir::RemoveAll('%s') returned %d\n", dir, ok);
-    }
-}
-
-void StartDeleteStaleFiles() {
-    // for now we only care about pre-release builds as they can be updated frequently
-    if (!(gIsPreReleaseBuild || gIsDebugBuild)) {
-        logf("DeleteStaleFiles: skipping because gIsPreRelaseBuild: %d\n", (int)gIsPreReleaseBuild);
-        return;
-    }
-    auto fn = MkFunc0Void(DeleteStaleFilesAsync);
-    RunAsync(fn, "DeleteStaleFilesThread");
 }
 
 // non-admin process cannot send DDE messages to admin process
@@ -1416,8 +1361,8 @@ static void RunTestPreviewPipe(const char* filePath) {
         // Launch SumatraPDF.exe with -preview-pipe
         HANDLE hProcess = LaunchSumatraForPreview(pipeName);
         if (!hProcess) {
-            logf("RunTestPreviewPipe: V1 failed to launch SumatraPDF\n");
-            resultText.AppendFmt("ERROR: Failed to launch SumatraPDF.exe\n");
+            logf("RunTestPreviewPipe: V1 failed to launch SiporaPDF\n");
+            resultText.AppendFmt("ERROR: Failed to launch SiporaPDF.exe\n");
             CloseHandle(hPipe);
             str::Free(pipeName);
             fileData.Free();
@@ -1515,7 +1460,7 @@ static void RunTestPreviewPipe(const char* filePath) {
         // Launch SumatraPDF.exe
         HANDLE hProcess = LaunchSumatraForPreview(pipeName);
         if (!hProcess) {
-            resultText.AppendFmt("ERROR: Failed to launch SumatraPDF.exe\n");
+            resultText.AppendFmt("ERROR: Failed to launch SiporaPDF.exe\n");
             CloseHandle(hPipe);
             str::Free(pipeName);
             fileData.Free();
@@ -2004,7 +1949,29 @@ static void RunIFilterPipeServer(const char* pipeName) {
     logf("RunIFilterPipeServer: done, status=%d\n", status);
 }
 
+static bool PrintVersionIfRequested() {
+    CmdLineArgsIter args(GetCommandLineW());
+    const char* first = args.nArgs > 1 ? args.at(1) : nullptr;
+    if (!str::EqI(first, "-version") && !str::EqI(first, "--version")) {
+        return false;
+    }
+    HANDLE out = GetStdHandle(STD_OUTPUT_HANDLE);
+    if (!out || out == INVALID_HANDLE_VALUE) {
+        AttachConsole(ATTACH_PARENT_PROCESS);
+        out = GetStdHandle(STD_OUTPUT_HANDLE);
+    }
+    if (out && out != INVALID_HANDLE_VALUE) {
+        TempStr version = GetBuildInfoTemp();
+        DWORD written = 0;
+        WriteFile(out, version, (DWORD)str::Len(version), &written, nullptr);
+    }
+    return true;
+}
+
 int APIENTRY WinMain(_In_ HINSTANCE hInstance, _In_opt_ HINSTANCE, _In_ LPSTR, _In_ int) {
+    if (PrintVersionIfRequested()) {
+        return 0;
+    }
     RememberMainUIThreadId();
     int exitCode = 1; // by default it's error
     int nWithDde = 0;
@@ -2105,7 +2072,7 @@ int APIENTRY WinMain(_In_ HINSTANCE hInstance, _In_opt_ HINSTANCE, _In_ LPSTR, _
 
     {
         char* s = ToUtf8Temp(GetCommandLineW());
-        logf("Starting: '%s'\n  ver %s, flags.install: %d, flags.uninstall: %d\n", s, UPDATE_CHECK_VERA,
+        logf("Starting: '%s'\n%s  flags.install: %d, flags.uninstall: %d\n", s, GetBuildInfoTemp(),
              (int)flags.install, (int)flags.uninstall);
     }
 #if defined(DEBUG)
@@ -2121,7 +2088,7 @@ int APIENTRY WinMain(_In_ HINSTANCE hInstance, _In_opt_ HINSTANCE, _In_ LPSTR, _
     }
 #endif
 
-    if (flags.showHelp && IsInstallerButNotInstalled()) {
+    if (flags.showHelp && !isUninstaller && IsInstallerButNotInstalled()) {
         ShowInstallerHelp();
         HandleRedirectedConsoleOnShutdown();
         return 0;
@@ -2130,12 +2097,13 @@ int APIENTRY WinMain(_In_ HINSTANCE hInstance, _In_opt_ HINSTANCE, _In_ LPSTR, _
     if (flags.justExtractFiles) {
         RedirectIOToExistingConsole();
         if (!ExeHasInstallerResources()) {
-            log("this is not a SumatraPDF installer, -x option not available\n");
+            log("this is not a SiporaPDF installer, -x option not available\n");
             HandleRedirectedConsoleOnShutdown();
             return 1;
         }
         exitCode = 0;
-        if (!ExtractInstallerFiles(gCli->installDir)) {
+        TempStr dir = NormalizeSiporaInstallDirTemp(gCli->installDir);
+        if (!IsEmptyInstallDirectory(dir) || !ExtractInstallerFiles(dir)) {
             log("failed to extract files");
             LogLastError();
             exitCode = 1;
@@ -2144,31 +2112,11 @@ int APIENTRY WinMain(_In_ HINSTANCE hInstance, _In_opt_ HINSTANCE, _In_ LPSTR, _
         return exitCode;
     }
 
-    if (flags.deleteFile) {
-        logf(" flags.deleteFile: '%s'\n", flags.deleteFile);
-        RedirectIOToExistingConsole();
-        // sleeping for a bit to make sure that the program that launched us
-        // had time to exit so that we can overwrite it
-        if (flags.sleepMs > 0) {
-            ::Sleep(flags.sleepMs);
-        }
-        // TODO: retry if file busy?
-        bool ok = file::Delete(flags.deleteFile);
-        if (ok) {
-            logf("Deleted '%s'\n", flags.deleteFile);
-        } else {
-            logf("Failed to delete '%s'\n", flags.deleteFile);
-        }
-        if (flags.exitWhenDone) {
-            HandleRedirectedConsoleOnShutdown();
-            ::ExitProcess(0);
-        }
+    if (isUninstaller) {
+        return RunUninstaller();
     }
-
-    if (isInstaller || isUninstaller) {
-        MessageBoxW(nullptr, L"Use the portable SiporaPDF executable or its Start menu shortcut.",
-                    L"SiporaPDF", MB_OK | MB_ICONINFORMATION);
-        return 1;
+    if (isInstaller) {
+        return RunInstaller();
     }
 
     // load libmupdf.dll eagerly before any code path that might call into it.
@@ -2295,15 +2243,13 @@ int APIENTRY WinMain(_In_ HINSTANCE hInstance, _In_opt_ HINSTANCE, _In_ LPSTR, _
 
     if (flags.printDialog || flags.stressTestPath || gPluginMode) {
         // TODO: pass print request through to previous instance?
-    } else if (flags.reuseDdeInstance || flags.dde) {
-        existingHwnd = FindWindow(FRAME_CLASS_NAME, nullptr);
-    } else if (gGlobalPrefs->reuseInstance || gGlobalPrefs->useTabs) {
+    } else if (flags.reuseDdeInstance || flags.dde || gGlobalPrefs->reuseInstance || gGlobalPrefs->useTabs) {
         existingHwnd = existingInstanceHwnd;
     }
 
     if (flags.dde) {
         logf("sending flags.dde '%s', hwnd: 0x%p\n", flags.dde, existingHwnd);
-        SendMyselfDDE(flags.dde, existingHwnd);
+        exitCode = SendMyselfDDE(flags.dde, existingHwnd) ? 0 : 1;
         goto Exit;
     }
 
@@ -2477,7 +2423,6 @@ ContinueOpenWindow:
 
     BringWindowToTop(win->hwndFrame);
 
-    StartDeleteStaleFiles();
 
     exitCode = RunMessageLoop();
     SafeCloseHandle(&hMutex);

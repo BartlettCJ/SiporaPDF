@@ -56,3 +56,19 @@ Page Up and Page Down scroll one screen. Previous and next page commands move by
 ## RAR comic book archives
 
 SiporaPDF opens many unencrypted, single-volume RAR comic books (.cbr) made with RAR 2.x through 4.x, including solid archives supported by unarr. RAR 5 and later, some very old RAR compression methods, and entries that span volumes are unsupported. Password-protected archives require extraction first. To read an unsupported comic book, extract its images and put them in a ZIP archive with a .cbz extension.
+
+## Privacy page facts
+
+- Search and translation commands URL-encode the selected document text and pass it to the default browser.
+  Built-in destinations are Google, Bing, Wikipedia, Google Scholar, Google Translate and DeepL. Most use a query
+  string. DeepL receives the text in a URL fragment that its browser-side code can read. A custom selection
+  handler can send the selection to its configured URL.
+- **Send by Email** gives the system mail client the selected document as an attachment by file path. The client
+  opens a compose window through Simple MAPI, or receives the file through its drop handler.
+- Opening a network file or restoring it from a previous session can access a UNC path or mapped drive through
+  Windows file I/O. An explicit profile path can also be on a network share. File contents and ordinary file
+  operation metadata are exchanged with the share when Windows reads or watches the file.
+- Printing to a network printer, including a network default printer invoked through the command line, passes
+  rendered pages and print-job metadata to the Windows print spooler.
+- New profiles have local performance tracing off. A copied settings file retains its saved UltraDiagnostics
+  value. The viewer starts with the developer logging pipe turned off.

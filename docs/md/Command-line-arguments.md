@@ -13,8 +13,9 @@ Anything that is not recognized as a known option is interpreted as a file path 
 - `-presentation` : start in presentation view
 - `-fullscreen` : start in full screen view
 - `-new-window` : when opening a file, always open it in a new window, as opposed to in a tab (**ver 3.2+**)
-- `-appdata <directory>` : select the [profile directory](How-we-store-settings.md), including `SumatraPDFUltra-settings.txt` and the thumbnail cache.
+- `-appdata <directory>` : select the [profile directory](How-we-store-settings.md), including `SiporaPDF-settings.txt` and the thumbnail cache.
 - `-restrict` : start with the [restricted-use policy](Configure-for-restricted-use.md) for kiosk-like use.
+- `-version` or `--version` as the first argument prints the release version, Windows architecture, build revision, upstream revision and MuPDF version, then exits.
 
 ## Navigation options
 
@@ -38,7 +39,7 @@ Anything that is not recognized as a known option is interpreted as a file path 
 
 ## Send DDE commands
 
-- `-dde <command>` : send [DDE commands](DDE-Commands.md) to the current instance, e.g. `-dde '[Open("C:\Docs\example.pdf")]'`. Use absolute file paths and quote arguments for your shell.
+- `-dde <command>` : send [DDE commands](DDE-Commands.md) to the running instance with the same executable and profile, e.g. `-dde '[Open("C:\Docs\example.pdf")]'`. Include the same `-appdata` value if the viewer was started with one. Use absolute file paths and quote arguments for your shell.
 
 ## Printing options
 
@@ -62,7 +63,7 @@ Anything that is not recognized as a known option is interpreted as a file path 
 ## Options related to forward/inverse search (for LaTeX editors)
 
 - `-forward-search "<sourcepath>" <line> "<pdfpath>"`: performs a forward search from a LaTeX source file to a loaded PDF document (using PdfSync or SyncTeX). This is an alternative to the ForwardSearch DDE command. E.g. `-forward-search "/path/to/main.tex" 123 "/path/to/main.pdf"` highlights all text related to line 123 in main.tex.
-- `-reuse-instance` : tells an already open SiporaPDF to load the indicated files. If there are several running instances, behavior is undefined. Only needed when communicating with SiporaPDF through DDE (use the ReuseInstance setting instead otherwise).
+- `-reuse-instance` : reuse a running SiporaPDF instance with the same executable and profile to open the indicated files. Set `ReuseInstance` to make reuse the default.
 - `-inverse-search <command-line>` : sets the command line to be used for performing an inverse search from a PDF document (usually back to a LaTeX source file). The inverse search command line can also be set from the Setting dialog. Use the variable %f for the current filename and %l for the current line.
 [Deprecated]: This setting is exposed in the Options dialog after the first PDF document with corresponding .synctex or .pdfsync file has been loaded. Alternatively, use the corresponding advanced setting instead.
 - `-fwdsearch-offset <offset> -fwdsearch-width <width> -fwdsearch-color <hexcolor> -fwdsearch-permanent <flag>` : allows to customize the forward search highlight. Set the offset to a positive number to change the highlight style to a rectangle at the left of the page (instead of rectangles over the whole text). The flag for `-fwdsearch-permanent` can be 0 (make the highlight fade away, default) or 1.

@@ -20,7 +20,7 @@ CmdDuplicateInNewWindow,Shift + Ctrl + N,Open Current Document In New Window,
 CmdDuplicateInNewTab,,Open Current Document In New Tab,ver 3.6+
 CmdExit,Ctrl + Q,Exit Application,
 CmdMoveFrameFocus,F6,Move Frame Focus,
-CmdNewWindow,Ctrl + N,Open New SumatraPDF Window,
+CmdNewWindow,Ctrl + N,Open New SiporaPDF Window,
 CmdOpenFile,Ctrl + O,Open File...,
 CmdOpenNextFileInFolder,Shift + Ctrl + Right,Open Next File In Folder,
 CmdOpenPrevFileInFolder,Shift + Ctrl + Left,Open Previous File In Folder,
