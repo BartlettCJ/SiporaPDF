@@ -328,36 +328,21 @@ static bool ScheduleTempCopyDeletion() {
                MoveFileExW(ToWStrTemp(dir), nullptr, MOVEFILE_DELAY_UNTIL_REBOOT);
     }
 
-    // Delayed MoveFileEx requires elevation. A per-user cleanup script uses
-    // only its own directory and the fixed worker filename.
-    static const char script[] =
-        "var fs = new ActiveXObject(\"Scripting.FileSystemObject\");\r\n"
-        "var dir = fs.GetParentFolderName(WScript.ScriptFullName);\r\n"
-        "var exe = fs.BuildPath(dir, \"" SIPORA_UNINSTALLER_FILE "\");\r\n"
-        "for (var retry = 0; retry < 40 && fs.FileExists(exe); retry++) {\r\n"
-        "    try { fs.DeleteFile(exe, true); } catch (err) { WScript.Sleep(250); }\r\n"
-        "}\r\n"
-        "fs.DeleteFile(WScript.ScriptFullName, true);\r\n"
-        "var folder = fs.GetFolder(dir);\r\n"
-        "if (folder.Files.Count == 0 && folder.SubFolders.Count == 0) folder.Delete();\r\n";
+    // Delayed MoveFileEx requires elevation. The per-user cleanup runs in the
+    // staging directory and names only the fixed worker filename and the
+    // staging folder, whose name IsSiporaUninstallerTempDir() has checked to be
+    // the setup prefix and a GUID. No other path reaches cmd.exe.
     WCHAR sysDir[MAX_PATH]{};
     UINT n = GetSystemDirectoryW(sysDir, dimof(sysDir));
     if (!n || n >= dimof(sysDir)) {
         return false;
     }
-    TempStr system = ToUtf8Temp(sysDir);
-    TempStr host = path::JoinTemp(system, "cscript.exe");
-    TempStr scriptPath = path::JoinTemp(dir, "cleanup.js");
-    if (!file::WriteFile(scriptPath, ByteSlice(script))) {
-        return false;
-    }
-    TempStr command = str::FormatTemp("\"%s\" //B //NoLogo //E:JScript \"%s\"", host, scriptPath);
-    AutoCloseHandle process(LaunchProcessInDir(command, system, CREATE_NO_WINDOW));
-    if (!process.IsValid()) {
-        file::Delete(scriptPath);
-        return false;
-    }
-    return true;
+    TempStr cmd = path::JoinTemp(ToUtf8Temp(sysDir), "cmd.exe");
+    TempStr command = str::FormatTemp("\"%s\" /d /c \"timeout /t 2 /nobreak >nul & del /q " SIPORA_UNINSTALLER_FILE
+                                      " & cd .. & rmdir %s\"",
+                                      cmd, path::GetBaseNameTemp(dir));
+    AutoCloseHandle process(LaunchProcessInDir(command, dir, CREATE_NO_WINDOW));
+    return process.IsValid();
 }
 
 int RunUninstaller() {
