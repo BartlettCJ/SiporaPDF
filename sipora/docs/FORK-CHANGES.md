@@ -8,6 +8,7 @@
 - `src/SearchAndDDE.cpp` refuses external viewer, editor and configured launch actions from DDE and copy-data commands after resolving aliases. `src/utils/WinUtil.cpp` bounds DDE string decoding to the supplied block.
 - `src/ExternalViewers.cpp` checks disk permission and tab availability before launching a configured program. `src/CommandPalette.cpp` and `src/Menu.cpp` apply command permissions before document-dependent visibility rules.
 - `src/EngineMupdf.cpp` bounds page-label arithmetic, requires a PDF outer document for embedded streams and keeps the per-thread context registry alive across engine lifetimes.
+- `src/SearchAndDDE.cpp` and `src/MainWindow.h` clear the find worker's progress callback before completion and coordinate cancellation with document switching.
 
 ## Spread overview and fast scrolling
 

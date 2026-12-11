@@ -205,7 +205,7 @@ struct MainWindow {
     bool printCanceled = false;
 
     HANDLE findThread = nullptr;
-    bool findCancelled = false;
+    AtomicBool findCancelled = 0;
     bool findMatchCase = false;
 
     ILinkHandler* linkHandler = nullptr;
