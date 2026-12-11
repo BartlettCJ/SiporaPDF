@@ -22,11 +22,11 @@ extern "C" {
 const fz_matrix fz_identity = {1, 0, 0, 1, 0, 0};
 
 const fz_rect fz_infinite_rect = {FZ_MIN_INF_RECT, FZ_MIN_INF_RECT, FZ_MAX_INF_RECT, FZ_MAX_INF_RECT};
-const fz_rect fz_empty_rect = {0, 0, 0, 0};
+const fz_rect fz_empty_rect = {FZ_MAX_INF_RECT, FZ_MAX_INF_RECT, FZ_MIN_INF_RECT, FZ_MIN_INF_RECT};
 const fz_rect fz_unit_rect = {0, 0, 1, 1};
 
-const fz_irect fz_infinite_irect = {1, 1, -1, -1};
-const fz_irect fz_empty_irect = {0, 0, 0, 0};
+const fz_irect fz_infinite_irect = {FZ_MIN_INF_RECT, FZ_MIN_INF_RECT, FZ_MAX_INF_RECT, FZ_MAX_INF_RECT};
+const fz_irect fz_empty_irect = {FZ_MAX_INF_RECT, FZ_MAX_INF_RECT, FZ_MIN_INF_RECT, FZ_MIN_INF_RECT};
 
 extern "C" {
 #include <mupdf/fitz/color.h>
