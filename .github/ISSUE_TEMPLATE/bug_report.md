@@ -7,8 +7,9 @@ assignees: ''
 
 ---
 
-**SumatraPDF version**
-- Version [e.g. 3.5.2, pre-release]
+**SiporaPDF version**
+- Version from Help > About [e.g. v1.030], installer or portable ZIP
+- Windows version [e.g. Windows 11 24H2]
 
 **Describe the bug**
 A clear and concise description of what the bug is.
@@ -24,7 +25,8 @@ Steps to reproduce the behavior:
 A clear and concise description of what you expected to happen.
 
 **File that reproduces the problem**
-If this is related to a specific PDF etc. file, please attach the file.
+If this is related to a specific PDF etc. file, please attach a small file you are happy to share publicly.
+Please report security problems privately instead: see SECURITY.md.
 
 **Screenshots**
 If applicable, add screenshots to help explain your problem.

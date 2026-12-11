@@ -13,7 +13,7 @@ Anything that is not recognized as a known option is interpreted as a file path 
 - `-presentation` : start in presentation view
 - `-fullscreen` : start in full screen view
 - `-new-window` : when opening a file, always open it in a new window, as opposed to in a tab (**ver 3.2+**)
-- `-appdata <directory>` : select the [profile directory](How-we-store-settings.md), including `SiporaPDF-settings.txt` and the thumbnail cache.
+- `-appdata <directory>` : select the [profile directory](How-we-store-settings.md), including `SiporaPDF-settings.txt`.
 - `-restrict` : start with the [restricted-use policy](Configure-for-restricted-use.md) for kiosk-like use.
 - `-version` or `--version` as the first argument prints the release version, Windows architecture, build revision, upstream revision and MuPDF version, then exits.
 
