@@ -1,5 +1,12 @@
 # SiporaPDF changes to upstream files
 
+## Document-format hardening
+
+- `ext/CHMLib/chm_lib.c` checks CHM directory traversal, object ranges, reset tables and decompression cache validity.
+- `ext/CHMLib/lzx.c` bounds bitstream reads, Huffman tables, match copies and frame output.
+- `src/ChmFile.cpp` validates resource reads and bounds metadata strings and records for both CHM renderers.
+- `src/wingui/HtmlWindow.cpp` checks legacy resource lookup IDs and owns the response buffer through COM reads.
+
 ## Spread overview and fast scrolling
 
 - `cmd/gen-settings.ts` and `src/Settings.h` define and serialize the Shift+wheel multiplier.

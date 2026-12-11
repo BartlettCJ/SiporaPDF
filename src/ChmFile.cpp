@@ -35,6 +35,9 @@ bool ChmFile::HasData(const char* fileName) const {
 }
 
 ByteSlice ChmFile::GetData(const char* fileName) const {
+    if (!fileName) {
+        return {};
+    }
     if (!str::StartsWith(fileName, "/")) {
         fileName = str::JoinTemp("/", fileName);
     } else if (str::StartsWith(fileName, "///")) {
@@ -53,20 +56,22 @@ ByteSlice ChmFile::GetData(const char* fileName) const {
     if (CHM_RESOLVE_SUCCESS != res) {
         return {};
     }
-    size_t len = (size_t)info.length;
-    if (len > 128 * 1024 * 1024) {
+    if (info.length == 0 || info.length > 128 * 1024 * 1024) {
         // limit to 128 MB
         return {};
     }
+    size_t len = (size_t)info.length;
 
     // +1 for 0 terminator for C string compatibility
     u8* d = AllocArray<u8>(len + 1);
     if (!d) {
         return {};
     }
-    if (!chm_retrieve_object(chmHandle, &info, d, 0, len)) {
+    if (chm_retrieve_object(chmHandle, &info, d, 0, len) != (i64)len) {
+        free(d);
         return {};
     }
+    d[len] = 0;
 
     return {d, len};
 }
@@ -87,17 +92,15 @@ TempStr ChmFile::SmartToUtf8Temp(const char* s, uint overrideCP) const {
 }
 
 static char* GetCharZ(const ByteSlice& d, size_t off) {
-    u8* data = d.data();
-    size_t len = d.size();
-    if (off >= len) {
+    if (off >= d.size()) {
         return nullptr;
     }
-    ReportIf(!memchr(data + off, '\0', len - off + 1)); // data is zero-terminated
-    u8* str = data + off;
-    if (str::IsEmpty((const char*)str)) {
+    const char* start = (const char*)d.data() + off;
+    const char* end = (const char*)memchr(start, '\0', d.size() - off);
+    if (!end || end == start) {
         return nullptr;
     }
-    return str::Dup((const char*)str);
+    return str::Dup(start, (size_t)(end - start));
 }
 
 // http://www.nongnu.org/chmspec/latest/Internal.html#WINDOWS
@@ -123,7 +126,8 @@ void ChmFile::ParseWindowsData() {
         return;
     }
 
-    for (size_t i = 0; i < entries && ((i + (size_t)1) * entrySize) <= windowsLen; i++) {
+    entries = std::min(entries, (windowsLen - 8) / entrySize);
+    for (size_t i = 0; i < entries; i++) {
         size_t off = 8 + i * entrySize;
         if (!title) {
             DWORD strOff = rw.DWordLE(off + (size_t)0x14);
@@ -168,46 +172,52 @@ static uint LcidToCodepage(DWORD lcid) {
 // http://www.nongnu.org/chmspec/latest/Internal.html#SYSTEM
 bool ChmFile::ParseSystemData() {
     ByteSlice d = GetData("/#SYSTEM");
-    if (d.empty()) {
+    AutoFree dataFree = d.Get();
+    if (d.size() < 4) {
         return false;
     }
-    AutoFree dataFree = d.Get();
 
     ByteReader r(d);
-    DWORD len = 0;
     // Note: skipping DWORD version at offset 0. It's supposed to be 2 or 3.
-    for (size_t off = 4; off + 4 < d.size(); off += len + (size_t)4) {
-        // Note: at some point we seem to get off-sync i.e. I'm seeing
-        // many entries with type == 0 and len == 0. Seems harmless.
-        len = r.WordLE(off + 2);
+    for (size_t off = 4; off < d.size();) {
+        if (d.size() - off < 4) {
+            return false;
+        }
+        WORD type = r.WordLE(off);
+        size_t len = r.WordLE(off + 2);
+        off += 4;
+        if (len > d.size() - off) {
+            return false;
+        }
+        ByteSlice entry(d.data() + off, len);
+        off += len;
         if (len == 0) {
             continue;
         }
-        WORD type = r.WordLE(off);
         switch (type) {
             case 0:
                 if (!tocPath) {
-                    tocPath.Set(GetCharZ(d, off + 4));
+                    tocPath.Set(GetCharZ(entry, 0));
                 }
                 break;
             case 1:
                 if (!indexPath) {
-                    indexPath.Set(GetCharZ(d, off + 4));
+                    indexPath.Set(GetCharZ(entry, 0));
                 }
                 break;
             case 2:
                 if (!homePath) {
-                    homePath.Set(GetCharZ(d, off + 4));
+                    homePath.Set(GetCharZ(entry, 0));
                 }
                 break;
             case 3:
                 if (!title) {
-                    title.Set(GetCharZ(d, off + 4));
+                    title.Set(GetCharZ(entry, 0));
                 }
                 break;
             case 4:
                 if (!codepage && len >= 4) {
-                    codepage = LcidToCodepage(r.DWordLE(off + 4));
+                    codepage = LcidToCodepage(ByteReader(entry).DWordLE(0));
                 }
                 break;
             case 6:
@@ -215,7 +225,7 @@ bool ChmFile::ParseSystemData() {
                 break;
             case 9:
                 if (!creator) {
-                    creator.Set(GetCharZ(d, off + 4));
+                    creator.Set(GetCharZ(entry, 0));
                 }
                 break;
             case 16:
