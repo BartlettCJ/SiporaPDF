@@ -77,15 +77,15 @@ struct AboutLayoutInfoEl {
 };
 
 static AboutLayoutInfoEl gAboutLayoutInfo[] = {
-    {"based on", "A high-performance fork of SumatraPDF", nullptr},
+    {"based on", SIPORA_UPSTREAM, SIPORA_UPSTREAM_URL},
+    {"original authors", "Krzysztof J. Kowalczyk, Simon Bünzli and contributors", SIPORA_UPSTREAM_AUTHORS_URL},
+    {"SiporaPDF by", "Chris Bartlett", nullptr},
     {"publisher", SIPORA_PUBLISHER, nullptr},
     {"manual", "SiporaPDF manual", "index.html"},
     {"support", "Reporting a problem", "How-to-submit-bug-reports.html"},
     {"project", "SiporaPDF repository", SIPORA_REPOSITORY_URL},
     {"issues", "SiporaPDF issue tracker", SIPORA_ISSUES_URL},
     {"downloads", "SiporaPDF releases", SIPORA_RELEASES_URL},
-    {"upstream", SIPORA_UPSTREAM, SIPORA_UPSTREAM_URL},
-    {"upstream authors", "Krzysztof J. Kowalczyk, Simon Bünzli and contributors", SIPORA_UPSTREAM_AUTHORS_URL},
     {"MuPDF", GetMuPdfVersion(), nullptr},
     {"build", GetCommitID(), nullptr},
     {"licenses", "Open-source notices", SIPORA_NOTICES_FILE},
@@ -198,13 +198,15 @@ static Size CalcSumatraVersionSize(HDC hdc) {
     return sz;
 }
 
+constexpr int kAboutCaptionDy = 24;
+
 static Size CalcSiporaAboutHeaderSize(HDC hdc) {
-    return {DpiScale(hdc, 480), DpiScale(hdc, 185 + 24)};
+    return {DpiScale(hdc, 480), DpiScale(hdc, 185) + 2 * DpiScale(hdc, kAboutCaptionDy)};
 }
 
 static void DrawSiporaAboutHeader(HDC hdc, Rect rect) {
-    const int captionHeight = DpiScale(hdc, 24);
-    const Rect artwork(rect.x, rect.y, rect.dx, rect.dy - captionHeight);
+    const int captionHeight = DpiScale(hdc, kAboutCaptionDy);
+    const Rect artwork(rect.x, rect.y, rect.dx, rect.dy - 2 * captionHeight);
     HIGHCONTRASTW highContrast{sizeof(HIGHCONTRASTW)};
     const bool hc = SystemParametersInfoW(SPI_GETHIGHCONTRAST, sizeof(highContrast), &highContrast, 0) &&
                     (highContrast.dwFlags & HCF_HIGHCONTRASTON);
@@ -230,8 +232,10 @@ static void DrawSiporaAboutHeader(HDC hdc, Rect rect) {
         ScopedSelectObject font(hdc, CreateSimpleFont(hdc, kSumatraTxtFont, kSumatraTxtFontSize));
         DrawTextW(hdc, ToWStrTemp(kAppName), -1, &title, format);
     }
-    RECT caption{rect.x, rect.y + artwork.dy, rect.x + rect.dx, rect.y + rect.dy};
+    RECT caption{rect.x, rect.y + artwork.dy, rect.x + rect.dx, rect.y + artwork.dy + captionHeight};
     ScopedSelectObject font(hdc, CreateSimpleFont(hdc, kRightTextFont, kRightTextFontSize));
+    DrawTextW(hdc, L"A high-performance fork of SumatraPDF", -1, &caption, format);
+    OffsetRect(&caption, 0, captionHeight);
     DrawTextW(hdc, ToWStrTemp(GetAppVersionTemp()), -1, &caption, format);
 }
 

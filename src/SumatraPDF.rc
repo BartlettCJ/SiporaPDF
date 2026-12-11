@@ -48,7 +48,7 @@ BEGIN
             VALUE "FileVersion", SIPORA_RELEASE_VERSION
             VALUE "CompanyName", SIPORA_PUBLISHER
             VALUE "OriginalFilename", SIPORA_EXE_NAME
-            VALUE "LegalCopyright", kCopyrightStr
+            VALUE "LegalCopyright", SIPORA_LEGAL_COPYRIGHT
             VALUE "ProductName", kAppName
             VALUE "ProductVersion", SIPORA_RELEASE_VERSION
             VALUE "Comments", "Unofficial fork of SumatraPDF"

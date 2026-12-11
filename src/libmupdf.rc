@@ -17,7 +17,7 @@ BEGIN
     BEGIN
       VALUE "FileDescription",  "MuPDF rendering library, DjVu rendering library and various helper libraries"
       VALUE "FileVersion",      SIPORA_RELEASE_VERSION
-      VALUE "LegalCopyright",   kCopyrightStr
+      VALUE "LegalCopyright",   SIPORA_LEGAL_COPYRIGHT
       VALUE "OriginalFilename", "libmupdf.dll"
       VALUE "ProductName",      kAppName
       VALUE "ProductVersion",   SIPORA_RELEASE_VERSION
