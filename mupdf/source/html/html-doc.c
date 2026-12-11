@@ -1,4 +1,4 @@
-// Copyright (C) 2004-2024 Artifex Software, Inc.
+// Copyright (C) 2004-2026 Artifex Software, Inc.
 //
 // This file is part of MuPDF.
 //
@@ -22,6 +22,7 @@
 
 #include "mupdf/fitz.h"
 #include "html-imp.h"
+#include "../fitz/fitz-imp.h"
 
 #include <string.h>
 #include <math.h>
@@ -36,6 +37,7 @@ typedef struct
 	fz_html *html;
 	fz_outline *outline;
 	const fz_htdoc_format_t *format;
+	fz_buffer *buf;
 } html_document;
 
 typedef struct
@@ -53,23 +55,35 @@ htdoc_drop_document(fz_context *ctx, fz_document *doc_)
 	fz_drop_html(ctx, doc->html);
 	fz_drop_html_font_set(ctx, doc->set);
 	fz_drop_outline(ctx, doc->outline);
+	fz_drop_buffer(ctx, doc->buf);
+}
+
+static fz_link_dest
+htdoc_dest_for_target(html_document *doc, float y)
+{
+	if (y >= 0)
+	{
+		int page = y / doc->html->page_h;
+		return fz_make_link_dest_xyz(0, page, 0, y - page * doc->html->page_h, 0);
+	}
+	return fz_make_link_dest_none();
+}
+
+/* the target id of a "#id" uri, or NULL */
+static const char *
+htdoc_uri_target(const char *uri)
+{
+	const char *s = uri ? strchr(uri, '#') : NULL;
+	return s && s[1] != 0 ? s + 1 : NULL;
 }
 
 static fz_link_dest
 htdoc_resolve_link(fz_context *ctx, fz_document *doc_, const char *dest)
 {
 	html_document *doc = (html_document*)doc_;
-	const char *s = strchr(dest, '#');
-	if (s && s[1] != 0)
-	{
-		float y = fz_find_html_target(ctx, doc->html, s+1);
-		if (y >= 0)
-		{
-			int page = y / doc->html->page_h;
-			return fz_make_link_dest_xyz(0, page, 0, y - page * doc->html->page_h, 0);
-		}
-	}
-
+	const char *id = htdoc_uri_target(dest);
+	if (id)
+		return htdoc_dest_for_target(doc, fz_find_html_target(ctx, doc->html, id));
 	return fz_make_link_dest_none();
 }
 
@@ -77,31 +91,70 @@ static int
 htdoc_count_pages(fz_context *ctx, fz_document *doc_, int chapter)
 {
 	html_document *doc = (html_document*)doc_;
-	return fz_html_count_laid_out_pages(ctx, doc->html);
+	return fz_html_count_laid_out_pages(doc->html);
+}
+
+static int
+htdoc_count_outline(fz_outline *node)
+{
+	int n = 0;
+	for (; node; node = node->next)
+		n += 1 + htdoc_count_outline(node->down);
+	return n;
 }
 
 static void
-htdoc_update_outline(fz_context *ctx, fz_document *doc, fz_outline *node)
+htdoc_collect_outline(fz_outline *node, fz_outline **nodes, const char **ids, int *n)
 {
-	while (node)
+	for (; node; node = node->next)
 	{
-		fz_link_dest dest = htdoc_resolve_link(ctx, doc, node->uri);
-		node->page = dest.loc;
-		node->x = dest.x;
-		node->y = dest.y;
-		htdoc_update_outline(ctx, doc, node->down);
-		node = node->next;
+		nodes[*n] = node;
+		ids[*n] = htdoc_uri_target(node->uri);
+		(*n)++;
+		htdoc_collect_outline(node->down, nodes, ids, n);
 	}
 }
 
+/* SumatraPDF: resolve all entries in one walk of the tree
+ * (fz_find_html_targets), not one walk per entry. */
 static void
-htdoc_layout(fz_context *ctx, fz_document *doc_, float w, float h, float em)
+htdoc_update_outline(fz_context *ctx, fz_document *doc_, fz_outline *outline)
 {
 	html_document *doc = (html_document*)doc_;
+	int i, n = htdoc_count_outline(outline);
+	fz_outline **nodes = NULL;
+	const char **ids = NULL;
+	float *ys = NULL;
 
-	fz_layout_html(ctx, doc->html, w, h, em);
-
-	htdoc_update_outline(ctx, doc_, doc->outline);
+	if (n == 0)
+		return;
+	fz_var(nodes);
+	fz_var(ids);
+	fz_var(ys);
+	fz_try(ctx)
+	{
+		nodes = fz_malloc_array(ctx, n, fz_outline *);
+		ids = fz_malloc_array(ctx, n, const char *);
+		ys = fz_malloc_array(ctx, n, float);
+		n = 0;
+		htdoc_collect_outline(outline, nodes, ids, &n);
+		fz_find_html_targets(ctx, doc->html, n, ids, ys);
+		for (i = 0; i < n; i++)
+		{
+			fz_link_dest dest = htdoc_dest_for_target(doc, ys[i]);
+			nodes[i]->page = dest.loc;
+			nodes[i]->x = dest.x;
+			nodes[i]->y = dest.y;
+		}
+	}
+	fz_always(ctx)
+	{
+		fz_free(ctx, nodes);
+		fz_free(ctx, ids);
+		fz_free(ctx, ys);
+	}
+	fz_catch(ctx)
+		fz_rethrow(ctx);
 }
 
 static void
@@ -127,7 +180,7 @@ htdoc_run_page(fz_context *ctx, fz_page *page_, fz_device *dev, fz_matrix ctm, f
 {
 	html_page *page = (html_page*)page_;
 	html_document *doc = page->doc;
-	fz_draw_html(ctx, dev, ctm, doc->html, page->number);
+	fz_draw_html(ctx, dev, ctm, doc->html, page->number, cookie);
 }
 
 static fz_link *
@@ -177,37 +230,42 @@ static int
 htdoc_lookup_metadata(fz_context *ctx, fz_document *doc_, const char *key, char *buf, size_t size)
 {
 	html_document *doc = (html_document *)doc_;
+
+	if (doc->html == NULL)
+		fz_ensure_styled(ctx, doc_);
+
 	if (!strcmp(key, FZ_META_FORMAT))
 		return 1 + (int)fz_strlcpy(buf, doc->format->format_name, size);
-	if (!strcmp(key, FZ_META_INFO_TITLE) && doc->html->title)
-		return 1 + (int)fz_strlcpy(buf, doc->html->title, size);
+	if (!strcmp(key, FZ_META_INFO_TITLE) && doc->html->metadata.title)
+		return 1 + (int)fz_strlcpy(buf, doc->html->metadata.title, size);
+	if (!strcmp(key, FZ_META_INFO_AUTHOR) && doc->html->metadata.author)
+		return 1 + (int)fz_strlcpy(buf, doc->html->metadata.author, size);
+	if (!strcmp(key, FZ_META_INFO_SUBJECT) && doc->html->metadata.subject)
+		return 1 + (int)fz_strlcpy(buf, doc->html->metadata.subject, size);
 	return -1;
 }
 
-static fz_html *
-generic_parse(fz_context *ctx, fz_html_font_set *set, fz_archive *zip, const char *base_uri, fz_buffer *buffer_in, const char *user_css, const fz_htdoc_format_t *format)
+static void
+htdoc_style(fz_context *ctx, fz_document *doc_)
 {
-	fz_buffer *buffer_html = NULL;
-	fz_html *html = NULL;
+	html_document *doc = (html_document*)doc_;
+	fz_drop_html(ctx, doc->html);
+	doc->html = NULL;
+	fz_drop_outline(ctx, doc->outline);
+	doc->outline = NULL;
 
-	fz_try(ctx)
-	{
-		if (format->convert_to_html)
-			buffer_html = format->convert_to_html(ctx, set, buffer_in, zip, user_css);
-		else
-			buffer_html = fz_keep_buffer(ctx, buffer_in);
-		html = fz_parse_html(ctx, set, zip, base_uri, buffer_html, user_css, format->try_xml, format->try_html5, format->patch_mobi);
-	}
-	fz_always(ctx)
-	{
-		fz_drop_buffer(ctx, buffer_html);
-	}
-	fz_catch(ctx)
-	{
-		fz_drop_html(ctx, html);
-		fz_rethrow(ctx);
-	}
-	return html;
+	doc->html = fz_parse_html(ctx, doc->set, doc->zip, ".", doc->buf, doc->super.user_css, doc->format->try_xml, doc->format->try_html5, doc->format->flavor, doc->super.publisher_css);
+	doc->outline = fz_load_html_outline(ctx, doc->html);
+}
+
+static void
+htdoc_layout(fz_context *ctx, fz_document *doc_)
+{
+	html_document *doc = (html_document*)doc_;
+
+	fz_layout_html(ctx, doc->html, doc->super.layout_w, doc->super.layout_h, doc->super.layout_em);
+
+	htdoc_update_outline(ctx, doc_, doc->outline);
 }
 
 fz_document *
@@ -222,6 +280,7 @@ fz_htdoc_open_document_with_buffer(fz_context *ctx, fz_archive *dir, fz_buffer *
 	{
 		doc = fz_new_derived_document(ctx, html_document);
 		doc->super.drop_document = htdoc_drop_document;
+		doc->super.style = htdoc_style;
 		doc->super.layout = htdoc_layout;
 		doc->super.load_outline = htdoc_load_outline;
 		doc->super.resolve_link_dest = htdoc_resolve_link;
@@ -235,8 +294,12 @@ fz_htdoc_open_document_with_buffer(fz_context *ctx, fz_archive *dir, fz_buffer *
 		doc->zip = fz_keep_archive(ctx, dir);
 		doc->format = format;
 		doc->set = fz_new_html_font_set(ctx);
-		doc->html = generic_parse(ctx, doc->set, doc->zip, ".", buf, fz_user_css(ctx), format);
-		doc->outline = fz_load_html_outline(ctx, doc->html);
+		doc->html = NULL;
+		if (format->convert_to_html)
+			doc->buf = format->convert_to_html(ctx, doc->set, buf, doc->zip);
+		else
+			doc->buf = fz_keep_buffer(ctx, buf);
+		doc->outline = NULL;
 	}
 	fz_always(ctx)
 		fz_drop_buffer(ctx, buf);
@@ -501,7 +564,7 @@ static int recognize_html_content(fz_context *ctx, const fz_document_handler *ha
 	return 0;
 }
 
-int htdoc_recognize_html_content(fz_context *ctx, const fz_document_handler *handler, fz_stream *stream, fz_archive *dir, void **hstate, fz_document_recognize_state_free_fn **free_state)
+static int htdoc_recognize_html_content(fz_context *ctx, const fz_document_handler *handler, fz_stream *stream, fz_archive *dir, void **hstate, fz_document_recognize_state_free_fn **free_state)
 {
 	return recognize_html_content(ctx, handler, stream, dir, hstate, free_state, 0);
 }
@@ -510,7 +573,8 @@ static const fz_htdoc_format_t fz_htdoc_html5 =
 {
 	"HTML5",
 	NULL,
-	0, 1, 0
+	0, 1,
+	FZ_HTML_FLAVOR_DEFAULT
 };
 
 static fz_document *
@@ -548,7 +612,8 @@ static const fz_htdoc_format_t fz_htdoc_xhtml =
 {
 	"XHTML",
 	NULL,
-	1, 1, 0
+	1, 1,
+	FZ_HTML_FLAVOR_DEFAULT
 };
 
 static fz_document *
@@ -557,7 +622,7 @@ xhtdoc_open_document(fz_context *ctx, const fz_document_handler *handler, fz_str
 	return fz_htdoc_open_document_with_stream_and_dir(ctx, file, dir, &fz_htdoc_xhtml);
 }
 
-int xhtdoc_recognize_xhtml_content(fz_context *ctx, const fz_document_handler *handler, fz_stream *stream, fz_archive *dir, void **hstate, fz_document_recognize_state_free_fn **free_state)
+static int xhtdoc_recognize_xhtml_content(fz_context *ctx, const fz_document_handler *handler, fz_stream *stream, fz_archive *dir, void **hstate, fz_document_recognize_state_free_fn **free_state)
 {
 	return recognize_html_content(ctx, handler, stream, dir, hstate, free_state, 1);
 }
@@ -590,7 +655,8 @@ static const fz_htdoc_format_t fz_htdoc_fb2 =
 {
 	"FictionBook2",
 	NULL,
-	1, 0, 0
+	1, 0,
+	FZ_HTML_FLAVOR_FICTIONBOOK2
 };
 
 static fz_document *
@@ -667,7 +733,8 @@ static const fz_htdoc_format_t fz_htdoc_mobi =
 {
 	"MOBI",
 	NULL,
-	1, 1, 1
+	1, 1,
+	FZ_HTML_FLAVOR_MOBI
 };
 
 static fz_document *

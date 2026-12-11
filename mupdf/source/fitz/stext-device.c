@@ -1,4 +1,4 @@
-// Copyright (C) 2004-2025 Artifex Software, Inc.
+// Copyright (C) 2004-2026 Artifex Software, Inc.
 //
 // This file is part of MuPDF.
 //
@@ -22,6 +22,8 @@
 #include "mupdf/fitz.h"
 
 #include "glyphbox.h"
+
+#include "mupdf/ucdn.h"
 
 #include <float.h>
 #include <string.h>
@@ -107,6 +109,9 @@ typedef struct metatext_t
 	char *text;
 	fz_rect bounds;
 	struct metatext_t *prev;
+	/* SumatraPDF: right-to-left text, and whether a char of it was sent yet */
+	int rtl;
+	int emitted;
 } metatext_t;
 
 typedef struct
@@ -114,6 +119,9 @@ typedef struct
 	fz_point from;
 	fz_point to;
 	float thickness;
+	fz_rect rect;
+	int argb;
+	fz_stext_block *blk;
 } rect_details;
 
 typedef struct
@@ -122,14 +130,18 @@ typedef struct
 	fz_stext_page *page;
 	int id;
 	fz_point pen, start;
+	// maybe_bullet: True if the 'start' position recorded was done so after either some actualtext
+	// on an image, or after a glyph that's known to be used for bullets. This is used to stop us
+	// spotting an 'indented' paragraph, because it's possibly just a bulleted list.
+	int maybe_bullet;
 	fz_point lag_pen;
 	fz_matrix trm;
-	int new_obj;
+	float lag_size;
 	int lastchar;
 	fz_stext_line *lastline;
 	int lastbidi;
 	int flags;
-	int color;
+	uint32_t color;
 	int last_was_fake_bold;
 	const fz_text *lasttext;
 	fz_stext_options opts;
@@ -152,6 +164,9 @@ typedef struct
 	int rect_max;
 	int rect_len;
 	rect_details *rects;
+
+	fz_stext_block *lazy_vectors;
+	fz_stext_block *lazy_vectors_tail;
 } fz_stext_device;
 
 const char *fz_stext_options_usage =
@@ -174,9 +189,13 @@ const char *fz_stext_options_usage =
 	"\tclip-rect=x0:y0:x1:y1 specify clipping rectangle within which to collect content\n"
 	"\tstructured: collect structure markup\n"
 	"\tvectors: include vector bboxes in output\n"
+	"\tlazy-vectors: delay vectors that would otherwise split a text line\n"
+	"\tfuzzy-vectors: merge abutting horizontal/vertical vectors\n"
 	"\tsegment: attempt to segment the page\n"
 	"\ttable-hunt: hunt for tables within a (segmented) page\n"
 	"\tresolution: resolution to render at\n"
+	"Also, the following options for table-hunt, which are currently experimental and subject to change without notice:\n"
+	"\tvertically-collapse-bordered-cells: if true, consider the contents of completely bordered super-cells as being vertically collapsable\n"
 	"\n";
 
 /* Find the current actualtext, if any. Will abort if dev == NULL. */
@@ -243,8 +262,8 @@ fz_new_stext_page(fz_context *ctx, fz_rect mediabox)
 	return page;
 }
 
-static void
-drop_run(fz_context *ctx, fz_stext_block *block)
+void
+fz_release_stext_block_run_resources(fz_context *ctx, fz_stext_block *block)
 {
 	fz_stext_line *line;
 	fz_stext_char *ch;
@@ -254,14 +273,18 @@ drop_run(fz_context *ctx, fz_stext_block *block)
 		{
 		case FZ_STEXT_BLOCK_IMAGE:
 			fz_drop_image(ctx, block->u.i.image);
+			block->u.i.image = NULL;
 			break;
 		case FZ_STEXT_BLOCK_TEXT:
 			for (line = block->u.t.first_line; line; line = line->next)
 				for (ch = line->first_char; ch; ch = ch->next)
+				{
 					fz_drop_font(ctx, ch->font);
+					ch->font = NULL;
+				}
 			break;
 		case FZ_STEXT_BLOCK_STRUCT:
-			drop_run(ctx, block->u.s.down->first_block);
+			fz_release_stext_block_run_resources(ctx, block->u.s.down->first_block);
 			break;
 		default:
 			break;
@@ -292,7 +315,7 @@ fz_drop_stext_page(fz_context *ctx, fz_stext_page *page)
 
 	if (fz_drop_imp(ctx, page, &page->refs))
 	{
-		drop_run(ctx, page->first_block);
+		fz_release_stext_block_run_resources(ctx, page->first_block);
 		fz_drop_pool(ctx, page->pool);
 	}
 }
@@ -323,9 +346,8 @@ add_block_to_page(fz_context *ctx, fz_stext_page *page, int type, int id)
 	}
 	else if (!page->last_block)
 	{
-		page->last_block = block;
-		if (!page->first_block)
-			page->first_block = block;
+		assert(!page->first_block);
+		page->first_block = page->last_block = block;
 	}
 	else
 	{
@@ -333,6 +355,59 @@ add_block_to_page(fz_context *ctx, fz_stext_page *page, int type, int id)
 		page->last_block = block;
 	}
 	return block;
+}
+
+static fz_stext_block *
+add_lazy_vector(fz_context *ctx, fz_stext_page *page, fz_stext_device *tdev, int id)
+{
+	fz_stext_block *block = fz_pool_alloc(ctx, page->pool, sizeof *page->first_block);
+	block->bbox = fz_empty_rect;
+	block->prev = tdev->lazy_vectors_tail;
+	block->type = FZ_STEXT_BLOCK_VECTOR;
+	block->id = id;
+
+	if (tdev->lazy_vectors == NULL)
+		tdev->lazy_vectors = block;
+	else
+		tdev->lazy_vectors_tail->next = block;
+	tdev->lazy_vectors_tail = block;
+
+	return block;
+}
+
+static void
+flush_lazy_vectors(fz_context *ctx, fz_stext_page *page, fz_stext_device *tdev)
+{
+	if (tdev->lazy_vectors == NULL)
+		return;
+
+	if (page->last_struct)
+	{
+		if (page->last_struct->last_block)
+		{
+			page->last_struct->last_block->next = tdev->lazy_vectors;
+			tdev->lazy_vectors->prev = page->last_struct->last_block;
+			page->last_struct->last_block = tdev->lazy_vectors_tail;
+		}
+		else
+		{
+			page->last_struct->first_block = tdev->lazy_vectors;
+			page->last_struct->last_block = tdev->lazy_vectors_tail;
+		}
+	}
+	else if (!page->last_block)
+	{
+		page->first_block = tdev->lazy_vectors;
+		page->last_block = tdev->lazy_vectors_tail;
+	}
+	else
+	{
+		page->last_block->next = tdev->lazy_vectors;
+		tdev->lazy_vectors->prev = page->last_block;
+		page->last_block = tdev->lazy_vectors_tail;
+	}
+
+	tdev->lazy_vectors = tdev->lazy_vectors_tail = NULL;
 }
 
 static fz_stext_block *
@@ -373,6 +448,24 @@ add_line_to_block(fz_context *ctx, fz_stext_page *page, fz_stext_block *block, c
 #define NON_ACCURATE_GLYPH_ADDED_SPACE (-2)
 #define NON_ACCURATE_GLYPH (-1)
 
+/* SumatraPDF: char continues the previous char's cluster: the rest of a glyph's
+ * multi-char unicode ("لا", "يْن") or of an ActualText. Its chars are in logical
+ * order, so reversing a visual-order RTL run must keep them together and in
+ * order. Cleared once the line is reordered. */
+#define STEXT_CLUSTER_CONT 0x8000 /* fz_stext_char.flags is 16 bits; mupdf uses up to 1024 */
+
+/* FontDescriptor ascent/descent is sometimes the font-wide glyph bbox
+ * (Cambria Math: 3.12 / -2.46). Past 3em that box is not a text metric:
+ * use the glyph ink for the vertical edges, or 0.8/-0.2 when the ink is
+ * empty or still that tall. Advances stay on the origin. */
+#define STEXT_TALL_FONT_EM 3.0f
+
+static int
+font_span_tall(fz_context *ctx, fz_font *font)
+{
+	return fz_font_ascender(ctx, font) - fz_font_descender(ctx, font) > STEXT_TALL_FONT_EM;
+}
+
 static fz_stext_char *
 add_char_to_line(fz_context *ctx, fz_stext_page *page, fz_stext_line *line, fz_matrix trm, fz_font *font, float size, int c, int glyph, fz_point *p, fz_point *q, int bidi, int color, int synthetic, int flags, int dev_flags)
 {
@@ -394,6 +487,8 @@ add_char_to_line(fz_context *ctx, fz_stext_page *page, fz_stext_line *line, fz_m
 	ch->size = size;
 	ch->font = fz_keep_font(ctx, font);
 	ch->flags = flags | (synthetic ? FZ_STEXT_SYNTHETIC : 0) | (synthetic > 1 ? FZ_STEXT_SYNTHETIC_LARGE : 0);
+	if (glyph == -1 && !synthetic)
+		ch->flags |= STEXT_CLUSTER_CONT;
 	if (font->flags.is_bold)
 		ch->flags |= FZ_STEXT_BOLD;
 
@@ -408,19 +503,39 @@ add_char_to_line(fz_context *ctx, fz_stext_page *page, fz_stext_line *line, fz_m
 			/* Added space, in accurate mode. */
 			a.y = d.y = 0;
 		}
-		else if (glyph == NON_ACCURATE_GLYPH)
-		{
-			/* Non accurate mode. */
-			a.y = fz_font_ascender(ctx, font);
-			d.y = fz_font_descender(ctx, font);
-		}
-		else
+		else if (dev_flags & FZ_STEXT_ACCURATE_BBOXES)
 		{
 			/* Any glyph in accurate mode */
 			bounds = fz_bound_glyph(ctx, font, glyph, fz_identity);
 			bounded = 1;
 			a.y = bounds.y1;
 			d.y = bounds.y0;
+		}
+		else if (font_span_tall(ctx, font))
+		{
+			float gh = 0;
+			if (glyph >= 0)
+			{
+				bounds = fz_bound_glyph(ctx, font, glyph, fz_identity);
+				bounded = 1;
+				gh = bounds.y1 - bounds.y0;
+			}
+			if (gh > 0.01f && gh <= STEXT_TALL_FONT_EM)
+			{
+				a.y = bounds.y1;
+				d.y = bounds.y0;
+			}
+			else
+			{
+				a.y = 0.8f;
+				d.y = -0.2f;
+			}
+		}
+		else
+		{
+			/* Non accurate mode. */
+			a.y = fz_font_ascender(ctx, font);
+			d.y = fz_font_descender(ctx, font);
 		}
 		if (dev_flags & FZ_STEXT_ACCURATE_SIDE_BEARINGS)
 		{
@@ -450,14 +565,18 @@ add_char_to_line(fz_context *ctx, fz_stext_page *page, fz_stext_line *line, fz_m
 	return ch;
 }
 
+/* SumatraPDF: reverse the clusters of curr..tail, keeping each cluster's chars in order */
 static fz_stext_char *reverse_bidi_span(fz_stext_char *curr, fz_stext_char *tail)
 {
-	fz_stext_char *prev, *next;
+	fz_stext_char *prev, *next, *last;
 	prev = tail;
 	while (curr != tail)
 	{
-		next = curr->next;
-		curr->next = prev;
+		last = curr;
+		while (last->next != tail && (last->next->flags & STEXT_CLUSTER_CONT))
+			last = last->next;
+		next = last->next;
+		last->next = prev;
 		prev = curr;
 		curr = next;
 	}
@@ -466,7 +585,7 @@ static fz_stext_char *reverse_bidi_span(fz_stext_char *curr, fz_stext_char *tail
 
 static void reverse_bidi_line(fz_stext_line *line)
 {
-	fz_stext_char *a, *b, **prev;
+	fz_stext_char *a, *b, *tail, **prev;
 	prev = &line->first_char;
 	for (a = line->first_char; a; a = a->next)
 	{
@@ -475,8 +594,14 @@ static void reverse_bidi_line(fz_stext_line *line)
 			b = a;
 			while (b->next && b->next->bidi)
 				b = b->next;
+			tail = b->next;
 			if (a != b)
-				*prev = reverse_bidi_span(a, b->next);
+			{
+				*prev = reverse_bidi_span(a, tail);
+				/* SumatraPDF: continue after the run, wherever its first char went */
+				for (a = *prev; a->next != tail; a = a->next)
+					;
+			}
 		}
 		prev = &a->next;
 		line->last_char = a;
@@ -500,9 +625,10 @@ static int may_add_space(int lastchar)
 	/* Basic latin, greek, cyrillic, hebrew, arabic,
 	 * general punctuation,
 	 * superscripts and subscripts,
-	 * and currency symbols.
+	 * currency symbols, and Hangul.
 	 */
-	return (lastchar != ' ' && (lastchar < 0x700 || (lastchar >= 0x2000 && lastchar <= 0x20CF)));
+	return (lastchar != ' ' && (lastchar < 0x700 || (lastchar >= 0x2000 && lastchar <= 0x20CF) ||
+		ucdn_get_script(lastchar) == UCDN_SCRIPT_HANGUL));
 }
 
 #define FAKEBOLD_THRESHOLD_RECIP (1.0f / FAKE_BOLD_MAX_DIST)
@@ -538,8 +664,30 @@ font_equiv(fz_context *ctx, fz_font *f, fz_font *g)
 	return (memcmp(fdigest, gdigest, 16) == 0);
 }
 
+
+/* Utility to merge 2 colors.
+ *
+ * This conceptually works by blending col on top of *oldp to
+ * update *oldp.
+ */
+static void
+merge_color(uint32_t *oldp, uint32_t col)
+{
+	uint32_t old = *oldp;
+	uint32_t a = (col>>24) & 0xFF;
+	uint32_t r, g, b, mul;
+
+	mul = a + (a>>7);
+	b = FZ_BLEND(col & 0xFF, old & 0xFF, mul);
+	g = FZ_BLEND((col>>8) & 0xFF, (old>>8) & 0xFF, mul);
+	r = FZ_BLEND((col>>16) & 0xFF, (old>>16) & 0xFF, mul);
+	a = FZ_BLEND(0xFF, (old>>24) & 0xFF, mul);
+
+	*oldp = (a<<24) | (r<<16) | (g<<8) | b;
+}
+
 static int
-check_for_fake_bold(fz_context *ctx, fz_stext_block *block, fz_font *font, int c, fz_point p, float size, int flags)
+check_for_fake_bold(fz_context *ctx, fz_stext_block *block, fz_font *font, int c, fz_point p, float size, int flags, uint32_t color)
 {
 	fz_stext_line *line;
 	fz_stext_char *ch;
@@ -548,7 +696,7 @@ check_for_fake_bold(fz_context *ctx, fz_stext_block *block, fz_font *font, int c
 	{
 		if (block->type == FZ_STEXT_BLOCK_STRUCT)
 		{
-			if (block->u.s.down != NULL && check_for_fake_bold(ctx, block->u.s.down->first_block, font, c, p, size, flags))
+			if (block->u.s.down != NULL && check_for_fake_bold(ctx, block->u.s.down->first_block, font, c, p, size, flags, color))
 				return 1;
 		}
 		else if (block->type == FZ_STEXT_BLOCK_TEXT)
@@ -567,6 +715,13 @@ check_for_fake_bold(fz_context *ctx, fz_stext_block *block, fz_font *font, int c
 						{
 							/* Update this to be filled + stroked, but don't specifically mark it as fake bold. */
 							ch->flags |= flags;
+
+							/* How should we merge the colors here? A typical case might be a glyph being filled in one colour,
+							 * with a thin stroke in another color - the effective color is therefore the fill color. BUT... if
+							 * the stroke is large compared with with the font size, it might be the other way around.
+							 * We could scale the alpha on this new color based upon stroke width/font_size... but at the moment
+							 * we have no way of judging the stroke size here. So for now, we just keep the original fill
+							 * color. */
 							return 1;
 						}
 						/* Overlaying spaces is tricksy. How can that count as boldening when it doesn't mark? We only accept these
@@ -580,13 +735,18 @@ check_for_fake_bold(fz_context *ctx, fz_stext_block *block, fz_font *font, int c
 							{
 								/* OK, we can be bold. */
 								ch->flags |= FZ_STEXT_BOLD;
-								return 1;
 							}
-							/* Ignore this and keep going */
+							/* Keep the later color */
+							merge_color(&ch->argb, color);
+							/* Whether we have recorded this as being bold or not, still
+							 * claim we did, so we swallow the space and don't reemit it. */
+							return 1;
 						}
 						else
 						{
 							ch->flags |= FZ_STEXT_BOLD;
+							/* Keep the later color */
+							merge_color(&ch->argb, color);
 							return 1;
 						}
 					}
@@ -597,6 +757,66 @@ check_for_fake_bold(fz_context *ctx, fz_stext_block *block, fz_font *font, int c
 	}
 
 	return 0;
+}
+
+static int
+plausible_bullet(int c)
+{
+	return (c == '*' ||
+		c == 0x00B7 || /* Middle Dot */
+		c == 0x2022 || /* Bullet */
+		c == 0x2023 || /* Triangular Bullet */
+		c == 0x2043 || /* Hyphen Bullet */
+		c == 0x204C || /* Back leftwards bullet */
+		c == 0x204D || /* Back rightwards bullet */
+		c == 0x2219 || /* Bullet operator */
+		c == 0x25C9 || /* Fisheye */
+		c == 0x25CB || /* White circle */
+		c == 0x25CF || /* Black circle */
+		c == 0x25D8 || /* Inverse Bullet */
+		c == 0x25E6 || /* White Bullet */
+		c == 0x2619 || /* Reversed Rotated Floral Heart Bullet / Fleuron */
+		c == 0x261a || /* Black left pointing index */
+		c == 0x261b || /* Black right pointing index */
+		c == 0x261c || /* White left pointing index */
+		c == 0x261d || /* White up pointing index */
+		c == 0x261e || /* White right pointing index */
+		c == 0x261f || /* White down pointing index */
+		c == 0x2765 || /* Rotated Heavy Heart Black Heart Bullet */
+		c == 0x2767 || /* Rotated Floral Heart Bullet / Fleuron */
+		c == 0x29BE || /* Circled White Bullet */
+		c == 0x29BF || /* Circled Bullet */
+		c == 0x2660 || /* Black Spade suit */
+		c == 0x2661 || /* White Heart suit */
+		c == 0x2662 || /* White Diamond suit */
+		c == 0x2663 || /* Black Club suit */
+		c == 0x2664 || /* White Spade suit */
+		c == 0x2665 || /* Black Heart suit */
+		c == 0x2666 || /* Black Diamond suit */
+		c == 0x2667 || /* White Clud suit */
+		c == 0x1F446 || /* WHITE UP POINTING BACKHAND INDEX */
+		c == 0x1F447 || /* WHITE DOWN POINTING BACKHAND INDEX */
+		c == 0x1F448 || /* WHITE LEFT POINTING BACKHAND INDEX */
+		c == 0x1F449 || /* WHITE RIGHT POINTING BACKHAND INDEX */
+		c == 0x1f597 || /* White down pointing left hand index */
+		c == 0x1F598 || /* SIDEWAYS WHITE LEFT POINTING INDEX */
+		c == 0x1F599 || /* SIDEWAYS WHITE RIGHT POINTING INDEX */
+		c == 0x1F59A || /* SIDEWAYS BLACK LEFT POINTING INDEX */
+		c == 0x1F59B || /* SIDEWAYS BLACK RIGHT POINTING INDEX */
+		c == 0x1F59C || /* BLACK LEFT POINTING BACKHAND INDEX */
+		c == 0x1F59D || /* BLACK RIGHT POINTING BACKHAND INDEX */
+		c == 0x1F59E || /* SIDEWAYS WHITE UP POINTING INDEX */
+		c == 0x1F59F || /* SIDEWAYS WHITE DOWN POINTING INDEX */
+		c == 0x1F5A0 || /* SIDEWAYS BLACK UP POINTING INDEX */
+		c == 0x1F5A1 || /* SIDEWAYS BLACK DOWN POINTING INDEX */
+		c == 0x1F5A2 || /* BLACK UP POINTING BACKHAND INDEX */
+		c == 0x1F5A3 || /* BLACK DOWN POINTING BACKHAND INDEX */
+		c == 0x1FBC1 || /* LEFT THIRD WHITE RIGHT POINTING INDEX */
+		c == 0x1FBC2 || /* MIDDLE THIRD WHITE RIGHT POINTING INDEX */
+		c == 0x1FBC3 || /* RIGHT THIRD WHITE RIGHT POINTING INDEX */
+		c == 0xFFFD || /* UNICODE_REPLACEMENT_CHARACTER */
+		(c >= '0' && c <= '9') ||
+		0);
 }
 
 static void
@@ -610,7 +830,7 @@ fz_add_stext_char_imp(fz_context *ctx, fz_stext_device *dev, fz_font *font, int 
 	int new_line = 1;
 	int add_space = 0;
 	fz_point dir, ndir, p, q;
-	float size;
+	float size, lag_size;
 	fz_point delta;
 	float spacing = 0;
 	float base_offset = 0;
@@ -634,6 +854,9 @@ fz_add_stext_char_imp(fz_context *ctx, fz_stext_device *dev, fz_font *font, int 
 	ndir = fz_normalize_vector(dir);
 
 	size = fz_matrix_expansion(trm);
+	/* lag_size is the minimum of the current chars size, and the previous chars
+	 * size. We use this when considering baseline deviations. */
+	lag_size = dev->lag_size > 0 ? fz_min(dev->lag_size, size) : size;
 
 	/* We need to identify where glyphs 'start' (p) and 'stop' (q).
 	 * Each glyph holds its 'start' position, and the next glyph in the
@@ -665,17 +888,19 @@ fz_add_stext_char_imp(fz_context *ctx, fz_stext_device *dev, fz_font *font, int 
 		q.y = trm.f;
 	}
 
+	//printf("%g,%g \"%c\" %g,%g\n", p.x, p.y, c, q.x, q.y);
+
 	if ((dev->opts.flags & FZ_STEXT_COLLECT_STYLES) != 0)
 	{
-		if (glyph == -1)
+		if (glyph < 0)
 		{
 			if (dev->last_was_fake_bold)
-				goto move_pen_and_exit;
+				return;
 		}
-		else if (check_for_fake_bold(ctx, page->first_block, font, c, p, size, flags))
+		else if (check_for_fake_bold(ctx, page->first_block, font, c, p, size, flags, dev->color))
 		{
 			dev->last_was_fake_bold = 1;
-			goto move_pen_and_exit;
+			return;
 		}
 		dev->last_was_fake_bold = 0;
 	}
@@ -686,10 +911,20 @@ fz_add_stext_char_imp(fz_context *ctx, fz_stext_device *dev, fz_font *font, int 
 		cur_block = NULL;
 	cur_line = cur_block ? cur_block->u.t.last_line : NULL;
 
-	if (cur_line && glyph < 0)
+	/* We use glyph == -2 to indicate the first no-glyph char from an actualtext. The position
+	 * is valid though, so we want to advance the pen for these. */
+
+	/* Don't advance pen or break lines for either no-glyph or marking non-spacing characters in a cluster */
+	if (cur_line && (glyph == -1 || ucdn_get_general_category(c) == UCDN_GENERAL_CATEGORY_MN))
 	{
-		/* Don't advance pen or break lines for no-glyph characters in a cluster */
-		add_char_to_line(ctx, page, cur_line, trm, font, size, c, (dev->flags & FZ_STEXT_ACCURATE_BBOXES) ? glyph : NON_ACCURATE_GLYPH, &dev->pen, &dev->pen, bidi, dev->color, 0, flags, dev->flags);
+		add_char_to_line(ctx, page, cur_line, trm, font, size, c, glyph, &dev->pen, &dev->pen, bidi, dev->color, 0, flags, dev->flags);
+		/* SumatraPDF: a cluster's base glyph can carry one of its marks from the
+		 * ActualText; the glyph still has its width */
+		if ((flags & STEXT_CLUSTER_CONT) && glyph >= 0 && adv > 0)
+		{
+			dev->lag_pen = p;
+			dev->pen = q;
+		}
 		dev->lastbidi = bidi;
 		dev->lastchar = c;
 		dev->lastline = cur_line;
@@ -709,8 +944,10 @@ fz_add_stext_char_imp(fz_context *ctx, fz_stext_device *dev, fz_font *font, int 
 		/* Largely supplanted by the check_for_fake_bold mechanism above,
 		 * but we leave this in for backward compatibility as it's cheap,
 		 * and works even when FZ_STEXT_COLLECT_STYLES is not set. */
-		dist = hypotf(q.x - dev->pen.x, q.y - dev->pen.y) / size;
-		if (dist < FAKE_BOLD_MAX_DIST && c == dev->lastchar)
+		dist = hypotf(p.x - dev->lag_pen.x, p.y - dev->lag_pen.y) / size;
+		/* This can trigger improperly for glyphs that come from actualtext
+		 * as they are frequently overlaid. Therefore rely on glyph >= 0. */
+		if (dist < FAKE_BOLD_MAX_DIST && c == dev->lastchar && glyph >= 0)
 			return;
 
 		/* Calculate how far we've moved since the last character. */
@@ -722,7 +959,7 @@ fz_add_stext_char_imp(fz_context *ctx, fz_stext_device *dev, fz_font *font, int 
 		 * baseline we are, together with how far along the baseline
 		 * we are from the expected position. */
 		spacing = (ndir.x * delta.x + ndir.y * delta.y) / size;
-		base_offset = (-ndir.y * delta.x + ndir.x * delta.y) / size;
+		base_offset = (-ndir.y * delta.x + ndir.x * delta.y) / lag_size;
 
 		/* Only a small amount off the baseline - we'll take this */
 		if (fabsf(base_offset) < BASE_MAX_DIST)
@@ -822,8 +1059,8 @@ fz_add_stext_char_imp(fz_context *ctx, fz_stext_device *dev, fz_font *font, int 
 		else if (fabsf(base_offset) <= PARAGRAPH_DIST)
 		{
 			/* Check indent to spot text-indent style paragraphs */
-			if (wmode == 0 && cur_line && dev->new_obj)
-				if ((p.x - dev->start.x) > 0.5f)
+			if (wmode == 0 && cur_line)
+				if ((p.x - dev->start.x) > 0.5f && !dev->maybe_bullet)
 					new_para = 1;
 			new_line = 1;
 		}
@@ -837,8 +1074,10 @@ fz_add_stext_char_imp(fz_context *ctx, fz_stext_device *dev, fz_font *font, int 
 	}
 
 	/* Start a new block (but only at the beginning of a text object) */
-	if (new_para || !cur_block)
+	/* OR, if we have pending lazy vectors, and we are about to start a new line) */
+	if (new_para || !cur_block || (dev->lazy_vectors != NULL && (new_line || !cur_line || force_new_line)))
 	{
+		flush_lazy_vectors(ctx, page, dev);
 		cur_block = add_text_block_to_page(ctx, page, dev->id);
 		cur_line = cur_block->u.t.last_line;
 	}
@@ -851,22 +1090,37 @@ fz_add_stext_char_imp(fz_context *ctx, fz_stext_device *dev, fz_font *font, int 
 	{
 		cur_line = add_line_to_block(ctx, page, cur_block, &ndir, wmode, bidi);
 		dev->start = p;
+		if (glyph == -2)
+			dev->maybe_bullet = 1;
+		else
+			dev->maybe_bullet = plausible_bullet(c);
 	}
 
+	/* Henceforth treat such non-glyphs in the usual way. */
+	if (glyph == -2)
+		glyph = -1;
+
 	/* Add synthetic space */
-	if (add_space && !(dev->flags & FZ_STEXT_INHIBIT_SPACES))
+	/* SumatraPDF: an RTL ActualText cluster starts at its mark glyph, offset from
+	 * the base letter, which looks like a word gap. Its real spaces are glyphs. */
+	if (add_space && !(dev->opts.flags & FZ_STEXT_IGNORE_ACTUALTEXT))
+	{
+		metatext_t *mt = find_actualtext(dev);
+		if (mt && mt->rtl)
+			add_space = 0;
+	}
+	if (c != ' ' && add_space && !(dev->flags & FZ_STEXT_INHIBIT_SPACES))
 		add_char_to_line(ctx, page, cur_line, trm, font, size, ' ', (dev->flags & FZ_STEXT_ACCURATE_BBOXES) ? NON_ACCURATE_GLYPH_ADDED_SPACE : NON_ACCURATE_GLYPH, &dev->pen, &p, bidi, dev->color, add_space, flags, dev->flags);
 
-	add_char_to_line(ctx, page, cur_line, trm, font, size, c, (dev->flags & FZ_STEXT_ACCURATE_BBOXES) ? glyph : NON_ACCURATE_GLYPH, &p, &q, bidi, dev->color, 0, flags, dev->flags);
+	add_char_to_line(ctx, page, cur_line, trm, font, size, c, glyph, &p, &q, bidi, dev->color, 0, flags, dev->flags);
 
-move_pen_and_exit:
 	dev->lastchar = c;
 	dev->lastbidi = bidi;
 	dev->lastline = cur_line;
 	dev->lag_pen = p;
+	dev->lag_size = size;
 	dev->pen = q;
 
-	dev->new_obj = 0;
 	dev->trm = trm;
 }
 
@@ -920,6 +1174,17 @@ fz_add_stext_char(fz_context *ctx,
 		case 0xFB06: /* st */
 			fz_add_stext_char_imp(ctx, dev, font, 's', glyph, trm, adv, wmode, bidi, force_new_line, flags);
 			fz_add_stext_char_imp(ctx, dev, font, 't', -1, trm, 0, wmode, bidi, 0, flags);
+			return;
+		}
+
+		/* alphabetic and arabic presentation forms */
+		if ((c >= 0xfb00 && c <= 0xfdff) || (c >= 0xfe70 && c <= 0xfefc))
+		{
+			uint32_t lig[18];
+			int i, n = ucdn_compat_decompose(c, lig);
+			fz_add_stext_char_imp(ctx, dev, font, lig[0], glyph, trm, adv, wmode, bidi, force_new_line, flags);
+			for (i = 1; i < n; ++i)
+				fz_add_stext_char_imp(ctx, dev, font, lig[i], -1, trm, 0, wmode, bidi, 0, flags);
 			return;
 		}
 	}
@@ -1060,10 +1325,13 @@ rune_index(const char *utf8, size_t idx)
 static void
 flush_actualtext(fz_context *ctx, fz_stext_device *dev, const char *actualtext, int i, int end)
 {
+	int glyph = -2;
+	metatext_t *mt = find_actualtext(dev);
+	int cont = (mt && mt->emitted) ? STEXT_CLUSTER_CONT : 0;
+
 	if (*actualtext == 0)
 		return;
 
-	/* SumatraPFD: https://github.com/sumatrapdfreader/sumatrapdf/issues/5280 */
 	if (!dev->last.valid)
 		return;
 
@@ -1081,14 +1349,18 @@ flush_actualtext(fz_context *ctx, fz_stext_device *dev, const char *actualtext, 
 
 		fz_add_stext_char(ctx, dev, dev->last.font,
 			rune,
-			-1,
+			glyph,
 			dev->last.trm,
 			0,
 			dev->last.wmode,
 			dev->last.bidi_level,
 			(i == 0) && (dev->flags & FZ_STEXT_PRESERVE_SPANS),
-			dev->last.flags);
+			dev->last.flags | cont);
 		i++;
+		if (mt)
+			mt->emitted = 1;
+
+		glyph = -1; /* -1 for all but first glyph in the actualtext run */
 	}
 }
 
@@ -1111,9 +1383,9 @@ do_extract_within_actualtext(fz_context *ctx, fz_stext_device *dev, fz_text_span
 
 	/* Now, we HOPE that the creator of a PDF will minimise the actual text
 	 * differences, so that we'll get:
-	 *   "Politicians <Actualtext="lie">fib</ActualText>, always."
+	 *   "Politicians <ActualText="lie">fib</ActualText>, always."
 	 * rather than:
-	 *   "<Actualtext="Politicians lie, always">Politicians fib, always.</ActualText>
+	 *   "<ActualText="Politicians lie, always">Politicians fib, always.</ActualText>
 	 * but experience with PDF files tells us that this won't always be the case.
 	 *
 	 * We try to minimise the actualtext section here, just in case.
@@ -1140,9 +1412,14 @@ do_extract_within_actualtext(fz_context *ctx, fz_stext_device *dev, fz_text_span
 		return;
 	}
 
-	/* We haven't consumed the whole string, so there must be runes left.
-	 * Shut coverity up. */
-	assert(z != 0);
+	/* SumatraPDF: the glyphs can spell the whole actualtext and go on; send the
+	 * rest as plain text rather than assert. */
+	if (z == 0)
+	{
+		do_extract(ctx, dev, span, ctm, start, span->len, flags);
+		mt->text[0] = 0;
+		return;
+	}
 
 	/* Spot a matching postfix. Can't send it til the end. */
 	for (end = span->len; end > start; end--)
@@ -1181,7 +1458,8 @@ do_extract_within_actualtext(fz_context *ctx, fz_stext_device *dev, fz_text_span
 		tm.e = item->x;
 		tm.f = item->y;
 		dev->last.trm = fz_concat(tm, ctm);
-		dev->last.bidi_level = span->bidi_level;
+		/* SumatraPDF: a mark glyph whose unicode is bogus ('B') must not split the RTL run */
+		dev->last.bidi_level = mt->rtl ? (span->bidi_level | 1) : span->bidi_level;
 		dev->last.wmode = span->wmode;
 		if (font != dev->last.font)
 		{
@@ -1205,7 +1483,9 @@ do_extract_within_actualtext(fz_context *ctx, fz_stext_device *dev, fz_text_span
 			dev->last.wmode,
 			dev->last.bidi_level,
 			(i == 0) && (dev->flags & FZ_STEXT_PRESERVE_SPANS),
-			flags);
+			flags | (mt->emitted ? STEXT_CLUSTER_CONT : 0));
+		if (rune > 0)
+			mt->emitted = 1;
 	}
 
 	/* If we haven't spotted a postfix by this point, then don't force ourselves to output
@@ -1219,9 +1499,17 @@ do_extract_within_actualtext(fz_context *ctx, fz_stext_device *dev, fz_text_span
 		return;
 	}
 
+	/* if this is the first text on the page, and the actual text suffix matches the entire
+	 * span text, then no font will have been set above, so set the last used font to the
+	 * span font since flush_actualtext() assumes that a font has been set.
+	 */
+	if (!dev->last.font)
+		dev->last.font = fz_keep_font(ctx, font);
+
 	/* We found a matching postfix. It seems likely that this is going to be the only
 	 * text object we get, so send any remaining actualtext now. */
-	flush_actualtext(ctx, dev, actualtext, i, i + strlen(actualtext) - (span->len - end));
+	/* SumatraPDF: count runes, not bytes, or a multi-byte postfix is sent twice */
+	flush_actualtext(ctx, dev, actualtext, i, i + fz_utflen(actualtext) - (span->len - end));
 
 	/* Send the postfix */
 	if (end != span->len)
@@ -1269,7 +1557,6 @@ fz_stext_fill_text(fz_context *ctx, fz_device *dev, const fz_text *text, fz_matr
 	if (text == tdev->lasttext && (tdev->opts.flags & FZ_STEXT_COLLECT_STYLES) == 0)
 		return;
 	tdev->color = hexrgba_from_color(ctx, colorspace, color, alpha);
-	tdev->new_obj = 1;
 	for (span = text->head; span; span = span->next)
 		fz_stext_extract(ctx, tdev, span, ctm, FZ_STEXT_FILLED);
 	fz_drop_text(ctx, tdev->lasttext);
@@ -1285,7 +1572,6 @@ fz_stext_stroke_text(fz_context *ctx, fz_device *dev, const fz_text *text, const
 	if (text == tdev->lasttext && (tdev->opts.flags & FZ_STEXT_COLLECT_STYLES) == 0)
 		return;
 	tdev->color = hexrgba_from_color(ctx, colorspace, color, alpha);
-	tdev->new_obj = 1;
 	for (span = text->head; span; span = span->next)
 		fz_stext_extract(ctx, tdev, span, ctm, FZ_STEXT_STROKED);
 	fz_drop_text(ctx, tdev->lasttext);
@@ -1300,7 +1586,6 @@ fz_stext_clip_text(fz_context *ctx, fz_device *dev, const fz_text *text, fz_matr
 	if (text == tdev->lasttext && (tdev->opts.flags & FZ_STEXT_COLLECT_STYLES) == 0)
 		return;
 	tdev->color = 0;
-	tdev->new_obj = 1;
 	for (span = text->head; span; span = span->next)
 		fz_stext_extract(ctx, tdev, span, ctm, FZ_STEXT_FILLED | FZ_STEXT_CLIPPED);
 	fz_drop_text(ctx, tdev->lasttext);
@@ -1315,7 +1600,6 @@ fz_stext_clip_stroke_text(fz_context *ctx, fz_device *dev, const fz_text *text, 
 	if (text == tdev->lasttext && (tdev->opts.flags & FZ_STEXT_COLLECT_STYLES) == 0)
 		return;
 	tdev->color = 0;
-	tdev->new_obj = 1;
 	for (span = text->head; span; span = span->next)
 		fz_stext_extract(ctx, tdev, span, ctm, FZ_STEXT_STROKED | FZ_STEXT_CLIPPED);
 	fz_drop_text(ctx, tdev->lasttext);
@@ -1330,11 +1614,28 @@ fz_stext_ignore_text(fz_context *ctx, fz_device *dev, const fz_text *text, fz_ma
 	if (text == tdev->lasttext && (tdev->opts.flags & FZ_STEXT_COLLECT_STYLES) == 0)
 		return;
 	tdev->color = 0;
-	tdev->new_obj = 1;
 	for (span = text->head; span; span = span->next)
 		fz_stext_extract(ctx, tdev, span, ctm, 0);
 	fz_drop_text(ctx, tdev->lasttext);
 	tdev->lasttext = fz_keep_text(ctx, text);
+}
+
+/* SumatraPDF: the first strong char decides: the right-to-left scripts against
+ * Latin, Greek and Cyrillic letters. */
+static int
+utf8_is_rtl(const char *s)
+{
+	while (*s)
+	{
+		int c;
+		s += fz_chartorune(&c, s);
+		if ((c >= 0x0590 && c <= 0x08ff) || (c >= 0xfb1d && c <= 0xfdff) || (c >= 0xfe70 && c <= 0xfeff) ||
+			(c >= 0x10800 && c <= 0x10fff) || (c >= 0x1e800 && c <= 0x1edff))
+			return 1;
+		if ((c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= 0xc0 && c <= 0x24f) || (c >= 0x370 && c <= 0x52f))
+			return 0;
+	}
+	return 0;
 }
 
 static void
@@ -1342,6 +1643,7 @@ fz_stext_begin_metatext(fz_context *ctx, fz_device *dev, fz_metatext meta, const
 {
 	fz_stext_device *tdev = (fz_stext_device*)dev;
 	metatext_t *mt = find_actualtext(tdev);
+	char *new_text = NULL;
 
 	if (mt != NULL && meta == FZ_METATEXT_ACTUALTEXT)
 		flush_actualtext(ctx, tdev, mt->text, 0, -1);
@@ -1349,13 +1651,24 @@ fz_stext_begin_metatext(fz_context *ctx, fz_device *dev, fz_metatext meta, const
 	if (meta == FZ_METATEXT_ACTUALTEXT)
 		tdev->last.valid = 0;
 
-	mt = fz_malloc_struct(ctx, metatext_t);
+	new_text = text ? fz_strdup(ctx, text) : NULL;
 
-	mt->prev = tdev->metatext;
-	tdev->metatext = mt;
-	mt->type = meta;
-	mt->text = text ? fz_strdup(ctx, text) : NULL;
-	mt->bounds = fz_empty_rect;
+	fz_try(ctx)
+	{
+		mt = fz_malloc_struct(ctx, metatext_t);
+
+		mt->prev = tdev->metatext;
+		tdev->metatext = mt;
+		mt->type = meta;
+		mt->text = new_text;
+		mt->bounds = fz_empty_rect;
+		mt->rtl = meta == FZ_METATEXT_ACTUALTEXT && new_text && utf8_is_rtl(new_text);
+	}
+	fz_catch(ctx)
+	{
+		fz_free(ctx, new_text);
+		fz_rethrow(ctx);
+	}
 }
 
 static void
@@ -1385,6 +1698,16 @@ fz_stext_end_metatext(fz_context *ctx, fz_device *dev)
 	if (!tdev->metatext)
 		return; /* Mismatched pop. Live with it. */
 
+	if (tdev->metatext->type == FZ_METATEXT_REFLOW_BREAK)
+	{
+		const char *sep = tdev->metatext->text;
+		if (sep && tdev->lastline)
+			tdev->lastline->flags |= *sep == '\n' ? FZ_STEXT_LINE_FLAGS_REFLOW_HARD :
+				*sep == ' ' ? FZ_STEXT_LINE_FLAGS_REFLOW_SPACE : FZ_STEXT_LINE_FLAGS_REFLOW_JOIN;
+		pop_metatext(ctx, tdev);
+		return;
+	}
+
 	if (tdev->metatext->type != FZ_METATEXT_ACTUALTEXT || (tdev->opts.flags & FZ_STEXT_IGNORE_ACTUALTEXT) != 0)
 	{
 		/* We only deal with ActualText here. Just pop anything else off,
@@ -1396,30 +1719,33 @@ fz_stext_end_metatext(fz_context *ctx, fz_device *dev)
 	/* If we have a 'last' text position, send the content after that. */
 	if (tdev->last.valid)
 	{
+		tdev->last.trm.e = tdev->pen.x;
+		tdev->last.trm.f = tdev->pen.y;
+
 		flush_actualtext(ctx, tdev, tdev->metatext->text, 0, -1);
 		pop_metatext(ctx, tdev);
 		tdev->last.valid = 0;
 		return;
 	}
 
-	/* If we have collected a rectangle for content that encloses the actual text,
-	 * send the content there. */
-	if (!fz_is_empty_rect(tdev->metatext->bounds))
+	/* Unless we have collected a rectangle for content that encloses the actual text,
+	 * we can't do anything. */
+	if (fz_is_empty_rect(tdev->metatext->bounds))
 	{
-		tdev->last.trm.a = tdev->metatext->bounds.x1 - tdev->metatext->bounds.x0;
-		tdev->last.trm.b = 0;
-		tdev->last.trm.c = 0;
-		tdev->last.trm.d = tdev->metatext->bounds.y1 - tdev->metatext->bounds.y0;
-		tdev->last.trm.e = tdev->metatext->bounds.x0;
-		tdev->last.trm.f = tdev->metatext->bounds.y0;
-	}
-	else
-	{
-		if ((dev->flags & (FZ_STEXT_CLIP | FZ_STEXT_CLIP_RECT)) == 0)
-		fz_warn(ctx, "Actualtext with no position. Text may be lost or mispositioned.");
+		if ((dev->flags & (FZ_STEXT_CLIP | FZ_STEXT_CLIP_RECT)) == 0 && tdev->metatext->text[0])
+			fz_warn(ctx, "ActualText with no position. Text may be lost or mispositioned.");
 		pop_metatext(ctx, tdev);
 		return;
 	}
+
+	/* We have a rectangle, so send the text to fill that. */
+	tdev->last.trm.a = tdev->metatext->bounds.x1 - tdev->metatext->bounds.x0;
+	tdev->last.trm.b = 0;
+	tdev->last.trm.c = 0;
+	tdev->last.trm.d = tdev->metatext->bounds.y0 - tdev->metatext->bounds.y1;
+	tdev->last.trm.e = tdev->metatext->bounds.x0;
+	tdev->last.trm.f = tdev->metatext->bounds.y1;
+	tdev->last.valid = 1;
 
 	fz_var(myfont);
 
@@ -1467,8 +1793,17 @@ fz_stext_fill_image(fz_context *ctx, fz_device *dev, fz_image *img, fz_matrix ct
 
 	/* If the alpha is less than 50% then it's probably a watermark or effect or something. Skip it. */
 	if (alpha >= 0.5f)
-		add_image_block_to_page(ctx, tdev->page, ctm, img, tdev->id);
-
+	{
+		fz_stext_block *block;
+		flush_lazy_vectors(ctx, tdev->page, tdev);
+		block = add_image_block_to_page(ctx, tdev->page, ctm, img, tdev->id);
+		if (tdev->opts.flags & FZ_STEXT_CLIP)
+		{
+			fz_rect clip = fz_device_current_scissor(ctx, dev);
+			clip = fz_intersect_rect(clip, tdev->page->mediabox);
+			block->bbox = fz_intersect_rect(block->bbox, clip);
+		}
+	}
 }
 
 static void
@@ -1529,7 +1864,7 @@ fz_stext_fill_shade(fz_context *ctx, fz_device *dev, fz_shade *shade, fz_matrix 
 		/* But we do still need to handle actualtext bounds. */
 		fz_rect *bounds = actualtext_bounds(tdev);
 		if (bounds)
-		*bounds = fz_union_rect(*bounds, fz_bound_shade(ctx, shade, ctm));
+			*bounds = fz_union_rect(*bounds, fz_bound_shade(ctx, shade, ctm));
 		return;
 	}
 
@@ -1556,8 +1891,17 @@ fixup_bboxes_and_bidi(fz_context *ctx, fz_stext_block *block)
 	for ( ; block != NULL; block = block->next)
 	{
 		if (block->type == FZ_STEXT_BLOCK_STRUCT)
+		{
 			if (block->u.s.down)
+			{
+				fz_stext_block *block2;
 				fixup_bboxes_and_bidi(ctx, block->u.s.down->first_block);
+				for (block2 = block->u.s.down->first_block; block2 != NULL; block2 = block2->next)
+				{
+					block->bbox = fz_union_rect(block->bbox, block2->bbox);
+				}
+			}
+		}
 		if (block->type != FZ_STEXT_BLOCK_TEXT)
 			continue;
 		for (line = block->u.t.first_line; line; line = line->next)
@@ -1576,6 +1920,8 @@ fixup_bboxes_and_bidi(fz_context *ctx, fz_stext_block *block)
 			block->bbox = fz_union_rect(block->bbox, line->bbox);
 			if (reorder)
 				reverse_bidi_line(line);
+			for (ch = line->first_char; ch; ch = ch->next)
+				ch->flags &= ~STEXT_CLUSTER_CONT;
 		}
 	}
 }
@@ -1723,9 +2069,11 @@ static int feq(float a,float b)
 	return a < EPSILON;
 }
 
-static void
+static int
 check_strikeout(fz_context *ctx, fz_stext_block *block, fz_point from, fz_point to, fz_point dir, float thickness)
 {
+	int style_flags = 0;
+
 	for ( ; block; block = block->next)
 	{
 		fz_stext_line *line;
@@ -1751,15 +2099,23 @@ check_strikeout(fz_context *ctx, fz_stext_block *block, fz_point from, fz_point 
 				float dx, dy, dot;
 				fz_rect ch_box;
 
-				/* If the thickness is more than a 1/4 of the size, it's a highlight, not a
-				 * line! */
-				if (ch->size < thickness*4)
-					continue;
-
 				ch_box = expanded_rect_from_quad(ch->quad, line->dir, ch->origin, ch->size);
 
 				if (!line_crosses_rect(from, to, ch_box))
 					continue;
+
+				/* If the thickness is more than a 1/4 of the size, it's a highlight, not a
+				 * line! */
+				if (ch->size < thickness*4)
+				{
+					/* Distinguish from a background fill */
+					if (thickness <= ch->size*1.5f)
+					{
+						ch->flags |= FZ_STEXT_HIGHLIGHT;
+						style_flags |= FZ_STEXT_VECTOR_IS_HIGHLIGHT;
+					}
+					continue;
+				}
 
 				/* Is this a strikeout or an underline? */
 
@@ -1774,12 +2130,20 @@ check_strikeout(fz_context *ctx, fz_stext_block *block, fz_point from, fz_point 
 				dot = dx * up.x + dy * up.y;
 
 				if (dot > 0 && dot <= 0.8f * ch->font->ascender * ch->size)
+				{
 					ch->flags |= FZ_STEXT_STRIKEOUT;
+					style_flags |= FZ_STEXT_VECTOR_IS_STRIKEOUT;
+				}
 				else
+				{
 					ch->flags |= FZ_STEXT_UNDERLINE;
+					style_flags |= FZ_STEXT_VECTOR_IS_UNDERLINE;
+				}
 			}
 		}
 	}
+
+	return style_flags;
 }
 
 static void
@@ -1793,11 +2157,14 @@ check_rects_for_strikeout(fz_context *ctx, fz_stext_device *tdev, fz_stext_page 
 		fz_point to = tdev->rects[i].to;
 		float thickness = tdev->rects[i].thickness;
 		fz_point dir;
+		int type;
 		dir.x = to.x - from.x;
 		dir.y = to.y - from.y;
 		dir = fz_normalize_vector(dir);
 
-		check_strikeout(ctx, page->first_block, from, to, dir, thickness);
+		type = check_strikeout(ctx, page->first_block, from, to, dir, thickness);
+		if (tdev->rects[i].blk)
+			tdev->rects[i].blk->u.v.flags |= type;
 	}
 }
 
@@ -1809,6 +2176,8 @@ fz_stext_close_device(fz_context *ctx, fz_device *dev)
 
 	if ((tdev->flags & FZ_STEXT_DEHYPHENATE) && fz_is_unicode_hyphen(tdev->lastchar) && tdev->lastline != NULL)
 		tdev->lastline->flags |= FZ_STEXT_LINE_FLAGS_JOINED;
+
+	flush_lazy_vectors(ctx, page, tdev);
 
 	fixup_bboxes_and_bidi(ctx, page->first_block);
 
@@ -1825,7 +2194,7 @@ fz_stext_close_device(fz_context *ctx, fz_device *dev)
 		fz_paragraph_break(ctx, page);
 
 	if (tdev->opts.flags & FZ_STEXT_TABLE_HUNT)
-		fz_table_hunt(ctx, page);
+		fz_table_hunt(ctx, page, NULL);
 }
 
 static void
@@ -1868,224 +2237,139 @@ val_is_rect(const char *val, fz_rect *rp)
 	return 1;
 }
 
+void fz_init_stext_options(fz_context *ctx, fz_stext_options *opts)
+{
+	memset(opts, 0, sizeof *opts);
+	fz_init_table_hunt_options(ctx, &opts->table_hunt_options);
+
+	opts->flags |= FZ_STEXT_CLIP;
+	opts->scale = 1;
+}
+
 fz_stext_options *
 fz_parse_stext_options(fz_context *ctx, fz_stext_options *opts, const char *string)
 {
-	const char *val;
-
-	memset(opts, 0, sizeof *opts);
-
-	/* when adding options, remember to update fz_stext_options_usage above */
-
-	if (fz_has_option(ctx, string, "preserve-ligatures", &val) && fz_option_eq(val, "yes"))
-		opts->flags |= FZ_STEXT_PRESERVE_LIGATURES;
-	if (fz_has_option(ctx, string, "preserve-whitespace", &val) && fz_option_eq(val, "yes"))
-		opts->flags |= FZ_STEXT_PRESERVE_WHITESPACE;
-	if (fz_has_option(ctx, string, "preserve-images", &val) && fz_option_eq(val, "yes"))
-		opts->flags |= FZ_STEXT_PRESERVE_IMAGES;
-	if (fz_has_option(ctx, string, "inhibit-spaces", &val) && fz_option_eq(val, "yes"))
-		opts->flags |= FZ_STEXT_INHIBIT_SPACES;
-	if (fz_has_option(ctx, string, "dehyphenate", &val) && fz_option_eq(val, "yes"))
-		opts->flags |= FZ_STEXT_DEHYPHENATE;
-	if (fz_has_option(ctx, string, "preserve-spans", &val) && fz_option_eq(val, "yes"))
-		opts->flags |= FZ_STEXT_PRESERVE_SPANS;
-	if (fz_has_option(ctx, string, "structured", &val) && fz_option_eq(val, "yes"))
-		opts->flags |= FZ_STEXT_COLLECT_STRUCTURE;
-	if (fz_has_option(ctx, string, "use-cid-for-unknown-unicode", &val) && fz_option_eq(val, "yes"))
-		opts->flags |= FZ_STEXT_USE_CID_FOR_UNKNOWN_UNICODE;
-	if (fz_has_option(ctx, string, "use-gid-for-unknown-unicode", &val) && fz_option_eq(val, "yes"))
-		opts->flags |= FZ_STEXT_USE_GID_FOR_UNKNOWN_UNICODE;
-	if (fz_has_option(ctx, string, "accurate-bboxes", &val) && fz_option_eq(val, "yes"))
-		opts->flags |= FZ_STEXT_ACCURATE_BBOXES;
-	if (fz_has_option(ctx, string, "vectors", &val) && fz_option_eq(val, "yes"))
-		opts->flags |= FZ_STEXT_COLLECT_VECTORS;
-	if (fz_has_option(ctx, string, "ignore-actualtext", & val) && fz_option_eq(val, "yes"))
-		opts->flags |= FZ_STEXT_IGNORE_ACTUALTEXT;
-	if (fz_has_option(ctx, string, "segment", &val) && fz_option_eq(val, "yes"))
-		opts->flags |= FZ_STEXT_SEGMENT;
-	if (fz_has_option(ctx, string, "paragraph-break", &val) && fz_option_eq(val, "yes"))
-		opts->flags |= FZ_STEXT_PARAGRAPH_BREAK;
-	if (fz_has_option(ctx, string, "table-hunt", &val) && fz_option_eq(val, "yes"))
-		opts->flags |= FZ_STEXT_TABLE_HUNT;
-	if (fz_has_option(ctx, string, "collect-styles", &val) && fz_option_eq(val, "yes"))
-		opts->flags |= FZ_STEXT_COLLECT_STYLES;
-	if (fz_has_option(ctx, string, "accurate-ascenders", &val) && fz_option_eq(val, "yes"))
-		opts->flags |= FZ_STEXT_ACCURATE_ASCENDERS;
-	if (fz_has_option(ctx, string, "accurate-side-bearings", &val) && fz_option_eq(val, "yes"))
-		opts->flags |= FZ_STEXT_ACCURATE_SIDE_BEARINGS;
-
-	opts->flags |= FZ_STEXT_CLIP;
-	if (fz_has_option(ctx, string, "mediabox-clip", &val))
+	fz_options *options = fz_new_options(ctx, string);
+	fz_try(ctx)
 	{
-		fz_warn(ctx, "The 'mediabox-clip' option has been deprecated. Use 'clip' instead.");
-		if (fz_option_eq(val, "no"))
-			opts->flags ^= FZ_STEXT_CLIP;
+		fz_init_stext_options(ctx, opts);
+		fz_apply_stext_options(ctx, opts, options);
+		fz_throw_on_unused_options(ctx, options, "stext");
 	}
-	if (fz_has_option(ctx, string, "clip", &val) && fz_option_eq(val, "no"))
-		opts->flags ^= FZ_STEXT_CLIP;
-	if (fz_has_option(ctx, string, "clip-rect", &val) && val_is_rect(val, &opts->clip))
-		opts->flags |= FZ_STEXT_CLIP_RECT;
-
-	opts->scale = 1;
-	if (fz_has_option(ctx, string, "resolution", &val))
-		opts->scale = fz_atof(val) / 96.0f; /* HTML base resolution is 96ppi */
-
+	fz_always(ctx)
+		fz_drop_options(ctx, options);
+	fz_catch(ctx)
+		fz_rethrow(ctx);
 	return opts;
 }
 
-typedef struct
-{
-	int fail;
-	int count;
-	fz_point corners[4];
-} is_rect_data;
+#define SETCLEARBOOL(A, B, C) \
+ (A) = (B) ? ((A) | (C)) : ((A) & ~(C))
 
-static void
-stash_point(is_rect_data *rd, float x, float y)
+void
+fz_apply_stext_options(fz_context *ctx, fz_stext_options *opts, fz_options *string)
 {
-	if (rd->count > 3)
+	const char *val;
+	float x;
+	int b;
+
+	/* when adding options, remember to update fz_stext_options_usage above */
+
+	if (fz_lookup_option_boolean(ctx, string, "preserve-ligatures", &b))
+		SETCLEARBOOL(opts->flags, b, FZ_STEXT_PRESERVE_LIGATURES);
+	if (fz_lookup_option_boolean(ctx, string, "preserve-whitespace", &b))
+		SETCLEARBOOL(opts->flags, b, FZ_STEXT_PRESERVE_WHITESPACE);
+	if (fz_lookup_option_boolean(ctx, string, "preserve-images", &b))
+		SETCLEARBOOL(opts->flags, b, FZ_STEXT_PRESERVE_IMAGES);
+	if (fz_lookup_option_boolean(ctx, string, "inhibit-spaces", &b))
+		SETCLEARBOOL(opts->flags, b, FZ_STEXT_INHIBIT_SPACES);
+	if (fz_lookup_option_boolean(ctx, string, "dehyphenate", &b))
+		SETCLEARBOOL(opts->flags, b, FZ_STEXT_DEHYPHENATE);
+	if (fz_lookup_option_boolean(ctx, string, "preserve-spans", &b))
+		SETCLEARBOOL(opts->flags, b, FZ_STEXT_PRESERVE_SPANS);
+	if (fz_lookup_option_boolean(ctx, string, "structured", &b))
+		SETCLEARBOOL(opts->flags, b, FZ_STEXT_COLLECT_STRUCTURE);
+	if (fz_lookup_option_boolean(ctx, string, "use-cid-for-unknown-unicode", &b))
+		SETCLEARBOOL(opts->flags, b, FZ_STEXT_USE_CID_FOR_UNKNOWN_UNICODE);
+	if (fz_lookup_option_boolean(ctx, string, "use-gid-for-unknown-unicode", &b))
+		SETCLEARBOOL(opts->flags, b, FZ_STEXT_USE_GID_FOR_UNKNOWN_UNICODE);
+	if (fz_lookup_option_boolean(ctx, string, "accurate-bboxes", &b))
+		SETCLEARBOOL(opts->flags, b, FZ_STEXT_ACCURATE_BBOXES);
+	if (fz_lookup_option_boolean(ctx, string, "vectors", &b))
+		SETCLEARBOOL(opts->flags, b, FZ_STEXT_COLLECT_VECTORS);
+	if (fz_lookup_option_boolean(ctx, string, "lazy-vectors", &b))
+		SETCLEARBOOL(opts->flags, b, FZ_STEXT_LAZY_VECTORS);
+	if (fz_lookup_option_boolean(ctx, string, "fuzzy-vectors", &b))
+		SETCLEARBOOL(opts->flags, b, FZ_STEXT_FUZZY_VECTORS);
+	if (fz_lookup_option_boolean(ctx, string, "ignore-actualtext", &b))
+		SETCLEARBOOL(opts->flags, b, FZ_STEXT_IGNORE_ACTUALTEXT);
+	if (fz_lookup_option_boolean(ctx, string, "segment", &b))
+		SETCLEARBOOL(opts->flags, b, FZ_STEXT_SEGMENT);
+	if (fz_lookup_option_boolean(ctx, string, "paragraph-break", &b))
+		SETCLEARBOOL(opts->flags, b, FZ_STEXT_PARAGRAPH_BREAK);
+	if (fz_lookup_option_boolean(ctx, string, "table-hunt", &b))
+		SETCLEARBOOL(opts->flags, b, FZ_STEXT_TABLE_HUNT);
+	if (fz_lookup_option_boolean(ctx, string, "collect-styles", &b))
+		SETCLEARBOOL(opts->flags, b, FZ_STEXT_COLLECT_STYLES);
+	if (fz_lookup_option_boolean(ctx, string, "accurate-ascenders", &b))
+		SETCLEARBOOL(opts->flags, b, FZ_STEXT_ACCURATE_ASCENDERS);
+	if (fz_lookup_option_boolean(ctx, string, "accurate-side-bearings", &b))
+		SETCLEARBOOL(opts->flags, b, FZ_STEXT_ACCURATE_SIDE_BEARINGS);
+
+	if (fz_lookup_option_boolean(ctx, string, "mediabox-clip", &b))
 	{
-		rd->fail = 1;
-		return;
+		fz_warn(ctx, "The 'mediabox-clip' option has been deprecated. Use 'clip' instead.");
+		SETCLEARBOOL(opts->flags, b, FZ_STEXT_CLIP);
 	}
+	if (fz_lookup_option_boolean(ctx, string, "clip", &b))
+		SETCLEARBOOL(opts->flags, b, FZ_STEXT_CLIP);
 
-	rd->corners[rd->count].x = x;
-	rd->corners[rd->count].y = y;
-	rd->count++;
+	if (fz_lookup_option(ctx, string, "clip-rect", &val) && val_is_rect(val, &opts->clip))
+		opts->flags |= FZ_STEXT_CLIP_RECT;
+
+	if (fz_lookup_option_float(ctx, string, "resolution", &x))
+		opts->scale = x / 96.0f; /* HTML base resolution is 96ppi */
+
+	fz_apply_table_hunt_options(ctx, &opts->table_hunt_options, string);
+
+	fz_validate_options(ctx, string, "stext");
 }
 
 static void
-is_rect_moveto(fz_context *ctx, void *arg, float x, float y)
-{
-	is_rect_data *rd = arg;
-	if (rd->fail)
-		return;
-
-	if (rd->count != 0)
-	{
-		rd->fail = 1;
-		return;
-	}
-	stash_point(rd, x, y);
-}
-
-static void
-is_rect_lineto(fz_context *ctx, void *arg, float x, float y)
-{
-	is_rect_data *rd = arg;
-	if (rd->fail)
-		return;
-
-	if (rd->count == 4 && rd->corners[0].x == x && rd->corners[1].y == y)
-		return;
-
-	stash_point(rd, x, y);
-}
-
-static void
-is_rect_curveto(fz_context *ctx, void *arg, float x1, float y1, float x2, float y2, float x3, float y3)
-{
-	is_rect_data *rd = arg;
-	rd->fail = 1;
-}
-
-static void
-is_rect_closepath(fz_context *ctx, void *arg)
-{
-	is_rect_data *rd = arg;
-	if (rd->fail)
-		return;
-	if (rd->count == 3)
-		stash_point(rd, rd->corners[0].x, rd->corners[0].y);
-	if (rd->count != 4)
-		rd->fail = 1;
-}
-
-static int
-is_path_rect(fz_context *ctx, const fz_path *path, fz_point *from, fz_point *to, float *thickness, fz_matrix ctm)
-{
-	float d01, d01x, d01y, d03, d03x, d03y, d32x, d32y;
-	is_rect_data rd = { 0 };
-	static const fz_path_walker walker =
-	{
-		is_rect_moveto, is_rect_lineto, is_rect_curveto, is_rect_closepath
-	};
-	int i;
-
-	fz_walk_path(ctx, path, &walker, &rd);
-
-	if (rd.fail)
-		return 0;
-
-	if (rd.count == 2)
-	{
-		stash_point(&rd, rd.corners[1].x, rd.corners[1].y);
-		stash_point(&rd, rd.corners[0].x, rd.corners[0].y);
-	}
-
-	for (i = 0 ; i < 4; i++)
-	{
-		fz_point p = fz_transform_point(rd.corners[i], ctm);
-
-		rd.corners[i].x = p.x;
-		rd.corners[i].y = p.y;
-	}
-
-	/* So we have a 4 cornered path. Hopefully something like:
-	 * 0---------1
-	 * |         |
-	 * 3---------2
-	 * but it might be:
-	 * 0---------3
-	 * |         |
-	 * 1---------2
-	*/
-	while (1)
-	{
-		d01x = rd.corners[1].x - rd.corners[0].x;
-		d01y = rd.corners[1].y - rd.corners[0].y;
-		d01 = d01x * d01x + d01y * d01y;
-		d03x = rd.corners[3].x - rd.corners[0].x;
-		d03y = rd.corners[3].y - rd.corners[0].y;
-		d03 = d03x * d03x + d03y * d03y;
-		if(d01 < d03)
-		{
-			/* We are the latter case. Transpose it. */
-			fz_point p = rd.corners[1];
-			rd.corners[1] = rd.corners[3];
-			rd.corners[3] = p;
-		}
-		else
-			break;
-	}
-	d32x = rd.corners[2].x - rd.corners[3].x;
-	d32y = rd.corners[2].y - rd.corners[3].y;
-
-	/* So d32x and d01x need to be the same for this to be a strikeout. */
-	if (!feq(d32x, d01x) || !feq(d32y, d01y))
-		return 0;
-
-	/* We are plausibly a rectangle. */
-	*thickness = sqrtf(d03x * d03x + d03y * d03y);
-
-	from->x = (rd.corners[0].x + rd.corners[3].x)/2;
-	from->y = (rd.corners[0].y + rd.corners[3].y)/2;
-	to->x = (rd.corners[1].x + rd.corners[2].x)/2;
-	to->y = (rd.corners[1].y + rd.corners[2].y)/2;
-
-	return 1;
-}
-
-static void
-check_for_strikeout(fz_context *ctx, fz_stext_device *tdev, fz_stext_page *page, const fz_path *path, fz_matrix ctm)
+check_for_strikeout(fz_context *ctx, fz_stext_device *tdev, fz_stext_page *page, fz_rect r, int argb, fz_stext_block *block)
 {
 	float thickness;
 	fz_point from, to;
+	int i, n = tdev->rect_len;
+	float w = r.x1 - r.x0;
+	float h = r.y1 - r.y0;
 
-	/* Is this path a thin rectangle (possibly rotated)? If so, then we need to
-	 * consider it as being a strikeout or underline. */
-	if (!is_path_rect(ctx, path, &from, &to, &thickness, ctm))
-		return;
+	/* We know the path is a rectangle, or we wouldn't be here. */
+	if (w >= h)
+	{
+		thickness = h;
+		from.x = r.x0;
+		to.x = r.x1;
+		from.y = to.y = (r.y0 + r.y1)/2;
+	}
+	else
+	{
+		thickness = w;
+		from.y = r.y0;
+		to.y = r.y1;
+		from.x = to.x = (r.x0 + r.x1)/2;
+	}
+
+	/* If we've already had a rectangle of the same colour that covers this region
+	 * then that was probably a cell background color, and this is probably a
+	 * text string background fill. This is not a highlight, or underline or
+	 * strikeout, so don't keep it. */
+	for (i = 0; i < n; i++)
+	{
+		rect_details *rct = &tdev->rects[i];
+		if (rct->argb == argb && fz_contains_rect(rct->rect, r))
+			return;
+	}
 
 	/* Add to the list of rects in the device. */
 	if (tdev->rect_len == tdev->rect_max)
@@ -2100,11 +2384,14 @@ check_for_strikeout(fz_context *ctx, fz_stext_device *tdev, fz_stext_page *page,
 	tdev->rects[tdev->rect_len].from = from;
 	tdev->rects[tdev->rect_len].to = to;
 	tdev->rects[tdev->rect_len].thickness = thickness;
+	tdev->rects[tdev->rect_len].rect = r;
+	tdev->rects[tdev->rect_len].argb = argb;
+	tdev->rects[tdev->rect_len].blk = block;
 	tdev->rect_len++;
 }
 
-static void
-add_vector(fz_context *ctx, fz_stext_page *page, fz_stext_device *tdev, fz_rect bbox, uint32_t flags, uint32_t argb, int id, float exp)
+static fz_stext_block *
+add_vector_imp(fz_context *ctx, fz_stext_page *page, fz_stext_device *tdev, fz_rect bbox, uint32_t flags, uint32_t argb, int id, float exp)
 {
 	fz_stext_block *b;
 
@@ -2121,14 +2408,142 @@ add_vector(fz_context *ctx, fz_stext_page *page, fz_stext_device *tdev, fz_rect 
 		fz_rect r = current_clip(ctx, tdev);
 		bbox = fz_intersect_rect(bbox, r);
 		if (!fz_is_valid_rect(bbox))
-			return;
+			return NULL;
 	}
 
-	b = add_block_to_page(ctx, page, FZ_STEXT_BLOCK_VECTOR, id);
+	/* Can we just add this one onto the previous one? */
+	/* Only if it's a small rectangle... */
+	if ((flags & FZ_STEXT_VECTOR_IS_RECTANGLE) && bbox.x1 - bbox.x0 <= 2 && bbox.y1 - bbox.y0 <= 2)
+	{
+		fz_stext_block *prev;
+		/* Find b = the previous block. */
+		if (tdev->flags & FZ_STEXT_LAZY_VECTORS)
+			b = tdev->lazy_vectors_tail;
+		else if (page->last_struct)
+			b = page->last_struct->last_block;
+		else
+			b = page->last_block;
+
+		if (b && b->type == FZ_STEXT_BLOCK_VECTOR && b->u.v.argb == argb && b->u.v.flags == flags)
+		{
+			/* Maybe we can join it? */
+			float fudge = 0.001f;
+			if (b->bbox.x0 == bbox.x0 && b->bbox.x1 == bbox.x1 && b->bbox.y1 + fudge >= bbox.y0 && b->bbox.y0 - fudge <= bbox.y1)
+			{
+				/* Stacks vertically. */
+				b->bbox.y0 = fz_min(b->bbox.y0, bbox.y0);
+				b->bbox.y1 = fz_max(b->bbox.y1, bbox.y1);
+				return b;
+			}
+			else if (b->bbox.y0 == bbox.y0 && b->bbox.y1 == bbox.y1 && b->bbox.x1 + fudge >= bbox.x0 && b->bbox.x0 - fudge <= bbox.x1)
+			{
+				/* Stacks horizontally. */
+				b->bbox.x0 = fz_min(b->bbox.x0, bbox.x0);
+				b->bbox.x1 = fz_max(b->bbox.x1, bbox.x1);
+				return b;
+			}
+
+			/* So, we can't add our new vector onto the previous one. But can we merge the 2 previous ones? */
+			/* The intent here is that we allow a set of vector 'blocks' to be merged together, perhaps:
+			 *    ABC
+			 * Then we allow another set to be merged together, perhaps DE:
+			 *    ABC
+			 *    DE
+			 * Then when we get another block that can't be merged into DE (perhaps F):
+			 *    ABC
+			 *    DE
+			 *    F
+			 * We'll consider ABC and DE for merging. Whatevever block that F ends up
+			 * in later (maybe FGH):
+			 *    ABC
+			 *    DE
+			 *    FGH
+			 * will be considered for merging later. We can always do this "exactly" (if the blocks
+			 * line up precisely), but to do this 'lossily', we guard it with 'FUZZY_VECTORS'.
+			 */
+			prev = b->prev;
+			while (prev && prev->type == FZ_STEXT_BLOCK_VECTOR && (prev->u.v.flags & FZ_STEXT_VECTOR_IS_RECTANGLE))
+			{
+				/* Lossless merging. */
+				if (prev->bbox.x0 == b->bbox.x0 && prev->bbox.x1 == b->bbox.x1 && prev->bbox.y1 + fudge >= b->bbox.y0 && prev->bbox.y0 - fudge <= b->bbox.y1)
+				{
+					/* Stacks exactly vertically. Very rarely hit. */
+					prev->bbox.y0 = fz_min(prev->bbox.y0, b->bbox.y0);
+					prev->bbox.y1 = fz_max(prev->bbox.y1, b->bbox.y1);
+					return prev;
+				}
+				else if (prev->bbox.y0 == b->bbox.y0 && prev->bbox.y1 == b->bbox.y1 && prev->bbox.x1 + fudge >= b->bbox.x0 && prev->bbox.x0 - fudge <= b->bbox.x1)
+				{
+					/* Stacks horizontally.  Very rarely hit. */
+					prev->bbox.x0 = fz_min(prev->bbox.x0, b->bbox.x0);
+					prev->bbox.x1 = fz_max(prev->bbox.x1, b->bbox.x1);
+					return prev;
+				}
+				if (tdev->flags & FZ_STEXT_FUZZY_VECTORS)
+				{
+					/* Be more forgiving in how we merge vectors */
+					/* We need to be careful not to merge together differently oriented borders for table cells.
+					 *        C
+					 *        |
+					 *        v
+					 *     +-----+-----+
+					 * A-> |     |     |
+					 *     +-----+-----+
+					 * B-> |     |     |
+					 *     +-----+-----+
+					 *
+					 * It'd be fine to merge borders A and B together, because it still signifies the same
+					 * edges. It would NOT be fine to merge A and C together, because we'd lose the sense
+					 * of them being borders, and just have a blob that covered the cell.
+					 * The fudge2 logic below should hopefully allow for this, as well as allowing us to
+					 * match blocks like:
+					 *    ABC
+					 *   DE FG
+					 *    HIJ
+					 *   KL MN
+					 *    OPQ
+					 */
+					float fudge2 = 2;
+					if ((fabsf(prev->bbox.x0 - b->bbox.x0) <= fudge2 || fabsf(prev->bbox.x1 - b->bbox.x1) <= fudge2) && prev->bbox.y1 + fudge >= b->bbox.y0 && prev->bbox.y0 - fudge <= b->bbox.y1)
+					{
+						/* Stacks vertically. */
+						goto join;
+					}
+					else if ((fabsf(prev->bbox.y0 - b->bbox.y0) <= fudge2 || fabsf(prev->bbox.y1 - b->bbox.y1) <= fudge2) && prev->bbox.x1 + fudge >= b->bbox.x0 && prev->bbox.x0 - fudge <= b->bbox.x1)
+					{
+						/* Stacks horizontally. */
+	join:
+						prev->bbox.x0 = fz_min(prev->bbox.x0, b->bbox.x0);
+						prev->bbox.x1 = fz_max(prev->bbox.x1, b->bbox.x1);
+						prev->bbox.y0 = fz_min(prev->bbox.y0, b->bbox.y0);
+						prev->bbox.y1 = fz_max(prev->bbox.y1, b->bbox.y1);
+						/* Unlink b (so, fiddle with b->prev, which is not necessarily prev!) */
+						b->prev->next = NULL;
+						if (tdev->flags & FZ_STEXT_LAZY_VECTORS)
+							tdev->lazy_vectors_tail = b->prev;
+						else if (page->last_struct)
+							page->last_struct->last_block = b->prev;
+						else
+							page->last_block = b->prev;
+						break;
+					}
+				}
+				/* Now, allow for looking further back. */
+				prev = prev->prev;
+			}
+		}
+	}
+
+	if (tdev->flags & FZ_STEXT_LAZY_VECTORS)
+		b = add_lazy_vector(ctx, page, tdev, id);
+	else
+		b = add_block_to_page(ctx, page, FZ_STEXT_BLOCK_VECTOR, id);
 
 	b->bbox = bbox;
 	b->u.v.flags = flags;
 	b->u.v.argb = argb;
+
+	return b;
 }
 
 typedef struct
@@ -2140,26 +2555,69 @@ typedef struct
 	fz_stext_page *page;
 	fz_rect seg_bounds;
 	fz_rect leftovers;
-	fz_rect pending;
 	int count;
 	fz_point p[5];
 	int id;
 	float exp;
+	fz_stext_block *prev_block;
+	const fz_stroke_state *stroke;
+	fz_stext_block *rect_block;
 } split_path_data;
 
 static void
-maybe_rect(fz_context *ctx, split_path_data *sp)
+add_vector(fz_context *ctx, split_path_data *sp, fz_rect bbox, uint32_t flags)
+{
+	fz_stext_block *b = NULL;
+
+	if (sp->stroke == NULL && fz_is_empty_rect(bbox))
+	{
+		/* If we're filling empty bounds, do nothing. */
+		return;
+	}
+	if (!fz_is_valid_rect(bbox))
+		return;
+
+	flags |= sp->flags;
+	if (sp->dev->flags & FZ_STEXT_COLLECT_VECTORS)
+	{
+		/* Try to add the vector (this may resolve to an amendement to an existing vector block),
+		 * or a new block, or even being dropped entirely if it's clipped away. */
+		b = add_vector_imp(ctx, sp->page, sp->dev, bbox, flags, sp->argb, sp->id, sp->exp);
+		if (b)
+		{
+			/* b is the block we just modified. If we have a previous block (and it's different to
+			 * b), then mark that as continuing. */
+			if (sp->prev_block && sp->prev_block != b)
+				sp->prev_block->u.v.flags |= FZ_STEXT_VECTOR_CONTINUES;
+			/* Remember b as being our previous block. */
+			sp->prev_block = b;
+		}
+	}
+
+	if ((sp->dev->flags & FZ_STEXT_COLLECT_STYLES) && (flags & FZ_STEXT_VECTOR_IS_RECTANGLE))
+		check_for_strikeout(ctx, sp->dev, sp->page, bbox, sp->argb, b);
+}
+
+/*
+	This is called whenever we finish a segment (either a new move, or a close, or
+	the end of the path). We check for the last segment (represented by sp->count, and
+	sp->p[0 to 4]) being a rectangle or not; if it is, we send it. If it isn't it goes
+	into leftovers.
+*/
+static void
+segment_finished(fz_context *ctx, split_path_data *sp)
 {
 	int rect = 0;
-	int i;
-	fz_rect leftovers;
+	fz_rect bounds = sp->seg_bounds;
+
+	sp->seg_bounds = fz_empty_rect;
 
 	if (sp->count >= 0)
 	{
 		if (sp->count == 3)
 		{
 			/* Allow for "moveto A, lineto B, lineto A, close" */
-			if (feq(sp->p[0].x, sp->p[2].x) || feq(sp->p[0].y, sp->p[2].y))
+			if (feq(sp->p[0].x, sp->p[2].x) && feq(sp->p[0].y, sp->p[2].y))
 				sp->count = 2;
 		}
 		if (sp->count == 2)
@@ -2176,27 +2634,22 @@ maybe_rect(fz_context *ctx, split_path_data *sp)
 		}
 		if (rect)
 		{
-			fz_rect bounds;
-
-			bounds.x0 = bounds.x1 = sp->p[0].x;
-			bounds.y0 = bounds.y1 = sp->p[0].y;
-			for (i = 1; i < sp->count; i++)
-				bounds = fz_include_point_in_rect(bounds, sp->p[i]);
-			if (fz_is_valid_rect(sp->pending))
-				add_vector(ctx, sp->page, sp->dev, sp->pending, sp->flags | FZ_STEXT_VECTOR_IS_RECTANGLE | FZ_STEXT_VECTOR_CONTINUES, sp->argb, sp->id, sp->exp);
-			sp->pending = bounds;
+			if (sp->stroke)
+				bounds = fz_expand_rect(bounds, sp->stroke->linewidth/2);
+			add_vector(ctx, sp, bounds, FZ_STEXT_VECTOR_IS_RECTANGLE);
 			return;
 		}
 	}
 
 	/* We aren't a rectangle! */
-	leftovers = sp->seg_bounds;
+	if (sp->stroke)
+		bounds = fz_adjust_rect_for_stroke(ctx, bounds, sp->stroke, fz_identity);
 
 	if (sp->dev->flags & (FZ_STEXT_CLIP_RECT | FZ_STEXT_CLIP))
-		leftovers = fz_intersect_rect(leftovers, current_clip(ctx, sp->dev));
+		bounds = fz_intersect_rect(bounds, current_clip(ctx, sp->dev));
 
-	if (fz_is_valid_rect(leftovers))
-		sp->leftovers = fz_union_rect(sp->leftovers, leftovers);
+	if (fz_is_valid_rect(bounds))
+		sp->leftovers = fz_union_rect(sp->leftovers, bounds);
 
 	/* Remember we're not a rect. */
 	sp->count = -1;
@@ -2208,7 +2661,7 @@ split_move(fz_context *ctx, void *arg, float x, float y)
 	split_path_data *sp = (split_path_data *)arg;
 	fz_point p = fz_transform_point_xy(x, y, sp->ctm);
 
-	maybe_rect(ctx, sp);
+	segment_finished(ctx, sp);
 	sp->p[0] = p;
 	sp->count = 1;
 	sp->seg_bounds.x0 = sp->seg_bounds.x1 = p.x;
@@ -2226,8 +2679,34 @@ split_line(fz_context *ctx, void *arg, float x, float y)
 	if (sp->count >= 0)
 	{
 		/* Check for lines to the same point. */
-		if (feq(sp->p[sp->count-1].x, p.x) && feq(sp->p[sp->count-1].y, p.y))
+		if (sp->count > 0 && feq(sp->p[sp->count-1].x, p.x) && feq(sp->p[sp->count-1].y, p.y))
 			return;
+
+		if (sp->count >= 2)
+		{
+			/* Allow for multiple monotonic points in a horizontal or vertical line,
+			 * such as seen in borders of tables where each column or row is written
+			 * individually. (e.g. move 0 0 line 100 0 line 200 0 line 300 0) */
+			if (feq(p.x, sp->p[sp->count-1].x) &&
+				feq(sp->p[sp->count-1].x, sp->p[sp->count-2].x) &&
+				((p.y <= sp->p[sp->count-1].y && sp->p[sp->count-1].y <= sp->p[sp->count-2].y) ||
+				(p.y >= sp->p[sp->count-1].y && sp->p[sp->count-1].y >= sp->p[sp->count-2].y)))
+			{
+				/*  y---->y---->y - Update the previous y */
+				sp->p[sp->count-1].y = p.y;
+				return;
+			}
+			else if (feq(p.y, sp->p[sp->count-1].y) &&
+				feq(sp->p[sp->count-1].y, sp->p[sp->count-2].y) &&
+				((p.x <= sp->p[sp->count-1].x && sp->p[sp->count-1].x <= sp->p[sp->count-2].x) ||
+				(p.x >= sp->p[sp->count-1].x && sp->p[sp->count-1].x >= sp->p[sp->count-2].x)))
+			{
+				/*  x---->x---->x - Remove the previous x */
+				sp->p[sp->count-1].x = p.x;
+				return;
+			}
+		}
+
 		/* If we're still maybe a rect, just record the point. */
 		if (sp->count < 4)
 		{
@@ -2261,15 +2740,15 @@ split_curve(fz_context *ctx, void *arg, float x1, float y1, float x2, float y2, 
 	sp->seg_bounds = fz_include_point_in_rect(sp->seg_bounds, fz_transform_point_xy(x3, y3, sp->ctm));
 
 	/* We can no longer be a rect. */
-		sp->count = -1;
-	}
+	sp->count = -1;
+}
 
 static void
 split_close(fz_context *ctx, void *arg)
 {
 	split_path_data *sp = (split_path_data *)arg;
 
-	maybe_rect(ctx, sp);
+	segment_finished(ctx, sp);
 	sp->count = 0;
 }
 
@@ -2283,12 +2762,12 @@ fz_path_walker split_path_rects =
 	split_close
 };
 
-static void
-add_vectors_from_path(fz_context *ctx, fz_stext_page *page, fz_stext_device *tdev, const fz_path *path, fz_matrix ctm, fz_colorspace *cs, const float *color, float alpha, fz_color_params cp, int stroke, float exp)
+static fz_stext_block *
+add_vectors_from_path(fz_context *ctx, fz_stext_page *page, fz_stext_device *tdev, const fz_path *path, fz_matrix ctm, fz_colorspace *cs, const float *color, float alpha, fz_color_params cp, const fz_stroke_state *stroke, float exp)
 {
-	int have_leftovers;
 	split_path_data sp;
 	int id = tdev->id;
+	int trailing_moves_acceptable = (stroke == NULL || stroke->end_cap != FZ_LINECAP_ROUND);
 
 	sp.dev = tdev;
 	sp.ctm = ctm;
@@ -2298,19 +2777,41 @@ add_vectors_from_path(fz_context *ctx, fz_stext_page *page, fz_stext_device *tde
 	sp.count = 0;
 	sp.leftovers = fz_empty_rect;
 	sp.seg_bounds = fz_empty_rect;
-	sp.pending = fz_empty_rect;
 	sp.id = id;
 	sp.exp = exp;
+	sp.prev_block = NULL;
+	sp.stroke = stroke;
 	fz_walk_path(ctx, path, &split_path_rects, &sp);
 
-	have_leftovers = fz_is_valid_rect(sp.leftovers);
+	if (trailing_moves_acceptable && sp.count == 1)
+	{
+		/* The last thing was a move, in a circumstance where it can't
+		 * make any difference. For instance:
+		 *
+		 *  0 0 100 100 re
+		 *  2000 800 m
+		 *  f
+		 *
+		 * or
+		 *
+		 *  0 0 100 100 re
+		 *  2000 800 m
+		 *  S   (when we aren't using a round endcap)
+		 *
+		 * Just drop it. */
+	}
+	else
+		segment_finished(ctx, &sp);
 
-	maybe_rect(ctx, &sp);
+	/* And flush any leftovers (not a rect - by construction!) */
+	if (!fz_is_empty_rect(sp.leftovers))
+	{
+		if (sp.stroke)
+			sp.leftovers = fz_adjust_rect_for_stroke(ctx, sp.leftovers, sp.stroke, fz_identity);
+		add_vector(ctx, &sp, sp.leftovers, 0);
+	}
 
-	if (fz_is_valid_rect(sp.pending))
-		add_vector(ctx, page, sp.dev, sp.pending, sp.flags | FZ_STEXT_VECTOR_IS_RECTANGLE | (have_leftovers ? FZ_STEXT_VECTOR_CONTINUES : 0), sp.argb, id, exp);
-	if (have_leftovers)
-		add_vector(ctx, page, sp.dev, sp.leftovers, sp.flags, sp.argb, id, exp);
+	return sp.rect_block;
 }
 
 static void
@@ -2325,11 +2826,8 @@ fz_stext_fill_path(fz_context *ctx, fz_device *dev, const fz_path *path, int eve
 	if (bounds != NULL)
 		*bounds = fz_union_rect(*bounds, path_bounds);
 
-	if (tdev->flags & FZ_STEXT_COLLECT_STYLES)
-		check_for_strikeout(ctx, tdev, page, path, ctm);
-
-	if (tdev->flags & FZ_STEXT_COLLECT_VECTORS)
-		add_vectors_from_path(ctx, page, tdev, path, ctm, cs, color, alpha, cp, 0, 0);
+	if (tdev->flags & (FZ_STEXT_COLLECT_VECTORS | FZ_STEXT_COLLECT_STYLES))
+		add_vectors_from_path(ctx, page, tdev, path, ctm, cs, color, alpha, cp, NULL, 0);
 }
 
 static void
@@ -2345,11 +2843,8 @@ fz_stext_stroke_path(fz_context *ctx, fz_device *dev, const fz_path *path, const
 	if (bounds != NULL)
 		*bounds = fz_union_rect(*bounds, path_bounds);
 
-	if (tdev->flags & FZ_STEXT_COLLECT_STYLES)
-		check_for_strikeout(ctx, tdev, page, path, ctm);
-
-	if (tdev->flags & FZ_STEXT_COLLECT_VECTORS)
-		add_vectors_from_path(ctx, page, tdev, path, ctm, cs, color, alpha, cp, 1, exp);
+	if (tdev->flags & (FZ_STEXT_COLLECT_VECTORS | FZ_STEXT_COLLECT_STYLES))
+		add_vectors_from_path(ctx, page, tdev, path, ctm, cs, color, alpha, cp, ss, exp);
 }
 
 static void
@@ -2617,6 +3112,8 @@ fz_new_stext_device_for_page(fz_context *ctx, fz_stext_page *page, const fz_stex
 	dev->last_was_fake_bold = 1;
 	if (opts)
 		dev->opts = *opts;
+
+	dev->super.hints |= FZ_WANT_REFLOW_BREAKS;
 
 	/* If we are ignoring images, then it'd be nice to skip the decode costs. BUT we still need them to tell
 	 * us the bounds for ActualText, so we can only actually skip them if we are ignoring actualtext too. */

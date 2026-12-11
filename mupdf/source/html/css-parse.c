@@ -187,9 +187,26 @@ static fz_css_condition *fz_new_css_condition(fz_context *ctx, fz_pool *pool, in
 	return cond;
 }
 
+/* SumatraPDF: properties added without regenerating css-properties.h with gperf */
+static struct css_property_info css_extra_properties[] = {
+	{ "transform", PRO_TRANSFORM },
+	{ "transform-origin", PRO_TRANSFORM_ORIGIN },
+};
+
+static struct css_property_info *css_extra_property_lookup(const char *name)
+{
+	size_t i;
+	for (i = 0; i < nelem(css_extra_properties); ++i)
+		if (!strcmp(css_extra_properties[i].name, name))
+			return &css_extra_properties[i];
+	return NULL;
+}
+
 static fz_css_property *fz_new_css_property(fz_context *ctx, fz_pool *pool, const char *name, fz_css_value *value, int spec)
 {
 	struct css_property_info *info = css_property_lookup(name, strlen(name));
+	if (!info)
+		info = css_extra_property_lookup(name);
 	if (info)
 	{
 		fz_css_property *prop = fz_pool_alloc(ctx, pool, sizeof *prop);
@@ -268,6 +285,19 @@ static int isnmchar(int c)
 {
 	return c == '\\' || c == '_' || (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') ||
 		(c >= '0' && c <= '9') || c == '-' || (c >= 128 && c <= UCS_MAX);
+}
+
+static int ishexchar(int c)
+{
+	return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F');
+}
+
+static int fromhexchar(int c)
+{
+	if (c >= '0' && c <= '9') return c - '0';
+	if (c >= 'a' && c <= 'f') return c - 'a' + 0xA;
+	if (c >= 'A' && c <= 'F') return c - 'A' + 0xA;
+	return 0;
 }
 
 static void css_push_char(struct lexbuf *buf, int c)
@@ -368,6 +398,19 @@ static int css_lex_hash(struct lexbuf *buf)
 	return CSS_HASH;
 }
 
+static int css_lex_unicode_escape(struct lexbuf *buf)
+{
+	int rune = 0;
+	while (ishexchar(buf->c))
+	{
+		rune = rune * 16 + fromhexchar(buf->c);
+		css_lex_next(buf);
+	}
+	if (buf->c == ' ')
+		css_lex_next(buf);
+	return rune;
+}
+
 static int css_lex_string(struct lexbuf *buf, int q)
 {
 	while (buf->c && buf->c != q)
@@ -386,6 +429,8 @@ static int css_lex_string(struct lexbuf *buf, int q)
 				/* line continuation */ ;
 			else if (css_lex_accept(buf, '\r'))
 				css_lex_accept(buf, '\n');
+			else if (ishexchar(buf->c))
+				css_push_char(buf, css_lex_unicode_escape(buf));
 			else
 			{
 				css_push_char(buf, buf->c);
@@ -1007,16 +1052,16 @@ static fz_css_rule *parse_at_page(struct lexbuf *buf)
 
 	fz_try(buf->ctx)
 	{
-	white(buf);
-	if (accept(buf, ':'))
-	{
-		expect(buf, CSS_KEYWORD);
 		white(buf);
-	}
-	expect(buf, '{');
-	p = parse_declaration_list(buf);
-	expect(buf, '}');
-	white(buf);
+		if (accept(buf, ':'))
+		{
+			expect(buf, CSS_KEYWORD);
+			white(buf);
+		}
+		expect(buf, '{');
+		p = parse_declaration_list(buf);
+		expect(buf, '}');
+		white(buf);
 	}
 	fz_catch(buf->ctx)
 	{
@@ -1035,11 +1080,11 @@ static fz_css_rule *parse_at_font_face(struct lexbuf *buf)
 
 	fz_try(buf->ctx)
 	{
-	white(buf);
-	expect(buf, '{');
-	p = parse_declaration_list(buf);
-	expect(buf, '}');
-	white(buf);
+		white(buf);
+		expect(buf, '{');
+		p = parse_declaration_list(buf);
+		expect(buf, '}');
+		white(buf);
 	}
 	fz_catch(buf->ctx)
 	{
@@ -1111,8 +1156,8 @@ static fz_css_rule *parse_stylesheet(struct lexbuf *buf, fz_css_rule *chain)
 				if (x)
 				{
 					rule = *nextp = x;
-				nextp = &rule->next;
-			}
+					nextp = &rule->next;
+				}
 			}
 			else if (buf->lookahead == CSS_KEYWORD && !strcmp(buf->string, "font-face"))
 			{
@@ -1121,8 +1166,8 @@ static fz_css_rule *parse_stylesheet(struct lexbuf *buf, fz_css_rule *chain)
 				if (x)
 				{
 					rule = *nextp = x;
-				nextp = &rule->next;
-			}
+					nextp = &rule->next;
+				}
 			}
 			else
 			{
@@ -1151,6 +1196,9 @@ const char *fz_css_property_name(int key)
 	for (i = 0; i < nelem(css_property_list); ++i)
 		if (*css_property_list[i].name && css_property_list[i].key == key)
 			name = css_property_list[i].name;
+	for (i = 0; i < nelem(css_extra_properties); ++i)
+		if (css_extra_properties[i].key == key)
+			name = css_extra_properties[i].name;
 	return name;
 }
 
@@ -1165,7 +1213,22 @@ fz_css_property *fz_parse_css_properties(fz_context *ctx, fz_pool *pool, const c
 void fz_parse_css(fz_context *ctx, fz_css *css, const char *source, const char *file)
 {
 	struct lexbuf buf;
+	/* SumatraPDF: remember where the existing rules end so the ones parsed
+	 * from the user stylesheet can be marked (see fz_css_rule_s.user) */
+	int is_user = !strcmp(file, "<user>");
+	fz_css_rule *tail = is_user ? css->rule : NULL;
+	if (tail)
+		while (tail->next)
+			tail = tail->next;
+
 	css_lex_init(ctx, &buf, css->pool, source, file);
 	next(&buf);
 	css->rule = parse_stylesheet(&buf, css->rule);
+
+	if (is_user)
+	{
+		fz_css_rule *rule = tail ? tail->next : css->rule;
+		for (; rule; rule = rule->next)
+			rule->user = 1;
+	}
 }

@@ -102,7 +102,12 @@ typedef struct
 /* SumatraPDF: opening multiple PDF files with jpx imags will crash because different
  * threads will clobber opj_secret. Locking is not good enough
 */
-__declspec(thread) static fz_context *fz_opj_secret = NULL;
+#if defined(_MSC_VER)
+#define FZ_THREAD_LOCAL __declspec(thread)
+#else
+#define FZ_THREAD_LOCAL __thread
+#endif
+static FZ_THREAD_LOCAL fz_context *fz_opj_secret = NULL;
 
 static void set_opj_context(fz_context *ctx)
 {
@@ -472,13 +477,13 @@ jpx_read_image(fz_context *ctx, fz_jpxd *state, const unsigned char *data, size_
 
 	if (!onlymeta)
 	{
-	if (!opj_decode(codec, stream, jpx))
-	{
-		opj_stream_destroy(stream);
-		opj_destroy_codec(codec);
-		opj_image_destroy(jpx);
-		fz_throw(ctx, FZ_ERROR_LIBRARY, "Failed to decode JPX image");
-	}
+		if (!opj_decode(codec, stream, jpx))
+		{
+			opj_stream_destroy(stream);
+			opj_destroy_codec(codec);
+			opj_image_destroy(jpx);
+			fz_throw(ctx, FZ_ERROR_LIBRARY, "Failed to decode JPX image");
+		}
 	}
 
 	opj_stream_destroy(stream);
@@ -538,13 +543,13 @@ jpx_read_image(fz_context *ctx, fz_jpxd *state, const unsigned char *data, size_
 	if (!onlymeta)
 	{
 		for (k = 0; k < numcomps; ++k)
-	{
-		if (!jpx->comps[k].data)
 		{
-			opj_image_destroy(jpx);
-			fz_throw(ctx, FZ_ERROR_FORMAT, "image components are missing data");
+			if (!jpx->comps[k].data)
+			{
+				opj_image_destroy(jpx);
+				fz_throw(ctx, FZ_ERROR_FORMAT, "image components are missing data");
+			}
 		}
-	}
 	}
 
 	w = state->width = jpx->x1 - jpx->x0;

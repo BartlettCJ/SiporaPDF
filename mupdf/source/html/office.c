@@ -1,4 +1,4 @@
-// Copyright (C) 2023-2025 Artifex Software, Inc.
+// Copyright (C) 2023-2026 Artifex Software, Inc.
 //
 // This file is part of MuPDF.
 //
@@ -22,6 +22,8 @@
 
 #include "mupdf/fitz.h"
 #include "html-imp.h"
+
+#include <limits.h>
 
 #undef DEBUG_OFFICE_TO_HTML
 
@@ -65,6 +67,7 @@ typedef struct
 	int shared_string_len;
 	char **shared_strings;
 
+	int footnotes_len;
 	int footnotes_max;
 	char **footnotes;
 
@@ -177,7 +180,7 @@ show_footnote(fz_context *ctx, fz_xml *v, doc_info *info)
 {
 	int n = fz_atoi(fz_xml_att(v, "w:id"));
 
-	if (n < 0 || n >= info->footnotes_max)
+	if (n < 0 || n >= info->footnotes_len)
 		return;
 
 	if (info->footnotes[n] == NULL ||
@@ -511,6 +514,11 @@ show_shared_string(fz_context *ctx, fz_xml *v, doc_info *info)
 	doc_escape(ctx, info->out, info->shared_strings[n]);
 }
 
+/* Google docs maxes columns out at ZZZ = 18278.
+ * Excel (and similar) max out at XFD = 16384.
+ */
+#define MAX_GOOGLE_DOC_COLUMN 18278
+
 static int
 col_from_label(const char *label)
 {
@@ -533,6 +541,8 @@ col_from_label(const char *label)
 	do
 	{
 		col = 26 * col + (*label++) - 'A' + base;
+		if (col > MAX_GOOGLE_DOC_COLUMN)
+			return 0;
 		base += len;
 		len *= 26;
 	}
@@ -945,6 +955,7 @@ load_footnotes(fz_context *ctx, fz_archive *arch, fz_xml *rels, doc_info *info, 
 	char *resolved = NULL;
 	fz_xml *xml = NULL;
 	char *str = NULL;
+	int i;
 
 	fz_var(xml);
 	fz_var(str);
@@ -970,18 +981,25 @@ load_footnotes(fz_context *ctx, fz_archive *arch, fz_xml *rels, doc_info *info, 
 			{
 				if (n >= info->footnotes_max)
 				{
-					int max = info->footnotes_max;
-					int newmax = max ? max * 2 : 1024;
-					char **arr;
+					int newmax = info->footnotes_max ? info->footnotes_max : 1024;
+					while (n >= newmax)
+					{
+						newmax = newmax * 2;
+						if (newmax < info->footnotes_max) // check for integer overflow
+							newmax = INT_MAX;
+					}
+
 					if (newmax < n)
-						newmax = n+1;
-					arr = fz_realloc(ctx, info->footnotes, sizeof(*arr) * newmax);
-					memset(&arr[max], 0, sizeof(*arr) * (newmax - max));
-					info->footnotes = arr;
+						fz_throw(ctx, FZ_ERROR_LIMIT, "integer overflow when extending array");
+
+					info->footnotes = fz_realloc_array(ctx, info->footnotes, newmax, char*);
+					for (i = info->footnotes_max; i < newmax; ++i)
+						info->footnotes[i] = NULL;
 					info->footnotes_max = newmax;
 				}
 
 				info->footnotes[n] = str;
+				info->footnotes_len = n + 1;
 				str = NULL;
 			}
 			pos = fz_xml_find_next_dfs(pos, "footnote", NULL, NULL);
@@ -1115,7 +1133,7 @@ process_office_document_properties(fz_context *ctx, fz_archive *arch, const char
 }
 
 static fz_buffer *
-fz_office_to_html(fz_context *ctx, fz_html_font_set *set, fz_buffer *buffer_in, fz_archive *dir, const char *user_css, fz_office_to_html_opts *opts)
+fz_office_to_html(fz_context *ctx, fz_html_font_set *set, fz_buffer *buffer_in, fz_archive *dir, fz_office_to_html_opts *opts)
 {
 	fz_stream *stream = NULL;
 	fz_archive *archive = NULL;
@@ -1205,10 +1223,11 @@ fz_office_to_html(fz_context *ctx, fz_html_font_set *set, fz_buffer *buffer_in, 
 		for (i = 0; i < info.shared_string_len; ++i)
 			fz_free(ctx, info.shared_strings[i]);
 		fz_free(ctx, info.shared_strings);
-		for (i = 0; i < info.footnotes_max; ++i)
+		for (i = 0; i < info.footnotes_len; ++i)
 			fz_free(ctx, info.footnotes[i]);
 		fz_free(ctx, info.footnotes);
 		fz_drop_output(ctx, info.out);
+		fz_free(ctx, info.label);
 		fz_drop_archive(ctx, archive);
 		fz_drop_stream(ctx, stream);
 	}
@@ -1233,18 +1252,19 @@ fz_office_to_html(fz_context *ctx, fz_html_font_set *set, fz_buffer *buffer_in, 
 /* Office document handler */
 
 static fz_buffer *
-office_to_html(fz_context *ctx, fz_html_font_set *set, fz_buffer *buf, fz_archive *zip, const char *user_css)
+office_to_html(fz_context *ctx, fz_html_font_set *set, fz_buffer *buf, fz_archive *zip)
 {
 	fz_office_to_html_opts opts = { 0 };
 
-	return fz_office_to_html(ctx, set, buf, zip, user_css, &opts);
+	return fz_office_to_html(ctx, set, buf, zip, &opts);
 }
 
 static const fz_htdoc_format_t fz_htdoc_office =
 {
 	"Office document",
 	office_to_html,
-	0, 1, 0
+	0, 1,
+	FZ_HTML_FLAVOR_DEFAULT
 };
 
 static fz_document *

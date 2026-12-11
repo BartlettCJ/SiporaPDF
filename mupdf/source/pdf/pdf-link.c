@@ -1,4 +1,4 @@
-// Copyright (C) 2004-2024 Artifex Software, Inc.
+// Copyright (C) 2004-2026 Artifex Software, Inc.
 //
 // This file is part of MuPDF.
 //
@@ -124,28 +124,41 @@ populate_destination(fz_context *ctx, pdf_document *doc, pdf_obj *dest, int is_r
 	case FZ_LINK_DEST_FIT:
 	case FZ_LINK_DEST_FIT_B:
 		break;
+	/* SumatraPDF: on a page rotated by 90 or 270 degrees (ctm.a == ctm.d == 0)
+	 * the page's x is the device's y and its y the device's x. A coordinate
+	 * the destination leaves out (null) must drop the device coordinate it
+	 * maps to, not the one on the same-named axis. FitH's top is then a device
+	 * x, where a FitH has no use for one, so it is dropped (the page top). */
 	case FZ_LINK_DEST_FIT_H:
 	case FZ_LINK_DEST_FIT_BH:
 		p = fz_transform_point_xy(0, arg1v, ctm);
-		destination->y = arg1 ? p.y : NAN;
+		destination->y = arg1 && !(ctm.a == 0 && ctm.d == 0) ? p.y : NAN;
 		break;
 	case FZ_LINK_DEST_FIT_V:
 	case FZ_LINK_DEST_FIT_BV:
 		p = fz_transform_point_xy(arg1v, 0, ctm);
-		destination->x = arg1 ? p.x : NAN;
+		destination->x = arg1 && !(ctm.a == 0 && ctm.d == 0) ? p.x : NAN;
 		break;
 	case FZ_LINK_DEST_XYZ:
 		p = fz_transform_point_xy(arg1v, arg2v, ctm);
-		destination->x = arg1 ? p.x : NAN;
-		destination->y = arg2 ? p.y : NAN;
-		destination->zoom = arg3 ? (arg3v > 0 ? (arg3v * 100) : 100) : NAN;
+		if (ctm.a == 0 && ctm.d == 0)
+		{
+			destination->x = arg2 ? p.x : NAN;
+			destination->y = arg1 ? p.y : NAN;
+		}
+		else
+		{
+			destination->x = arg1 ? p.x : NAN;
+			destination->y = arg2 ? p.y : NAN;
+		}
+		destination->zoom = arg3 ? (arg3v > 0 ? (arg3v * 100) : NAN) : NAN;
 		break;
 	case FZ_LINK_DEST_FIT_R:
 		rect.x0 = arg1v;
 		rect.y0 = arg2v;
 		rect.x1 = arg3v;
 		rect.y1 = arg4v;
-		fz_transform_rect(rect, ctm);
+		rect = fz_transform_rect(rect, ctm);
 		destination->x = fz_min(rect.x0, rect.x1);
 		destination->y = fz_min(rect.y0, rect.y1);
 		destination->w = fz_abs(rect.x1 - rect.x0);
@@ -265,17 +278,17 @@ get_file_stream_and_name(fz_context *ctx, pdf_obj *fs, pdf_obj **namep)
 	 * spec, but we'd rather find the embedded file than
 	 * not. */
 	if (any_name && !file)
-{
+	{
 		name = any_name;
 		file = pdf_dict_get(ctx, ef, PDF_NAME(UF));
 		if (file == NULL)
-		file = pdf_dict_get(ctx, ef, PDF_NAME(F));
+			file = pdf_dict_get(ctx, ef, PDF_NAME(F));
 		if (file == NULL)
-		file = pdf_dict_get(ctx, ef, PDF_NAME(Unix));
+			file = pdf_dict_get(ctx, ef, PDF_NAME(Unix));
 		if (file == NULL)
-		file = pdf_dict_get(ctx, ef, PDF_NAME(DOS));
+			file = pdf_dict_get(ctx, ef, PDF_NAME(DOS));
 		if (file == NULL)
-		file = pdf_dict_get(ctx, ef, PDF_NAME(Mac));
+			file = pdf_dict_get(ctx, ef, PDF_NAME(Mac));
 	}
 
 	if (namep)
@@ -315,7 +328,8 @@ pdf_is_filespec(fz_context *ctx, pdf_obj *fs)
 	pdf_obj *name;
 	pdf_obj *type = pdf_dict_get(ctx, fs, PDF_NAME(Type));
 
-	if (type == NULL || !pdf_name_eq(ctx, type, PDF_NAME(Filespec)))
+	// Note: allow "FileSpec" as a common mis-capitalization
+	if (type != PDF_NAME(Filespec) && type != PDF_NAME(FileSpec))
 		return 0;
 
 	(void)get_file_stream_and_name(ctx, fs, &name);
@@ -328,7 +342,8 @@ pdf_is_embedded_file(fz_context *ctx, pdf_obj *fs)
 {
 	pdf_obj *type = pdf_dict_get(ctx, fs, PDF_NAME(Type));
 
-	if (type == NULL || !pdf_name_eq(ctx, type, PDF_NAME(Filespec)))
+	// Note: allow "FileSpec" as a common mis-capitalization
+	if (type != PDF_NAME(Filespec) && type != PDF_NAME(FileSpec))
 		return 0;
 
 	return pdf_is_stream(ctx, get_file_stream_and_name(ctx, fs, NULL));
@@ -380,10 +395,12 @@ pdf_verify_embedded_file_checksum(fz_context *ctx, pdf_obj *fs)
 	unsigned char digest[16];
 	pdf_obj *params;
 	const char *checksum;
-	fz_buffer *contents;
+	fz_buffer *contents = NULL;
 	int valid = 0;
 	size_t len;
 	pdf_obj *file = get_file_stream_and_name(ctx, fs, NULL);
+
+	fz_var(contents);
 
 	if (!pdf_is_stream(ctx, file))
 		return 1;
@@ -696,40 +713,42 @@ pdf_load_link(fz_context *ctx, pdf_document *doc, pdf_page *page, pdf_obj *dict,
 fz_link *
 pdf_load_link_annots(fz_context *ctx, pdf_document *doc, pdf_page *page, pdf_obj *annots, int pagenum, fz_matrix page_ctm)
 {
-	fz_link *link, *head, *tail;
+	fz_link *head, *tail;
 	pdf_obj *obj;
 	int i, n;
 
+	fz_var(head);
+
 	head = tail = NULL;
-	link = NULL;
 
 	n = pdf_array_len(ctx, annots);
 	for (i = 0; i < n; i++)
 	{
+		fz_link *link;
+
 		/* FIXME: Move the try/catch out of the loop for performance? */
 		fz_try(ctx)
 		{
 			obj = pdf_array_get(ctx, annots, i);
 			link = pdf_load_link(ctx, doc, page, obj, pagenum, page_ctm);
-		}
-		fz_catch(ctx)
-		{
-			fz_rethrow_if(ctx, FZ_ERROR_TRYLATER);
-			fz_rethrow_if(ctx, FZ_ERROR_SYSTEM);
-			fz_report_error(ctx);
-			link = NULL;
-		}
-
-		if (link)
-		{
 			if (!head)
 				head = tail = link;
-			else
+			else if (link)
 			{
 				tail->next = link;
 				tail = link;
 			}
 		}
+		fz_catch(ctx)
+		{
+			if (fz_caught(ctx) == FZ_ERROR_TRYLATER || fz_caught(ctx) == FZ_ERROR_SYSTEM)
+			{
+				fz_drop_link(ctx, head);
+				fz_rethrow(ctx);
+			}
+			fz_report_error(ctx);
+		}
+
 	}
 
 	return head;
@@ -930,17 +949,17 @@ parse_uri_named_dest(fz_context *ctx, const char *uri)
 	return fz_decode_uri_component(ctx, strchr(uri, '#') + 1);
 }
 
-static float next_float(const char *str, int eatcomma, char **end)
+static float next_float(const char *str, int eatcomma, const char **end)
 {
 	if (eatcomma && *str == ',')
 		++str;
-	return fz_strtof(str, end);
+	return fz_strtof(str, (char **) end);
 }
 
 static fz_link_dest
 pdf_new_explicit_dest_from_uri(fz_context *ctx, pdf_document *doc, const char *uri)
 {
-	char *page, *rect, *zoom, *view;
+	const char *page, *rect, *zoom, *view;
 	fz_link_dest val = fz_make_link_dest_none();
 
 	uri = uri ? strchr(uri, '#') : NULL;
@@ -1153,6 +1172,7 @@ pdf_add_filespec_from_link(fz_context *ctx, pdf_document *doc, const char *uri)
 {
 	char *file = NULL;
 	pdf_obj *filespec = NULL;
+	fz_var(file);
 	fz_try(ctx)
 	{
 		if (is_file_uri(ctx, uri))
@@ -1337,7 +1357,8 @@ pdf_new_dest_from_link(fz_context *ctx, pdf_document *doc, const char *uri, int 
 			case FZ_LINK_DEST_FIT_H:
 				p = fz_transform_point_xy(0, val.y, invctm);
 				pdf_array_push(ctx, dest, PDF_NAME(FitH));
-				if (isnan(p.y))
+				/* SumatraPDF: rotated by 90 or 270 degrees, the top is a device x */
+				if (isnan(p.y) || (invctm.a == 0 && invctm.d == 0))
 					pdf_array_push(ctx, dest, PDF_NULL);
 				else
 					pdf_array_push_real(ctx, dest, p.y);
@@ -1345,7 +1366,8 @@ pdf_new_dest_from_link(fz_context *ctx, pdf_document *doc, const char *uri, int 
 			case FZ_LINK_DEST_FIT_BH:
 				p = fz_transform_point_xy(0, val.y, invctm);
 				pdf_array_push(ctx, dest, PDF_NAME(FitBH));
-				if (isnan(p.y))
+				/* SumatraPDF: rotated by 90 or 270 degrees, the top is a device x */
+				if (isnan(p.y) || (invctm.a == 0 && invctm.d == 0))
 					pdf_array_push(ctx, dest, PDF_NULL);
 				else
 					pdf_array_push_real(ctx, dest, p.y);
@@ -1353,7 +1375,8 @@ pdf_new_dest_from_link(fz_context *ctx, pdf_document *doc, const char *uri, int 
 			case FZ_LINK_DEST_FIT_V:
 				p = fz_transform_point_xy(val.x, 0, invctm);
 				pdf_array_push(ctx, dest, PDF_NAME(FitV));
-				if (isnan(p.x))
+				/* SumatraPDF: rotated by 90 or 270 degrees, the left is a device y */
+				if (isnan(p.x) || (invctm.a == 0 && invctm.d == 0))
 					pdf_array_push(ctx, dest, PDF_NULL);
 				else
 					pdf_array_push_real(ctx, dest, p.x);
@@ -1361,7 +1384,8 @@ pdf_new_dest_from_link(fz_context *ctx, pdf_document *doc, const char *uri, int 
 			case FZ_LINK_DEST_FIT_BV:
 				p = fz_transform_point_xy(val.x, 0, invctm);
 				pdf_array_push(ctx, dest, PDF_NAME(FitBV));
-				if (isnan(p.x))
+				/* SumatraPDF: rotated by 90 or 270 degrees, the left is a device y */
+				if (isnan(p.x) || (invctm.a == 0 && invctm.d == 0))
 					pdf_array_push(ctx, dest, PDF_NULL);
 				else
 					pdf_array_push_real(ctx, dest, p.x);
@@ -1406,7 +1430,7 @@ pdf_new_dest_from_link(fz_context *ctx, pdf_document *doc, const char *uri, int 
 				r.y0 = val.y;
 				r.x1 = val.x + val.w;
 				r.y1 = val.y + val.h;
-				fz_transform_rect(r, invctm);
+				r = fz_transform_rect(r, invctm);
 				pdf_array_push(ctx, dest, PDF_NAME(FitR));
 				pdf_array_push_real(ctx, dest, r.x0);
 				pdf_array_push_real(ctx, dest, r.y0);
@@ -1437,8 +1461,15 @@ pdf_resolve_link_dest(fz_context *ctx, pdf_document *doc, const char *uri)
 	char *desturi = NULL;
 	pdf_obj *destobj = NULL;
 
+	/* SumatraPDF: the outline loader also resolves external URIs. Their page
+	 * numbers and coordinates are another document's, not this page tree's
+	 * (idea from Vira Reader). */
+	if (fz_is_external_link(ctx, uri))
+		return dest;
+
 	fz_var(needle);
 	fz_var(name);
+	fz_var(desturi);
 
 	fz_try(ctx)
 	{

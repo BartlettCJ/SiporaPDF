@@ -34,13 +34,16 @@
 fz_pixmap *
 fz_keep_pixmap(fz_context *ctx, fz_pixmap *pix)
 {
-	return fz_keep_storable(ctx, &pix->storable);
+	if (pix)
+		return fz_keep_storable(ctx, &pix->storable);
+	return NULL;
 }
 
 void
 fz_drop_pixmap(fz_context *ctx, fz_pixmap *pix)
 {
-	fz_drop_storable(ctx, &pix->storable);
+	if (pix)
+		fz_drop_storable(ctx, &pix->storable);
 }
 
 void
@@ -105,6 +108,8 @@ fz_new_pixmap_with_data(fz_context *ctx, fz_colorspace *colorspace, int w, int h
 		fz_try(ctx)
 		{
 			if ((size_t)pix->stride > SIZE_MAX / (size_t)pix->h)
+				fz_throw(ctx, FZ_ERROR_LIMIT, "Overly large image");
+			if (pix->h * pix->stride > FZ_MAX_SAMPLES)
 				fz_throw(ctx, FZ_ERROR_LIMIT, "Overly large image");
 			pix->samples = Memento_label(fz_malloc(ctx, pix->h * pix->stride), "pixmap_data");
 		}
@@ -1092,16 +1097,30 @@ void fz_invert_pixmap_rect(fz_context *ctx, fz_pixmap *pix, fz_irect rect)
 	else if (pix->alpha)
 	{
 		int n1 = pix->n - pix->alpha - s;
-		for (y = y0; y < y1; y++)
+		if (n1 == 0)
 		{
-			unsigned char *d = pix->samples + ((y * (size_t)pix->stride) + (x0 * (size_t)pix->n));
-			for (x = x0; x < x1; x++)
+			for (y = y0; y < y1; y++)
 			{
-				int a = d[n1];
-				int k;
-				for (k = 0; k < n1; k++)
-					d[k] = a - d[k];
-				d += n;
+				unsigned char *d = pix->samples + ((y * (size_t)pix->stride) + (x0 * (size_t)pix->n));
+				for (x = x0; x < x1; x++)
+				{
+					*d++ ^= 0xff;
+				}
+			}
+		}
+		else
+		{
+			for (y = y0; y < y1; y++)
+			{
+				unsigned char *d = pix->samples + ((y * (size_t)pix->stride) + (x0 * (size_t)pix->n));
+				for (x = x0; x < x1; x++)
+				{
+					int a = d[n1];
+					int k;
+					for (k = 0; k < n1; k++)
+						d[k] = a - d[k];
+					d += n;
+				}
 			}
 		}
 	}
@@ -1192,11 +1211,18 @@ fz_pixmap *
 fz_convert_pixmap(fz_context *ctx, const fz_pixmap *pix, fz_colorspace *ds, fz_colorspace *prf, fz_default_colorspaces *default_cs, fz_color_params color_params, int keep_alpha)
 {
 	fz_pixmap *cvt;
+	int src_alpha = pix->alpha;
 
 	if (!ds && !keep_alpha)
 		fz_throw(ctx, FZ_ERROR_ARGUMENT, "cannot both throw away and keep alpha");
 
-	cvt = fz_new_pixmap(ctx, ds, pix->w, pix->h, pix->seps, keep_alpha && pix->alpha);
+	if (pix->colorspace == NULL)
+	{
+		/* Alpha only pixmaps are treated as devicegray, with no alpha. */
+		src_alpha = 0;
+	}
+
+	cvt = fz_new_pixmap(ctx, ds, pix->w, pix->h, pix->seps, keep_alpha && src_alpha);
 
 	cvt->xres = pix->xres;
 	cvt->yres = pix->yres;
@@ -1231,7 +1257,8 @@ fz_new_pixmap_from_8bpp_data(fz_context *ctx, int x, int y, int w, int h, unsign
 
 	for (y = 0; y < h; y++)
 	{
-		memcpy(s, sp + y * span, w);
+		if (w)
+			memcpy(s, sp + y * span, w);
 		s += stride;
 	}
 
@@ -1366,6 +1393,8 @@ fz_new_pixmap_from_float_data(fz_context *ctx, fz_colorspace *cs, int w, int h, 
 
 			mu /= nsamples;
 			d0 = maxsample - minsample;
+			if (d0 == 0)
+				d0 = 1;
 			k1 = (MAXLD - MINLD) / d0;
 			sigma = d0 / KIMKAUTZC1;
 			sigmasq2 = sigma * sigma * 2;
@@ -1692,12 +1721,12 @@ fz_subsample_pixblock_bresenham(unsigned char *s2, int w, int h, int n, int fact
 
 	/* In ((w+subx)/f) - 1 blocks, we want to repeat a line subx times. */
 	int bxd = ((w+subx)/f) - 1;
-	int bxf = bxd>>1;
+	int bxf = (bxd+1)>>1; /* Round up here, because we invert below. */
 	int byd = ((h+suby)/f) - 1;
-	int byf = byd>>1;
+	int byf = (byd+1)>>1; /* Round up here, because we invert below. */
 
-	assert(0 <= bxf && bxf < bxd);
-	assert(0 <= byf && byf < byd);
+	assert(0 <= bxf && bxf <= bxd);
+	assert(0 <= byf && byf <= byd);
 	/* And invert to make tests be against 0 */
 	bxf = bxd - bxf;
 	byf = byd - byf;
@@ -1785,7 +1814,7 @@ fz_subsample_pixmap(fz_context *ctx, fz_pixmap *tile, int factor)
 		fz_subsample_pixblock_bresenham(tile->samples, tile->w, tile->h, tile->n, factor, tile->stride, subx, suby);
 	}
 	else
-	fz_subsample_pixblock(tile->samples, tile->w, tile->h, tile->n, factor, tile->stride);
+		fz_subsample_pixblock(tile->samples, tile->w, tile->h, tile->n, factor, tile->stride);
 
 	f = 1<<factor;
 	tile->w = (tile->w + f-1)>>factor;
@@ -1797,6 +1826,91 @@ fz_subsample_pixmap(fz_context *ctx, fz_pixmap *tile, int factor)
 	tile->samples = fz_realloc(ctx, tile->samples, (size_t)tile->h * tile->w * tile->n);
 }
 
+#ifndef ARCH_ARM
+#if defined(_M_X64) || defined(__x86_64__) || defined(__SSE2__)
+#include <emmintrin.h>
+#define SUBSAMPLE_GRAY_SSE2 1
+#endif
+
+/* SumatraPDF: a one component image (a bitonal scan unpacked to gray) spends
+ * most of a downsampled decode in fz_subsample_pixblock. Plain indexed row
+ * sums instead of the pointer walk below: the same results, with the common
+ * 2x2 case done 8 output pixels at a time in SSE2. */
+static void
+subsample_pixblock_gray(unsigned char *s, int w, int h, int factor, ptrdiff_t stride)
+{
+	int f = 1 << factor;
+	int bw = w >> factor;		/* full block columns */
+	int sx = w - (bw << factor);	/* stray columns at the right */
+	unsigned char *d = s;
+	int y;
+
+	for (y = 0; y < h; y += f)
+	{
+		int rows = h - y < f ? h - y : f;
+		const unsigned char *row = s + (ptrdiff_t)y * stride;
+		int x, yy, xx;
+
+		if (rows == f && f == 2)
+		{
+			const unsigned char *r0 = row;
+			const unsigned char *r1 = row + stride;
+			x = 0;
+#ifdef SUBSAMPLE_GRAY_SSE2
+			{
+				/* 32 source bytes per row -> 16 outputs: the even and odd bytes of
+				 * each row as 16-bit lanes, summed, shifted and packed */
+				const __m128i lomask = _mm_set1_epi16(0x00ff);
+				for (; x + 16 <= bw; x += 16)
+				{
+					__m128i a0 = _mm_loadu_si128((const __m128i *)(r0 + 2*x));
+					__m128i a1 = _mm_loadu_si128((const __m128i *)(r0 + 2*x + 16));
+					__m128i b0 = _mm_loadu_si128((const __m128i *)(r1 + 2*x));
+					__m128i b1 = _mm_loadu_si128((const __m128i *)(r1 + 2*x + 16));
+					__m128i s0 = _mm_add_epi16(_mm_add_epi16(_mm_and_si128(a0, lomask), _mm_srli_epi16(a0, 8)),
+								_mm_add_epi16(_mm_and_si128(b0, lomask), _mm_srli_epi16(b0, 8)));
+					__m128i s1 = _mm_add_epi16(_mm_add_epi16(_mm_and_si128(a1, lomask), _mm_srli_epi16(a1, 8)),
+								_mm_add_epi16(_mm_and_si128(b1, lomask), _mm_srli_epi16(b1, 8)));
+					__m128i v = _mm_packus_epi16(_mm_srli_epi16(s0, 2), _mm_srli_epi16(s1, 2));
+					_mm_storeu_si128((__m128i *)(d + x), v);
+				}
+			}
+#endif
+			for (; x < bw; x++)
+				d[x] = (unsigned char)((r0[2*x] + r0[2*x+1] + r1[2*x] + r1[2*x+1]) >> 2);
+		}
+		else
+		{
+			int shift = factor * 2;
+			int div = rows * f;
+			for (x = 0; x < bw; x++)
+			{
+				unsigned int v = 0;
+				for (yy = 0; yy < rows; yy++)
+				{
+					const unsigned char *r = row + (ptrdiff_t)yy * stride + ((ptrdiff_t)x << factor);
+					for (xx = 0; xx < f; xx++)
+						v += r[xx];
+				}
+				d[x] = (unsigned char)(rows == f ? v >> shift : v / div);
+			}
+		}
+		if (sx)
+		{
+			unsigned int v = 0;
+			for (yy = 0; yy < rows; yy++)
+			{
+				const unsigned char *r = row + (ptrdiff_t)yy * stride + ((ptrdiff_t)bw << factor);
+				for (xx = 0; xx < sx; xx++)
+					v += r[xx];
+			}
+			d[bw] = (unsigned char)(v / (sx * rows));
+		}
+		d += bw + (sx ? 1 : 0);
+	}
+}
+#endif
+
 void
 fz_subsample_pixblock(unsigned char *s, int w, int h, int n, int factor, ptrdiff_t stride)
 {
@@ -1804,6 +1918,12 @@ fz_subsample_pixblock(unsigned char *s, int w, int h, int n, int factor, ptrdiff
 	unsigned char *d;
 #ifndef ARCH_ARM
 	int x, y, xx, yy, nn;
+
+	if (n == 1)
+	{
+		subsample_pixblock_gray(s, w, h, factor, stride);
+		return;
+	}
 #endif
 
 	d = s;

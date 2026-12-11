@@ -22,11 +22,13 @@
 
 #include "mupdf/fitz.h"
 #include "mupdf/pdf.h"
+#include "pdf-imp.h"
 
 #include <stdarg.h>
 #include <stdlib.h>
 #include <string.h>
 #include <math.h>
+#include <zlib.h> /* for crc32 */
 
 #define PDF_MAKE_NAME(STRING,NAME) STRING,
 static const char *PDF_NAME_LIST[] = {
@@ -241,12 +243,12 @@ pdf_new_name(fz_context *ctx, const char *str)
 }
 
 pdf_obj *
-pdf_new_indirect(fz_context *ctx, pdf_document *doc, int num, int gen)
+pdf_new_indirect(fz_context *ctx, pdf_document *doc, int64_t num, int gen)
 {
 	pdf_obj_ref *obj;
 	if (num < 0 || num > PDF_MAX_OBJECT_NUMBER)
 	{
-		fz_warn(ctx, "invalid object number (%d)", num);
+		fz_warn(ctx, "invalid object number (%d)", (int)num);
 		return PDF_NULL;
 	}
 	if (gen < 0 || gen > PDF_MAX_GEN_NUMBER)
@@ -343,6 +345,15 @@ int pdf_is_dict(fz_context *ctx, pdf_obj *obj)
 {
 	RESOLVE(obj);
 	return OBJ_IS_DICT(obj);
+}
+
+pdf_obj *
+pdf_ensure_indirect(fz_context *ctx, pdf_obj *obj)
+{
+	if (!pdf_is_indirect(ctx, obj))
+		fz_throw(ctx, FZ_ERROR_ARGUMENT, "Indirect object required");
+
+	return obj;
 }
 
 /* safe, silent failure, no error reporting on type mismatches */
@@ -629,7 +640,7 @@ do_objcmp(fz_context *ctx, pdf_obj *a, pdf_obj *b, int check_streams)
 			/* Both a and b are sorted. Easy. */
 			for (i = 0; i < DICT(a)->len; i++)
 			{
-				if (pdf_objcmp(ctx, DICT(a)->items[i].k, DICT(b)->items[i].k))
+				if (!pdf_name_eq(ctx, DICT(a)->items[i].k, DICT(b)->items[i].k))
 					return 1;
 				if (pdf_objcmp(ctx, DICT(a)->items[i].v, DICT(b)->items[i].v))
 					return 1;
@@ -643,14 +654,28 @@ do_objcmp(fz_context *ctx, pdf_obj *a, pdf_obj *b, int check_streams)
 			{
 				pdf_obj *key = DICT(a)->items[i].k;
 				pdf_obj *val = DICT(a)->items[i].v;
-				for (j = 0; j < len; j++)
+				for (j = i; j != len; j++)
 				{
-					if (pdf_objcmp(ctx, key, DICT(b)->items[j].k) == 0 &&
-						pdf_objcmp(ctx, val, DICT(b)->items[j].v) == 0)
-						break; /* Match */
+					if (pdf_name_eq(ctx, key, DICT(b)->items[j].k))
+					{
+						if (pdf_objcmp(ctx, val, DICT(b)->items[j].v) == 0)
+							goto match; /* Match */
+						return 1;
+					}
 				}
-				if (j == len)
-					return 1;
+				for (j = 0; j != i; j++)
+				{
+					if (pdf_name_eq(ctx, key, DICT(b)->items[j].k))
+					{
+						if (pdf_objcmp(ctx, val, DICT(b)->items[j].v) == 0)
+							goto match; /* Match */
+						return 1;
+					}
+				}
+				/* We must differ! */
+				return 1;
+match:
+				continue;
 			}
 		}
 		/* Dicts are identical, but if they are streams, we can only be sure
@@ -1377,6 +1402,17 @@ void pdf_abandon_operation(fz_context *ctx, pdf_document *doc)
 
 	/* Undo the changes we are about the discard. */
 	swap_fragments(ctx, doc, entry);
+	/* SumatraPDF: like pdf_undo(), forget what was cached for the objects
+	 * swapped back, or the next edit reuses a font / image / colorspace
+	 * object the abandoned operation created and that is now gone (0089). */
+	{
+		pdf_journal_fragment *frag;
+		for (frag = entry->head; frag; frag = frag->next)
+		{
+			pdf_purge_object_from_store(ctx, doc, frag->obj_num);
+			pdf_purge_resources_for_object(ctx, doc, frag->obj_num);
+		}
+	}
 
 	/* And discard entry. */
 	if (entry->prev == NULL)
@@ -1429,7 +1465,10 @@ void pdf_undo(fz_context *ctx, pdf_document *doc)
 	pdf_drop_page_tree_internal(ctx, doc);
 	pdf_sync_open_pages(ctx, doc);
 	for (frag = entry->head; frag; frag = frag->next)
+	{
 		pdf_purge_object_from_store(ctx, doc, frag->obj_num);
+		pdf_purge_resources_for_object(ctx, doc, frag->obj_num); /* SumatraPDF */
+	}
 }
 
 /* Move forwards in the undo history. Throws an error if we are at the
@@ -1475,7 +1514,10 @@ void pdf_redo(fz_context *ctx, pdf_document *doc)
 	pdf_drop_page_tree_internal(ctx, doc);
 	pdf_sync_open_pages(ctx, doc);
 	for (frag = entry->head; frag; frag = frag->next)
+	{
 		pdf_purge_object_from_store(ctx, doc, frag->obj_num);
+		pdf_purge_resources_for_object(ctx, doc, frag->obj_num); /* SumatraPDF */
+	}
 }
 
 void pdf_discard_journal(fz_context *ctx, pdf_journal *journal)
@@ -2881,10 +2923,13 @@ pdf_unmark_obj(fz_context *ctx, pdf_obj *obj)
 	obj->flags &= ~PDF_FLAGS_MARKED;
 }
 
+#define MAX_CYCLE_STACK_DEPTH 256
+
 int
 pdf_cycle(fz_context *ctx, pdf_cycle_list *here, pdf_cycle_list *up, pdf_obj *obj)
 {
 	int num = pdf_to_num(ctx, obj);
+	int depth = 0;
 	if (num > 0)
 	{
 		pdf_cycle_list *x = up;
@@ -2893,6 +2938,9 @@ pdf_cycle(fz_context *ctx, pdf_cycle_list *here, pdf_cycle_list *up, pdf_obj *ob
 			if (x->num == num)
 				return 1;
 			x = x->up;
+			depth++;
+			if (depth > MAX_CYCLE_STACK_DEPTH)
+				return -1;
 		}
 	}
 	here->up = up;
@@ -2904,7 +2952,7 @@ pdf_mark_bits *
 pdf_new_mark_bits(fz_context *ctx, pdf_document *doc)
 {
 	int n = pdf_xref_len(ctx, doc);
-	int nb = (n + 7) >> 3;
+	int nb = fz_bytes_from_bits(n);
 	pdf_mark_bits *marks = fz_calloc(ctx, offsetof(pdf_mark_bits, bits) + nb, 1);
 	marks->len = n;
 	return marks;
@@ -2918,7 +2966,7 @@ pdf_drop_mark_bits(fz_context *ctx, pdf_mark_bits *marks)
 
 void pdf_mark_bits_reset(fz_context *ctx, pdf_mark_bits *marks)
 {
-	memset(marks->bits, 0, (marks->len + 7) >> 3);
+	memset(marks->bits, 0, fz_bytes_from_bits(marks->len));
 }
 
 int pdf_mark_bits_set(fz_context *ctx, pdf_mark_bits *marks, pdf_obj *obj)
@@ -3155,19 +3203,49 @@ pdf_drop_singleton_obj(fz_context *ctx, pdf_obj *obj)
 	return NULL;
 }
 
+int pdf_obj_is_singleton(fz_context *ctx, pdf_obj *obj)
+{
+	int singleton;
+
+	fz_lock(ctx, FZ_LOCK_ALLOC);
+	singleton = (obj->refs == 1);
+	fz_unlock(ctx, FZ_LOCK_ALLOC);
+
+	return singleton;
+}
+
 /*
 	Recurse through the object structure setting the node's parent_num to num.
 	parent_num is used when a subobject is to be changed during a document edit.
 	The whole containing hierarchy is moved to the incremental xref section, so
 	to be later written out as an incremental file update.
 */
-void
-pdf_set_obj_parent(fz_context *ctx, pdf_obj *obj, int num)
+typedef struct parent_chain
+{
+	pdf_obj *obj;
+	struct parent_chain *next;
+} parent_chain;
+
+static void
+pdf_set_obj_parent_aux(fz_context *ctx, pdf_obj *obj, int num, parent_chain *top, parent_chain *bot, int step)
 {
 	int n, i;
+	parent_chain next;
 
 	if (obj < PDF_LIMIT)
 		return;
+
+	if (obj == top->obj)
+		fz_throw(ctx, FZ_ERROR_FORMAT, "circular PDF object detected");
+
+	bot->next = &next;
+	next.obj = obj;
+
+	if (--step == 0)
+	{
+		top = top->next;
+		step = 2;
+	}
 
 	switch (obj->kind)
 	{
@@ -3175,15 +3253,27 @@ pdf_set_obj_parent(fz_context *ctx, pdf_obj *obj, int num)
 		ARRAY(obj)->parent_num = num;
 		n = pdf_array_len(ctx, obj);
 		for (i = 0; i < n; i++)
-			pdf_set_obj_parent(ctx, pdf_array_get(ctx, obj, i), num);
+			pdf_set_obj_parent_aux(ctx, pdf_array_get(ctx, obj, i), num, top, &next, step);
 		break;
 	case PDF_DICT:
 		DICT(obj)->parent_num = num;
 		n = pdf_dict_len(ctx, obj);
 		for (i = 0; i < n; i++)
-			pdf_set_obj_parent(ctx, pdf_dict_get_val(ctx, obj, i), num);
+			pdf_set_obj_parent_aux(ctx, pdf_dict_get_val(ctx, obj, i), num, top, &next, step);
 		break;
 	}
+
+	/* Completely unnecessary NULLing to silence gcc
+	 * from warning about the use of a local variable.
+	 * A pox upon all 'smart' compiler writers. */
+	bot->next = NULL;
+}
+
+void
+pdf_set_obj_parent(fz_context *ctx, pdf_obj *obj, int num)
+{
+	parent_chain chain = { NULL, NULL };
+	pdf_set_obj_parent_aux(ctx, obj, num, &chain, &chain, 1);
 }
 
 int pdf_obj_parent_num(fz_context *ctx, pdf_obj *obj)
@@ -3223,7 +3313,7 @@ struct fmt
 	int gen;
 };
 
-static void fmt_obj(fz_context *ctx, struct fmt *fmt, pdf_obj *obj);
+static void fmt_obj(fz_context *ctx, struct fmt *fmt, pdf_obj *obj, parent_chain *top, parent_chain *bot, int step);
 
 static inline int iswhite(int ch)
 {
@@ -3432,7 +3522,7 @@ static void fmt_name(fz_context *ctx, struct fmt *fmt, pdf_obj *obj)
 	fmt->sep = 1;
 }
 
-static void fmt_array(fz_context *ctx, struct fmt *fmt, pdf_obj *obj)
+static void fmt_array(fz_context *ctx, struct fmt *fmt, pdf_obj *obj, parent_chain *top, parent_chain *bot, int step)
 {
 	int i, n;
 
@@ -3440,7 +3530,7 @@ static void fmt_array(fz_context *ctx, struct fmt *fmt, pdf_obj *obj)
 	if (fmt->tight) {
 		fmt_putc(ctx, fmt, '[');
 		for (i = 0; i < n; i++) {
-			fmt_obj(ctx, fmt, pdf_array_get(ctx, obj, i));
+			fmt_obj(ctx, fmt, pdf_array_get(ctx, obj, i), top, bot, step);
 		}
 		fmt_putc(ctx, fmt, ']');
 	}
@@ -3454,7 +3544,7 @@ static void fmt_array(fz_context *ctx, struct fmt *fmt, pdf_obj *obj)
 			} else {
 				fmt_putc(ctx, fmt, ' ');
 			}
-			fmt_obj(ctx, fmt, pdf_array_get(ctx, obj, i));
+			fmt_obj(ctx, fmt, pdf_array_get(ctx, obj, i), top, bot, step);
 		}
 		fmt->indent --;
 		fmt_putc(ctx, fmt, ' ');
@@ -3471,7 +3561,7 @@ static int is_signature(fz_context *ctx, pdf_obj *obj)
 	return 0;
 }
 
-static void fmt_dict(fz_context *ctx, struct fmt *fmt, pdf_obj *obj)
+static void fmt_dict(fz_context *ctx, struct fmt *fmt, pdf_obj *obj, parent_chain *top, parent_chain *bot, int step)
 {
 	int i, n;
 	pdf_obj *key, *val;
@@ -3489,12 +3579,12 @@ static void fmt_dict(fz_context *ctx, struct fmt *fmt, pdf_obj *obj)
 		if (type)
 		{
 			pdf_obj *subtype = pdf_dict_get(ctx, obj, PDF_NAME(Subtype));
-			fmt_obj(ctx, fmt, PDF_NAME(Type));
-			fmt_obj(ctx, fmt, type);
+			fmt_obj(ctx, fmt, PDF_NAME(Type), top, bot, step);
+			fmt_obj(ctx, fmt, type, top, bot, step);
 			if (subtype)
 			{
-				fmt_obj(ctx, fmt, PDF_NAME(Subtype));
-				fmt_obj(ctx, fmt, subtype);
+				fmt_obj(ctx, fmt, PDF_NAME(Subtype), top, bot, step);
+				fmt_obj(ctx, fmt, subtype, top, bot, step);
 				skip |= 2; /* Skip Subtype */
 			}
 			skip |= 1; /* Skip Type */
@@ -3512,14 +3602,14 @@ static void fmt_dict(fz_context *ctx, struct fmt *fmt, pdf_obj *obj)
 					continue;
 			}
 			val = pdf_dict_get_val(ctx, obj, i);
-			fmt_obj(ctx, fmt, key);
+			fmt_obj(ctx, fmt, key, top, bot, step);
 			if (key == PDF_NAME(Contents) && is_signature(ctx, obj))
 			{
 				pdf_crypt *crypt = fmt->crypt;
 				fz_try(ctx)
 				{
 					fmt->crypt = NULL;
-					fmt_obj(ctx, fmt, val);
+					fmt_obj(ctx, fmt, val, top, bot, step);
 				}
 				fz_always(ctx)
 					fmt->crypt = crypt;
@@ -3527,7 +3617,7 @@ static void fmt_dict(fz_context *ctx, struct fmt *fmt, pdf_obj *obj)
 					fz_rethrow(ctx);
 			}
 			else
-				fmt_obj(ctx, fmt, val);
+				fmt_obj(ctx, fmt, val, top, bot, step);
 		}
 
 		fmt_puts(ctx, fmt, ">>");
@@ -3540,7 +3630,7 @@ static void fmt_dict(fz_context *ctx, struct fmt *fmt, pdf_obj *obj)
 			key = pdf_dict_get_key(ctx, obj, i);
 			val = pdf_dict_get_val(ctx, obj, i);
 			fmt_indent(ctx, fmt);
-			fmt_obj(ctx, fmt, key);
+			fmt_obj(ctx, fmt, key, top, bot, step);
 			fmt_putc(ctx, fmt, ' ');
 			if (!pdf_is_indirect(ctx, val) && pdf_is_array(ctx, val))
 				fmt->indent ++;
@@ -3550,7 +3640,7 @@ static void fmt_dict(fz_context *ctx, struct fmt *fmt, pdf_obj *obj)
 				fz_try(ctx)
 				{
 					fmt->crypt = NULL;
-					fmt_obj(ctx, fmt, val);
+					fmt_obj(ctx, fmt, val, top, bot, step);
 				}
 				fz_always(ctx)
 					fmt->crypt = crypt;
@@ -3558,7 +3648,7 @@ static void fmt_dict(fz_context *ctx, struct fmt *fmt, pdf_obj *obj)
 					fz_rethrow(ctx);
 			}
 			else
-				fmt_obj(ctx, fmt, val);
+				fmt_obj(ctx, fmt, val, top, bot, step);
 			fmt_putc(ctx, fmt, '\n');
 			if (!pdf_is_indirect(ctx, val) && pdf_is_array(ctx, val))
 				fmt->indent --;
@@ -3569,8 +3659,9 @@ static void fmt_dict(fz_context *ctx, struct fmt *fmt, pdf_obj *obj)
 	}
 }
 
-static void fmt_obj(fz_context *ctx, struct fmt *fmt, pdf_obj *obj)
+static void fmt_obj(fz_context *ctx, struct fmt *fmt, pdf_obj *obj, parent_chain *top, parent_chain *bot, int step)
 {
+	parent_chain next;
 	char buf[256];
 
 	if (obj == PDF_NULL)
@@ -3630,15 +3721,37 @@ static void fmt_obj(fz_context *ctx, struct fmt *fmt, pdf_obj *obj)
 			fmt_hex(ctx, fmt, obj);
 		else
 			fmt_str(ctx, fmt, obj);
+		return;
 	}
 	else if (pdf_is_name(ctx, obj))
+	{
 		fmt_name(ctx, fmt, obj);
-	else if (pdf_is_array(ctx, obj))
-		fmt_array(ctx, fmt, obj);
+		return;
+	}
+
+	if (obj == top->obj)
+		fz_throw(ctx, FZ_ERROR_FORMAT, "circularity with PDF object");
+
+	bot->next = &next;
+	next.obj = obj;
+
+	if (--step == 0)
+	{
+		top = top->next;
+		step = 2;
+	}
+
+	if (pdf_is_array(ctx, obj))
+		fmt_array(ctx, fmt, obj, top, &next, step);
 	else if (pdf_is_dict(ctx, obj))
-		fmt_dict(ctx, fmt, obj);
+		fmt_dict(ctx, fmt, obj, top, &next, step);
 	else
 		fmt_puts(ctx, fmt, "<unknown object>");
+
+	/* Completely unnecessary NULLing to silence gcc
+	 * from warning about the use of a local variable.
+	 * A pox upon all 'smart' compiler writers. */
+	bot->next = NULL;
 }
 
 static char *
@@ -3673,7 +3786,8 @@ pdf_sprint_encrypted_obj(fz_context *ctx, char *buf, size_t cap, size_t *len, pd
 
 	fz_try(ctx)
 	{
-		fmt_obj(ctx, &fmt, obj);
+		parent_chain top = { NULL, NULL };
+		fmt_obj(ctx, &fmt, obj, &top, &top, 1);
 		if (sep)
 			*sep = fmt.sep;
 		fmt.sep = 0;
@@ -3737,82 +3851,43 @@ int pdf_obj_refs(fz_context *ctx, pdf_obj *obj)
 
 /* Convenience functions */
 
-/*
-	Uses Floyd's cycle finding algorithm, modified to avoid starting
-	the 'slow' pointer for a while.
-
-	https://www.geeksforgeeks.org/floyds-cycle-finding-algorithm/
-*/
-pdf_obj *
-pdf_dict_get_inheritable(fz_context *ctx, pdf_obj *node, pdf_obj *key)
+static pdf_obj *dgi(fz_context *ctx, pdf_obj *node, void *key_)
 {
-	pdf_obj *slow = node;
-	int halfbeat = 11; /* Don't start moving slow pointer for a while. */
+	pdf_obj *key = (pdf_obj *)key_;
 
-	while (node)
-	{
-		pdf_obj *val = pdf_dict_get(ctx, node, key);
-		if (val)
-			return val;
-		node = pdf_dict_get(ctx, node, PDF_NAME(Parent));
-		if (node == slow)
-			fz_throw(ctx, FZ_ERROR_FORMAT, "cycle in resources");
-		if (--halfbeat == 0)
-		{
-			slow = pdf_dict_get(ctx, slow, PDF_NAME(Parent));
-			halfbeat = 2;
-		}
-	}
-
-	return NULL;
+	return pdf_dict_get(ctx, node, key);
 }
 
 pdf_obj *
-pdf_dict_getp_inheritable(fz_context *ctx, pdf_obj *node, const char *path)
+pdf_dict_get_inheritable(fz_context *ctx, pdf_obj *start, pdf_obj *key)
 {
-	pdf_obj *slow = node;
-	int halfbeat = 11; /* Don't start moving slow pointer for a while. */
+	return pdf_walk_parent(ctx, start, pdf_repair_page_tree_parents, dgi, key);
+}
 
-	while (node)
-	{
-		pdf_obj *val = pdf_dict_getp(ctx, node, path);
-		if (val)
-			return val;
-		node = pdf_dict_get(ctx, node, PDF_NAME(Parent));
-		if (node == slow)
-			fz_throw(ctx, FZ_ERROR_FORMAT, "cycle in resources");
-		if (--halfbeat == 0)
-		{
-			slow = pdf_dict_get(ctx, slow, PDF_NAME(Parent));
-			halfbeat = 2;
-		}
-	}
+static pdf_obj *dgpi(fz_context *ctx, pdf_obj *node, void *key_)
+{
+	const char *key = (const char *)key_;
 
-	return NULL;
+	return pdf_dict_getp(ctx, node, key);
 }
 
 pdf_obj *
-pdf_dict_gets_inheritable(fz_context *ctx, pdf_obj *node, const char *key)
+pdf_dict_getp_inheritable(fz_context *ctx, pdf_obj *start, const char *path)
 {
-	pdf_obj *slow = node;
-	int halfbeat = 11; /* Don't start moving slow pointer for a while. */
+	return pdf_walk_parent(ctx, start, pdf_repair_page_tree_parents, dgpi, fz_unconst(path));
+}
 
-	while (node)
-	{
-		pdf_obj *val = pdf_dict_gets(ctx, node, key);
-		if (val)
-			return val;
-		node = pdf_dict_get(ctx, node, PDF_NAME(Parent));
-		if (node == slow)
-			fz_throw(ctx, FZ_ERROR_FORMAT, "cycle in resources");
-		if (--halfbeat == 0)
-		{
-			slow = pdf_dict_get(ctx, slow, PDF_NAME(Parent));
-			halfbeat = 2;
-		}
-	}
+static pdf_obj *dgsi(fz_context *ctx, pdf_obj *node, void *key_)
+{
+	const char *key = (const char *)key_;
 
-	return NULL;
+	return pdf_dict_gets(ctx, node, key);
+}
+
+pdf_obj *
+pdf_dict_gets_inheritable(fz_context *ctx, pdf_obj *start, const char *key)
+{
+	return pdf_walk_parent(ctx, start, pdf_repair_page_tree_parents, dgsi, fz_unconst(key));
 }
 
 
@@ -4159,3 +4234,119 @@ void pdf_verify_name_table_sanity(void)
 	}
 }
 #endif
+
+/* We use zlib's crc32 routine, despite it having an awful signature. */
+
+#define CRC32(SUM, P) crc32(SUM, (const Bytef *)&(P), (uInt)(sizeof(P)))
+
+static uLong
+crc32_buffer(uLong sum, const fz_buffer *buf)
+{
+	const Bytef *data = buf->data;
+	size_t len = buf->len;
+
+	while (len > 0)
+	{
+		size_t len2 = len;
+		if (len2 > UINT_MAX)
+			len2 = UINT_MAX;
+		sum = crc32(sum, data, (uInt)len2);
+		data += len2;
+		len -= len2;
+	}
+
+	return sum;
+}
+
+static uLong
+crc32_block(uLong sum, const void *p, size_t len)
+{
+	const Bytef *data = p;
+
+	while (len > 0)
+	{
+		size_t len2 = len;
+		if (len2 > UINT_MAX)
+			len2 = UINT_MAX;
+		sum = crc32(sum, data, (uInt)len2);
+		data += len2;
+		len -= len2;
+	}
+
+	return sum;
+}
+
+static uLong
+do_hash(fz_context *ctx, pdf_obj *obj, uLong sum)
+{
+	if (obj < PDF_LIMIT)
+		return CRC32(sum, obj);
+
+	switch (obj->kind)
+	{
+	case PDF_INT:
+		return CRC32(sum, NUM(obj)->u.i);
+	case PDF_REAL:
+		return CRC32(sum, NUM(obj)->u.f);
+	case PDF_STRING:
+		return crc32_block(sum, STRING(obj)->buf, STRING(obj)->len);
+	case PDF_NAME:
+		return crc32_block(sum, NAME(obj)->n, strlen(NAME(obj)->n));
+	case PDF_ARRAY:
+	{
+		pdf_obj_array *o = ARRAY(obj);
+		int n = o->len;
+		int i;
+		for (i = 0; i < n; i++)
+			sum = do_hash(ctx, pdf_array_get(ctx, obj, i), sum);
+		break;
+	}
+	case PDF_DICT:
+	{
+		pdf_obj_dict *o = DICT(obj);
+		int n = o->len;
+		int i;
+		for (i = 0; i < n; i++)
+		{
+			sum = do_hash(ctx, pdf_dict_get_key(ctx, obj, i), sum);
+			sum = do_hash(ctx, pdf_dict_get_val(ctx, obj, i), sum);
+		}
+		break;
+	}
+	case PDF_INDIRECT:
+		sum = CRC32(sum, REF(obj)->num);
+		sum = CRC32(sum, REF(obj)->gen);
+		break;
+	}
+
+	return sum;
+}
+
+pdf_obj *
+pdf_hash_obj(fz_context *ctx, pdf_document *doc, int num, int include_streams, uint32_t *sump)
+{
+	uLong sum = 0;
+	pdf_xref_entry *entry = pdf_get_xref_entry_no_null(ctx, doc, num);
+
+	if (entry->obj)
+		sum = do_hash(ctx, entry->obj, sum);
+
+	if (include_streams && entry->type == 'n')
+	{
+		if (entry->stm_buf)
+			sum = crc32_buffer(sum, entry->stm_buf);
+		else if (entry->stm_ofs != 0)
+		{
+			fz_buffer *buf = pdf_load_raw_stream_number(ctx, doc, num);
+			if (buf)
+			{
+				sum = crc32_buffer(sum, buf);
+				fz_drop_buffer(ctx, buf);
+			}
+		}
+	}
+
+	*sump = (uint32_t)sum;
+
+	return entry->obj;
+}

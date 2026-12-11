@@ -1,4 +1,4 @@
-// Copyright (C) 2004-2025 Artifex Software, Inc.
+// Copyright (C) 2004-2026 Artifex Software, Inc.
 //
 // This file is part of MuPDF.
 //
@@ -29,15 +29,19 @@
 
 typedef enum
 {
+	/* These bits represent the pending state we might need to flush. */
 	FLUSH_CTM = 1,
 	FLUSH_COLOR_F = 2,
 	FLUSH_COLOR_S = 4,
 	FLUSH_TEXT = 8,
 	FLUSH_OP = 16,
+	FLUSH_STROKE_STATE = 32,
 
-	FLUSH_ALL = 15,
-	FLUSH_STROKE = 1+4,
-	FLUSH_FILL = 1+2
+	/* These combinations of bits represent the reasons why we might need to flush. */
+	FLUSH_ALL = 31,
+	FLUSH_STROKE = FLUSH_CTM + FLUSH_COLOR_S + FLUSH_STROKE_STATE,
+	FLUSH_FILL = FLUSH_CTM + FLUSH_COLOR_F,
+	FLUSH_CLIP = FLUSH_CTM + FLUSH_TEXT + FLUSH_OP
 } gstate_flush_flags;
 
 typedef struct pdf_filter_gstate_sc
@@ -64,6 +68,8 @@ typedef struct pdf_filter_gstate
 		fz_linejoin linejoin;
 		float linewidth;
 		float miterlimit;
+		float phase;
+		pdf_obj *dash;
 	} stroke;
 	pdf_text_state text;
 } pdf_filter_gstate;
@@ -83,6 +89,8 @@ typedef struct filter_gstate
 	pdf_filter_gstate pending;
 	pdf_filter_gstate sent;
 	clip_op_t clip_op;
+	/* The current leading value that the caller assumes. */
+	float leading;
 	/* Opacity values are not queued, so don't go into pending/sent.
 	 * We only track these for invisible text removal. */
 	float ca;
@@ -119,14 +127,10 @@ typedef struct
 	pdf_obj *structarray;
 	filter_gstate *gstate;
 	pdf_text_object_state tos;
-	/* If Td_pending, then any Tm_pending can be ignored and we can just
-	 * send a Td with Td_value rather than the Tm. */
-	int Td_pending;
-	fz_point Td_value;
-	int Tm_pending;
+	fz_matrix sent_tlm;
+	fz_matrix sent_tm;
 	int BT_pending;
 	int in_BT;
-	float Tm_adjust;
 	tag_record *current_tags;
 	tag_record *pending_tags;
 	pdf_resource_stack *new_rstack;
@@ -196,10 +200,36 @@ filter_push(fz_context *ctx, pdf_sanitize_processor *p)
 	new_gstate->next = gstate;
 	p->gstate = new_gstate;
 
+	fz_keep_colorspace(ctx, gstate->pending.CS.cs);
+	fz_keep_colorspace(ctx, gstate->pending.cs.cs);
 	pdf_keep_font(ctx, new_gstate->pending.text.font);
 	fz_keep_string(ctx, new_gstate->pending.text.fontname);
+	fz_keep_colorspace(ctx, gstate->sent.CS.cs);
+	fz_keep_colorspace(ctx, gstate->sent.cs.cs);
 	pdf_keep_font(ctx, new_gstate->sent.text.font);
 	fz_keep_string(ctx, new_gstate->sent.text.fontname);
+	pdf_keep_obj(ctx, new_gstate->pending.stroke.dash);
+	pdf_keep_obj(ctx, new_gstate->sent.stroke.dash);
+}
+
+static void
+drop_gstate(fz_context *ctx, pdf_sanitize_processor *p)
+{
+	filter_gstate *gstate = p->gstate;
+	filter_gstate *old = gstate->next;
+
+	fz_drop_colorspace(ctx, gstate->pending.CS.cs);
+	fz_drop_colorspace(ctx, gstate->pending.cs.cs);
+	pdf_drop_font(ctx, gstate->pending.text.font);
+	fz_drop_string(ctx, gstate->pending.text.fontname);
+	fz_drop_colorspace(ctx, gstate->sent.CS.cs);
+	fz_drop_colorspace(ctx, gstate->sent.cs.cs);
+	pdf_drop_font(ctx, gstate->sent.text.font);
+	fz_drop_string(ctx, gstate->sent.text.fontname);
+	pdf_drop_obj(ctx, gstate->pending.stroke.dash);
+	pdf_drop_obj(ctx, gstate->sent.stroke.dash);
+	fz_free(ctx, gstate);
+	p->gstate = old;
 }
 
 static int
@@ -216,12 +246,7 @@ filter_pop(fz_context *ctx, pdf_sanitize_processor *p)
 		if (p->super.chain->op_Q)
 			p->super.chain->op_Q(ctx, p->super.chain);
 
-	pdf_drop_font(ctx, gstate->pending.text.font);
-	fz_drop_string(ctx, gstate->pending.text.fontname);
-	pdf_drop_font(ctx, gstate->sent.text.font);
-	fz_drop_string(ctx, gstate->sent.text.fontname);
-	fz_free(ctx, gstate);
-	p->gstate = old;
+	drop_gstate(ctx, p);
 	return 0;
 }
 
@@ -273,9 +298,13 @@ ensure_pushed(fz_context *ctx, pdf_sanitize_processor *p)
 	 * So put, gstate->pending back to sanity. */
 	pdf_drop_font(ctx, gstate->pending.text.font);
 	fz_drop_string(ctx, gstate->pending.text.fontname);
+	fz_drop_colorspace(ctx, gstate->pending.CS.cs);
+	fz_drop_colorspace(ctx, gstate->pending.cs.cs);
 	gstate->pending = p->gstate->next->sent;
 	pdf_keep_font(ctx, gstate->pending.text.font);
 	fz_keep_string(ctx, gstate->pending.text.fontname);
+	fz_keep_colorspace(ctx, gstate->pending.CS.cs);
+	fz_keep_colorspace(ctx, gstate->pending.cs.cs);
 
 	return p->gstate;
 }
@@ -294,6 +323,15 @@ static void filter_flush(fz_context *ctx, pdf_sanitize_processor *p, int flush)
 
 	if (flush & FLUSH_OP)
 		gstate = ensure_pushed(ctx, p);
+
+	if (flush & FLUSH_TEXT)
+	{
+		int sane_tr = gstate->pending.text.render+1;
+		if (sane_tr & 1)
+			flush |= FLUSH_COLOR_F;
+		if (sane_tr & 2)
+			flush |= FLUSH_COLOR_S;
+	}
 
 	if (flush & FLUSH_CTM)
 	{
@@ -402,7 +440,9 @@ static void filter_flush(fz_context *ctx, pdf_sanitize_processor *p, int flush)
 		}
 
 done_sc:
+		fz_drop_colorspace(ctx, gstate->sent.cs.cs);
 		gstate->sent.cs = gstate->pending.cs;
+		fz_keep_colorspace(ctx, gstate->sent.cs.cs);
 		gstate->sent.sc = gstate->pending.sc;
 	}
 
@@ -485,11 +525,13 @@ done_sc:
 		}
 
 done_SC:
+		fz_drop_colorspace(ctx, gstate->sent.CS.cs);
 		gstate->sent.CS = gstate->pending.CS;
+		fz_keep_colorspace(ctx, gstate->sent.CS.cs);
 		gstate->sent.SC = gstate->pending.SC;
 	}
 
-	if (flush & FLUSH_STROKE)
+	if (flush & FLUSH_STROKE_STATE)
 	{
 		if (gstate->pending.stroke.linecap != gstate->sent.stroke.linecap)
 		{
@@ -515,7 +557,16 @@ done_SC:
 			if (p->super.chain->op_M)
 				p->super.chain->op_M(ctx, p->super.chain, gstate->pending.stroke.miterlimit);
 		}
+		if (gstate->pending.stroke.phase != gstate->sent.stroke.phase ||
+			pdf_objcmp(ctx, gstate->pending.stroke.dash, gstate->sent.stroke.dash))
+		{
+			gstate = ensure_pushed(ctx, p);
+			if (p->super.chain->op_d)
+				p->super.chain->op_d(ctx, p->super.chain, gstate->pending.stroke.dash, gstate->pending.stroke.phase);
+		}
+		pdf_drop_obj(ctx, gstate->sent.stroke.dash);
 		gstate->sent.stroke = gstate->pending.stroke;
+		gstate->sent.stroke.dash = pdf_keep_obj(ctx, gstate->sent.stroke.dash);
 	}
 
 	if (flush & FLUSH_TEXT)
@@ -532,6 +583,7 @@ done_SC:
 		}
 		if (p->in_BT)
 		{
+			float t;
 			if (gstate->pending.text.char_space != gstate->sent.text.char_space)
 			{
 				gstate = ensure_pushed(ctx, p);
@@ -550,12 +602,6 @@ done_SC:
 				gstate = ensure_pushed(ctx, p);
 				if (p->super.chain->op_Tz)
 					p->super.chain->op_Tz(ctx, p->super.chain, gstate->pending.text.scale*100);
-			}
-			if (gstate->pending.text.leading != gstate->sent.text.leading)
-			{
-				gstate = ensure_pushed(ctx, p);
-				if (p->super.chain->op_TL)
-					p->super.chain->op_TL(ctx, p->super.chain, gstate->pending.text.leading);
 			}
 			if (gstate->pending.text.font != gstate->sent.text.font ||
 				gstate->pending.text.size != gstate->sent.text.size ||
@@ -579,24 +625,88 @@ done_SC:
 			}
 			pdf_drop_font(ctx, gstate->sent.text.font);
 			fz_drop_string(ctx, gstate->sent.text.fontname);
+			/* Everything has been sent except leading. */
+			t = gstate->sent.text.leading;
 			gstate->sent.text = gstate->pending.text;
+			gstate->sent.text.leading = t;
 			gstate->sent.text.font = pdf_keep_font(ctx, gstate->pending.text.font);
 			gstate->sent.text.fontname = fz_keep_string(ctx, gstate->pending.text.fontname);
+			copy_resource(ctx, p, PDF_NAME(Font), fz_cstring_from_string(gstate->sent.text.fontname));
 
-			if (p->Td_pending != 0)
+			/* We want tm to be up to date. */
+			if (p->tos.tm.a != p->sent_tm.a ||
+				p->tos.tm.b != p->sent_tm.b ||
+				p->tos.tm.c != p->sent_tm.c ||
+				p->tos.tm.d != p->sent_tm.d ||
+				p->tos.tm.e != p->sent_tm.e ||
+				p->tos.tm.f != p->sent_tm.f)
 			{
 				gstate = ensure_pushed(ctx, p);
-				if (p->super.chain->op_Td)
-					p->super.chain->op_Td(ctx, p->super.chain, p->Td_value.x, p->Td_value.y);
-				p->Tm_pending = 0;
-				p->Td_pending = 0;
-			}
-			else if (p->Tm_pending != 0)
-			{
-				gstate = ensure_pushed(ctx, p);
+				/* Can we move tm according to the tlm that was previously sent? */
+				if (p->tos.tm.a == p->sent_tlm.a &&
+					p->tos.tm.b == p->sent_tlm.b &&
+					p->tos.tm.c == p->sent_tlm.c &&
+					p->tos.tm.d == p->sent_tlm.d)
+				{
+					/* We just differ in e and f. */
+					float X = p->tos.tm.e - p->sent_tlm.e;
+					float Y = p->tos.tm.f - p->sent_tlm.f;
+
+					/* So, can we use a Td here? */
+					/* A Td does the following update:
+					 *   Tm = Tlm = ( 1  0  0 ) x Tlm
+					 *              ( 0  1  0 )
+					 *              ( tx ty 0 )
+					 * so:
+					 *   Tlm.e += Tlm.a * tx + Tlm.c * ty
+					 *   Tlm.f += Tlm.b * tx + Tlm.d * ty
+					 * or:
+					 *   X = Tlm.a * tx + Tlm.c * ty
+					 *   Y = Tlm.b * tx + Tlm.d * ty
+					 *   Tlm.e += X
+					 *   Tlm.f += Y
+					 * We can get X and Y easily from looking at Tlm vs sent_Tlm,
+					 * but we really want tx and ty. So, notice that:
+					 *   (X,Y) = ( tx ty ) ( Tlm.a Tlm.b )
+					 *                     ( Tlm.c Tlm.d )
+					 * So, let's find the inverse matrix, and reverse that.
+					 * Then:
+					 *   (tx ty) = (1/det) (X Y) ( Tlm.d  -Tlm.b)
+					 *                           (-Tlm.c   Tlm.a)
+					 */
+					float det = p->tos.tm.a * p->tos.tm.d - p->tos.tm.b * p->tos.tm.c;
+					if (det < -0.001 || det > 0.001)
+					{
+						float scale = 1/det;
+						float tx = scale * (X *  p->tos.tm.d - Y * p->tos.tm.c);
+						float ty = scale * (X * -p->tos.tm.b + Y * p->tos.tm.a);
+
+						/* Do not exit if tx == ty == 0! This just means we are
+						 * moving back to the original line position, not that
+						 * we don't need to move at all! Bug 709556. */
+						if (tx == 0 && gstate->sent.text.leading == -ty)
+						{
+							/* We can send this using T*! */
+							if (p->super.chain->op_Tstar)
+								p->super.chain->op_Tstar(ctx, p->super.chain);
+							goto sorted;
+						}
+						else
+						{
+							/* We change the leading that we've sent, but we keep the pending one as specified! */
+							gstate->sent.text.leading = -ty;
+							if (p->super.chain->op_TD)
+								p->super.chain->op_TD(ctx, p->super.chain, tx, ty);
+							goto sorted;
+						}
+					}
+				}
+				/* Otherwise, we need to set Tm directly. */
 				if (p->super.chain->op_Tm)
-					p->super.chain->op_Tm(ctx, p->super.chain, p->tos.tlm.a, p->tos.tlm.b, p->tos.tlm.c, p->tos.tlm.d, p->tos.tlm.e, p->tos.tlm.f);
-				p->Tm_pending = 0;
+					p->super.chain->op_Tm(ctx, p->super.chain, p->tos.tm.a, p->tos.tm.b, p->tos.tm.c, p->tos.tm.d, p->tos.tm.e, p->tos.tm.f);
+sorted:{}
+				p->sent_tlm = p->tos.tm;
+				p->sent_tm = p->tos.tm;
 			}
 		}
 	}
@@ -732,6 +842,17 @@ walk_string(fz_context *ctx, int uni, int remove, editable_str *str)
 	while (rune != uni);
 }
 
+static void
+drop_unmatched_string(fz_context *ctx, tag_record *tr, editable_str *str, pdf_obj *key)
+{
+	if (str->utf8 == NULL || str->pos != -1)
+		return;
+	pdf_dict_del(ctx, tr->mcid_obj, key);
+	fz_free(ctx, str->utf8);
+	str->utf8 = NULL;
+	str->edited = 0;
+}
+
 /* For a given character we've processed (removed or not)
  * consider it in the tag_record. Try and step over it in
  * the Alt or ActualText strings, removing if possible.
@@ -759,31 +880,20 @@ mcid_char_imp(fz_context *ctx, pdf_sanitize_processor *p, tag_record *tr, int un
 	/* Edit the ActualText string */
 	walk_string(ctx, uni, remove, &tr->actualtext);
 
-	/* If we're removing a character, and either of the strings
-	 * haven't matched up to what we were expecting, then just
-	 * delete the whole string. */
-	if (remove)
-		remove = (tr->alt.pos == -1 || tr->actualtext.pos == -1);
-	else if (tr->alt.pos >= 0 || tr->actualtext.pos >= 0)
-	{
-		/* The strings are making sense so far */
-		remove = 0;
-	}
+	if (!remove)
+		return;
 
-	if (remove)
+	/* A string that hasn't matched up to what we were expecting
+	 * can't have the removed character taken out, so err on the
+	 * side of caution and delete it. Keep editing the other one:
+	 * an /Alt is usually a description, not the text, and giving
+	 * up on both left /ActualText with the removed text in it. */
+	drop_unmatched_string(ctx, tr, &tr->alt, PDF_NAME(Alt));
+	drop_unmatched_string(ctx, tr, &tr->actualtext, PDF_NAME(ActualText));
+	if (tr->alt.utf8 == NULL && tr->actualtext.utf8 == NULL)
 	{
-		/* Anything else we have to err on the side of caution and
-		 * delete everything that might leak info. */
-		if (tr->actualtext.pos == -1)
-			pdf_dict_del(ctx, tr->mcid_obj, PDF_NAME(ActualText));
-		if (tr->alt.pos == -1)
-			pdf_dict_del(ctx, tr->mcid_obj, PDF_NAME(Alt));
 		pdf_drop_obj(ctx, tr->mcid_obj);
 		tr->mcid_obj = NULL;
-		fz_free(ctx, tr->alt.utf8);
-		tr->alt.utf8 = NULL;
-		fz_free(ctx, tr->actualtext.utf8);
-		tr->actualtext.utf8 = NULL;
 	}
 }
 
@@ -812,7 +922,7 @@ update_mcid(fz_context *ctx, pdf_sanitize_processor *p)
 	if (tag->alt.edited)
 		pdf_dict_put_text_string(ctx, tag->mcid_obj, PDF_NAME(Alt), tag->alt.utf8 ? tag->alt.utf8 : "");
 	if (tag->actualtext.edited)
-		pdf_dict_put_text_string(ctx, tag->mcid_obj, PDF_NAME(Alt), tag->actualtext.utf8 ? tag->actualtext.utf8 : "");
+		pdf_dict_put_text_string(ctx, tag->mcid_obj, PDF_NAME(ActualText), tag->actualtext.utf8 ? tag->actualtext.utf8 : "");
 }
 
 /* Process a string (from buf, of length len), from position *pos onwards.
@@ -822,7 +932,7 @@ update_mcid(fz_context *ctx, pdf_sanitize_processor *p)
  * we hit the end).
  */
 static void
-filter_string_to_segment(fz_context *ctx, pdf_sanitize_processor *p, unsigned char *buf, size_t len, size_t *pos, int *inc, int *removed_space)
+filter_string_to_segment(fz_context *ctx, pdf_sanitize_processor *p, unsigned char *buf, size_t len, size_t *pos, int *inc)
 {
 	filter_gstate *gstate = p->gstate;
 	pdf_font_desc *fontdesc = gstate->pending.text.font;
@@ -833,11 +943,10 @@ filter_string_to_segment(fz_context *ctx, pdf_sanitize_processor *p, unsigned ch
 
 	buf += *pos;
 
-	*removed_space = 0;
-
 	while (buf < end)
 	{
 		int uni;
+
 		*inc = pdf_decode_cmap(fontdesc->encoding, buf, end, &cpt);
 		buf += *inc;
 
@@ -868,96 +977,101 @@ filter_string_to_segment(fz_context *ctx, pdf_sanitize_processor *p, unsigned ch
 		 * or not), we consider any MCIDs that are in effect. */
 		mcid_char(ctx, p, uni, remove);
 		if (remove)
-		{
-			*removed_space = (cpt == 32 && *inc == 1);
 			return;
-		}
 		*pos += *inc;
+		*inc = 0;
 	}
 }
 
-static void
-adjust_text(fz_context *ctx, pdf_sanitize_processor *p, float x, float y)
+static int
+filter_string_in_segments(fz_context *ctx, pdf_sanitize_processor *p, unsigned char *buf, size_t len,
+	void (*send_segment)(fz_context *ctx, pdf_sanitize_processor *p, unsigned char *seg, size_t len, pdf_obj *obj),
+	pdf_obj *obj, int first)
 {
-	float skip_dist = p->tos.fontdesc->wmode == 1 ? -y : -x;
-	skip_dist = skip_dist / p->gstate->pending.text.size;
-	p->Tm_adjust += skip_dist;
-}
-
-static void
-adjust_for_removed_space(fz_context *ctx, pdf_sanitize_processor *p)
-{
-	filter_gstate *gstate = p->gstate;
-	float adj = gstate->pending.text.word_space;
-	adjust_text(ctx, p, adj, adj);
-}
-
-static void
-flush_adjustment(fz_context *ctx, pdf_sanitize_processor *p)
-{
-	pdf_obj *arr;
-
-	if (p->Tm_adjust == 0)
-		return;
-
-	filter_flush(ctx, p, FLUSH_ALL);
-	arr = pdf_new_array(ctx, p->doc, 1);
-	fz_try(ctx)
+	size_t j = 0;
+	while (j < len)
 	{
-		pdf_array_push_real(ctx, arr, p->Tm_adjust * 1000);
-		if (p->super.chain->op_TJ)
-			p->super.chain->op_TJ(ctx, p->super.chain, arr);
-	}
-	fz_always(ctx)
-		pdf_drop_obj(ctx, arr);
-	fz_catch(ctx)
-		fz_rethrow(ctx);
+		int inc;
+		size_t start = j;
+		fz_matrix initial_tm = p->tos.tm;
+		filter_string_to_segment(ctx, p, buf, len, &j, &inc);
+		/* Send start..j as a segment, and then if we haven't reached the end,
+		 * skip a single char, j+inc bytes. */
+		if (start != j)
+		{
+			/* We have *some* chars to send at least */
 
-	p->Tm_adjust = 0;
+			/* Nasty. We want to call 'send_segment' with the tos.tm being
+			 * what it was before we processed the segment. So stash the
+			 * new version, and restore the old one over the call. */
+			fz_matrix new_tm = p->tos.tm;
+			p->tos.tm = initial_tm;
+			/* If we are the first thing actually sent, flush the gs. */
+			if (first)
+				filter_flush(ctx, p, FLUSH_ALL);
+			first = 0;
+			send_segment(ctx, p, buf+start, j-start, obj);
+			p->tos.tm = new_tm;
+			p->sent_tm = p->tos.tm;
+		}
+		j += inc;
+	}
+
+	return first;
 }
 
 static void
-push_adjustment_to_array(fz_context *ctx, pdf_sanitize_processor *p, pdf_obj *arr)
+segment_to_chain(fz_context *ctx, pdf_sanitize_processor *p, unsigned char *seg, size_t len, pdf_obj *dummy)
 {
-	if (p->Tm_adjust == 0)
-		return;
-	pdf_array_push_real(ctx, arr, p->Tm_adjust * 1000);
-	p->Tm_adjust = 0;
+	filter_flush(ctx, p, FLUSH_CTM | FLUSH_TEXT | FLUSH_OP);
+	if (p->super.chain->op_Tj)
+		p->super.chain->op_Tj(ctx, p->super.chain, (char *)seg, len);
 }
 
 static void
 filter_show_string(fz_context *ctx, pdf_sanitize_processor *p, unsigned char *buf, size_t len)
 {
-	filter_gstate *gstate = p->gstate;
-	pdf_font_desc *fontdesc = gstate->pending.text.font;
-	int inc, removed_space;
-	size_t i;
+	pdf_font_desc *fontdesc = p->gstate->pending.text.font;
 
 	if (!fontdesc)
 		return;
 
 	p->tos.fontdesc = fontdesc;
-	i = 0;
-	while (i < len)
+
+	filter_string_in_segments(ctx, p, buf, len, segment_to_chain, NULL, 1);
+}
+
+static void
+segment_to_array(fz_context *ctx, pdf_sanitize_processor *p, unsigned char *seg, size_t len, pdf_obj *new_arr)
+{
+	float X = p->tos.tm.e - p->sent_tm.e;
+	float Y = p->tos.tm.f - p->sent_tm.f;
+	float adjust = 0;
+
+	float det = p->tos.tm.a * p->tos.tm.d - p->tos.tm.b * p->tos.tm.c;
+	if (det < -0.001 || det > 0.001)
 	{
-		size_t start = i;
-		filter_string_to_segment(ctx, p, buf, len, &i, &inc, &removed_space);
-		if (start != i)
+		float scale = 1/det;
+		float tx = scale * (X *  p->tos.tm.d - Y * p->tos.tm.c);
+		float ty = scale * (X * -p->tos.tm.b + Y * p->tos.tm.a);
+		if (p->tos.fontdesc->wmode == 0)
 		{
-			/* We have *some* chars to send at least */
-			filter_flush(ctx, p, FLUSH_ALL);
-			flush_adjustment(ctx, p);
-			if (p->super.chain->op_Tj)
-				p->super.chain->op_Tj(ctx, p->super.chain, (char *)buf+start, i-start);
+			adjust = tx * p->gstate->pending.text.scale;
+			assert(fabs(ty) < 0.001);
 		}
-		if (i != len)
+		else
 		{
-			adjust_text(ctx, p, p->tos.char_tx / p->gstate->pending.text.scale, p->tos.char_ty);
-			i += inc;
+			adjust = ty;
+			assert(fabs(tx) < 0.001);
 		}
-		if (removed_space)
-			adjust_for_removed_space(ctx, p);
 	}
+	else
+	{
+		assert("Shouldn't ever happen" == NULL);
+	}
+	if (adjust != 0)
+		pdf_array_push_real(ctx, new_arr, -adjust * 1000 / p->gstate->pending.text.size);
+	pdf_array_push_string(ctx, new_arr, (char *)seg, len);
 }
 
 static void
@@ -986,6 +1100,7 @@ filter_show_text(fz_context *ctx, pdf_sanitize_processor *p, pdf_obj *text)
 	new_arr = pdf_new_array(ctx, doc, 4);
 	fz_try(ctx)
 	{
+		int first = 1;
 		for (i = 0; i < n; i++)
 		{
 			pdf_obj *item = pdf_array_get(ctx, text, i);
@@ -993,42 +1108,15 @@ filter_show_text(fz_context *ctx, pdf_sanitize_processor *p, pdf_obj *text)
 			{
 				unsigned char *buf = (unsigned char *)pdf_to_str_buf(ctx, item);
 				size_t len = pdf_to_str_len(ctx, item);
-				size_t j = 0;
-				int removed_space;
-				while (j < len)
-				{
-					int inc;
-					size_t start = j;
-					filter_string_to_segment(ctx, p, buf, len, &j, &inc, &removed_space);
-					if (start != j)
-					{
-						/* We have *some* chars to send at least */
-						filter_flush(ctx, p, FLUSH_ALL);
-						push_adjustment_to_array(ctx, p, new_arr);
-						pdf_array_push_string(ctx, new_arr, (char *)buf+start, j-start);
-					}
-					if (j != len)
-					{
-						adjust_text(ctx, p, p->tos.char_tx / p->gstate->pending.text.scale, p->tos.char_ty);
-						j += inc;
-					}
-					if (removed_space)
-						adjust_for_removed_space(ctx, p);
-				}
+				first = filter_string_in_segments(ctx, p, buf, len, segment_to_array, new_arr, first);
 			}
 			else
 			{
-				float tadj = - pdf_to_real(ctx, item) * gstate->pending.text.size * 0.001f;
+				float tadj = -pdf_to_real(ctx, item) * gstate->pending.text.size * 0.001f;
 				if (fontdesc->wmode == 0)
-				{
-					adjust_text(ctx, p, tadj, 0);
-					p->tos.tm = fz_pre_translate(p->tos.tm, tadj * p->gstate->pending.text.scale, 0);
-				}
+					p->tos.tm = fz_pre_translate(p->tos.tm, tadj * gstate->pending.text.scale, 0);
 				else
-				{
-					adjust_text(ctx, p, 0, tadj);
 					p->tos.tm = fz_pre_translate(p->tos.tm, 0, tadj);
-				}
 			}
 		}
 		if (p->super.chain->op_TJ && pdf_array_len(ctx, new_arr))
@@ -1046,48 +1134,48 @@ static void
 pdf_filter_w(fz_context *ctx, pdf_processor *proc, float linewidth)
 {
 	pdf_sanitize_processor *p = (pdf_sanitize_processor*)proc;
-	filter_gstate *gstate = p->gstate;
 
 	if (fz_is_empty_rect(p->gstate->clip_rect))
 		return;
 
-	gstate->pending.stroke.linewidth = linewidth;
+	filter_flush(ctx, p, FLUSH_OP);
+	p->gstate->pending.stroke.linewidth = linewidth;
 }
 
 static void
 pdf_filter_j(fz_context *ctx, pdf_processor *proc, int linejoin)
 {
 	pdf_sanitize_processor *p = (pdf_sanitize_processor*)proc;
-	filter_gstate *gstate = p->gstate;
 
 	if (fz_is_empty_rect(p->gstate->clip_rect))
 		return;
 
-	gstate->pending.stroke.linejoin = linejoin;
+	filter_flush(ctx, p, FLUSH_OP);
+	p->gstate->pending.stroke.linejoin = linejoin;
 }
 
 static void
 pdf_filter_J(fz_context *ctx, pdf_processor *proc, int linecap)
 {
 	pdf_sanitize_processor *p = (pdf_sanitize_processor*)proc;
-	filter_gstate *gstate = p->gstate;
 
 	if (fz_is_empty_rect(p->gstate->clip_rect))
 		return;
 
-	gstate->pending.stroke.linecap = linecap;
+	filter_flush(ctx, p, FLUSH_OP);
+	p->gstate->pending.stroke.linecap = linecap;
 }
 
 static void
 pdf_filter_M(fz_context *ctx, pdf_processor *proc, float miterlimit)
 {
 	pdf_sanitize_processor *p = (pdf_sanitize_processor*)proc;
-	filter_gstate *gstate = p->gstate;
 
 	if (fz_is_empty_rect(p->gstate->clip_rect))
 		return;
 
-	gstate->pending.stroke.miterlimit = miterlimit;
+	filter_flush(ctx, p, FLUSH_OP);
+	p->gstate->pending.stroke.miterlimit = miterlimit;
 }
 
 static void
@@ -1098,9 +1186,9 @@ pdf_filter_d(fz_context *ctx, pdf_processor *proc, pdf_obj *array, float phase)
 	if (fz_is_empty_rect(p->gstate->clip_rect))
 		return;
 
-	filter_flush(ctx, p, FLUSH_OP);
-	if (p->super.chain->op_d)
-		p->super.chain->op_d(ctx, p->super.chain, array, phase);
+	pdf_drop_obj(ctx, p->gstate->pending.stroke.dash);
+	p->gstate->pending.stroke.dash = pdf_keep_obj(ctx, array);
+	p->gstate->pending.stroke.phase = phase;
 }
 
 static void
@@ -1189,7 +1277,7 @@ pdf_filter_gs_begin(fz_context *ctx, pdf_processor *proc, const char *name, pdf_
 	if (fz_is_empty_rect(p->gstate->clip_rect))
 		return;
 
-	filter_flush(ctx, p, FLUSH_ALL | FLUSH_OP);
+	filter_flush(ctx, p, FLUSH_ALL);
 	if (p->super.chain->op_gs_begin)
 		p->super.chain->op_gs_begin(ctx, p->super.chain, name, extgstate);
 	copy_resource(ctx, p, PDF_NAME(ExtGState), name);
@@ -1203,6 +1291,7 @@ pdf_filter_gs_BM(fz_context *ctx, pdf_processor *proc, const char *blendmode)
 	if (fz_is_empty_rect(p->gstate->clip_rect))
 		return;
 
+	filter_flush(ctx, p, FLUSH_OP);
 	if (p->super.chain->op_gs_BM)
 		p->super.chain->op_gs_BM(ctx, p->super.chain, blendmode);
 }
@@ -1212,6 +1301,7 @@ pdf_filter_gs_CA(fz_context *ctx, pdf_processor *proc, float alpha)
 {
 	pdf_sanitize_processor *p = (pdf_sanitize_processor*)proc;
 
+	filter_flush(ctx, p, FLUSH_OP);
 	p->gstate->CA = alpha;
 
 	if (fz_is_empty_rect(p->gstate->clip_rect))
@@ -1226,6 +1316,7 @@ pdf_filter_gs_ca(fz_context *ctx, pdf_processor *proc, float alpha)
 {
 	pdf_sanitize_processor *p = (pdf_sanitize_processor*)proc;
 
+	filter_flush(ctx, p, FLUSH_OP);
 	p->gstate->ca = alpha;
 
 	if (fz_is_empty_rect(p->gstate->clip_rect))
@@ -1243,6 +1334,7 @@ pdf_filter_gs_SMask(fz_context *ctx, pdf_processor *proc, pdf_obj *smask, fz_col
 	if (fz_is_empty_rect(p->gstate->clip_rect))
 		return;
 
+	filter_flush(ctx, p, FLUSH_OP);
 	if (p->super.chain->op_gs_SMask)
 		p->super.chain->op_gs_SMask(ctx, p->super.chain, smask, smask_cs, bc, luminosity, tr);
 }
@@ -1470,7 +1562,11 @@ end_segment(fz_context *ctx, segmenter_data_t *sd)
 	st = (sd->type == FZ_CULL_PATH_STROKE || sd->type == FZ_CULL_PATH_FILL_STROKE) ? sd->sstate : NULL;
 	r = fz_bound_path(ctx, sd->segment, st, sd->ctm);
 
-	if (sd->p->options->culler && sd->p->options->culler(ctx, sd->p->options->opaque, r, sd->type))
+	if (!fz_is_valid_rect(r))
+	{
+		/* This segment can be skipped */
+	}
+	else if (sd->p->options->culler && sd->p->options->culler(ctx, sd->p->options->opaque, r, sd->type))
 	{
 		/* This segment can be skipped */
 	}
@@ -1741,7 +1837,7 @@ pdf_filter_B(fz_context *ctx, pdf_processor *proc)
 	if (fz_is_empty_rect(p->gstate->clip_rect))
 		return;
 
-	if (cull_path(ctx, p, FZ_CULL_PATH_FILL_STROKE, FLUSH_ALL))
+	if (cull_path(ctx, p, FZ_CULL_PATH_FILL_STROKE, FLUSH_ALL | FLUSH_STROKE_STATE))
 		return;
 
 	if (p->super.chain->op_B)
@@ -1756,7 +1852,7 @@ pdf_filter_Bstar(fz_context *ctx, pdf_processor *proc)
 	if (fz_is_empty_rect(p->gstate->clip_rect))
 		return;
 
-	if (cull_path(ctx, p, FZ_CULL_PATH_FILL_STROKE, FLUSH_ALL))
+	if (cull_path(ctx, p, FZ_CULL_PATH_FILL_STROKE, FLUSH_ALL | FLUSH_STROKE_STATE))
 		return;
 
 	if (p->super.chain->op_Bstar)
@@ -1771,7 +1867,7 @@ pdf_filter_b(fz_context *ctx, pdf_processor *proc)
 	if (fz_is_empty_rect(p->gstate->clip_rect))
 		return;
 
-	if (cull_path(ctx, p, FZ_CULL_PATH_FILL_STROKE, FLUSH_ALL))
+	if (cull_path(ctx, p, FZ_CULL_PATH_FILL_STROKE, FLUSH_ALL | FLUSH_STROKE_STATE))
 		return;
 
 	if (p->super.chain->op_b)
@@ -1786,7 +1882,7 @@ pdf_filter_bstar(fz_context *ctx, pdf_processor *proc)
 	if (fz_is_empty_rect(p->gstate->clip_rect))
 		return;
 
-	if (cull_path(ctx, p, FZ_CULL_PATH_FILL_STROKE, FLUSH_ALL))
+	if (cull_path(ctx, p, FZ_CULL_PATH_FILL_STROKE, FLUSH_ALL | FLUSH_STROKE_STATE))
 		return;
 
 	if (p->super.chain->op_bstar)
@@ -1801,7 +1897,7 @@ pdf_filter_n(fz_context *ctx, pdf_processor *proc)
 	if (fz_is_empty_rect(p->gstate->clip_rect))
 		return;
 
-	if (cull_path(ctx, p, FZ_CULL_PATH_DROP, FLUSH_ALL))
+	if (cull_path(ctx, p, FZ_CULL_PATH_DROP, (p->gstate->clip_op == NO_CLIP_OP ? FLUSH_OP : FLUSH_CLIP)))
 		return;
 
 	if (p->super.chain->op_n)
@@ -1846,14 +1942,13 @@ pdf_filter_BT(fz_context *ctx, pdf_processor *proc)
 	if (fz_is_empty_rect(p->gstate->clip_rect))
 		return;
 
-	filter_flush(ctx, p, 0);
 	p->tos.tm = fz_identity;
 	p->tos.tlm = fz_identity;
+	p->sent_tm = fz_identity;
+	p->sent_tlm = fz_identity;
 	p->BT_pending = 1;
 	p->text_sent = 0;
 	p->text_removed = 0;
-	p->Td_pending = 0;
-	p->Td_value.x = p->Td_value.y = 0;
 }
 
 static void
@@ -1900,7 +1995,7 @@ pdf_filter_Q(fz_context *ctx, pdf_processor *proc)
 {
 	pdf_sanitize_processor *p = (pdf_sanitize_processor*)proc;
 
-	filter_flush(ctx, p, FLUSH_TEXT);
+	filter_flush(ctx, p, FLUSH_OP | FLUSH_TEXT);
 	if (p->in_BT)
 		pdf_filter_ET(ctx, proc);
 	filter_pop(ctx, p);
@@ -1955,6 +2050,7 @@ pdf_filter_TL(fz_context *ctx, pdf_processor *proc, float leading)
 		return;
 
 	filter_flush(ctx, p, FLUSH_OP);
+	p->gstate->leading = leading;
 	p->gstate->pending.text.leading = leading;
 }
 
@@ -1973,7 +2069,6 @@ pdf_filter_Tf(fz_context *ctx, pdf_processor *proc, const char *name, pdf_font_d
 	pdf_drop_font(ctx, p->gstate->pending.text.font);
 	p->gstate->pending.text.font = pdf_keep_font(ctx, font);
 	p->gstate->pending.text.size = size;
-	copy_resource(ctx, p, PDF_NAME(Font), name);
 }
 
 static void
@@ -2010,15 +2105,7 @@ pdf_filter_Td(fz_context *ctx, pdf_processor *proc, float tx, float ty)
 	if (fz_is_empty_rect(p->gstate->clip_rect))
 		return;
 
-	p->Tm_adjust = 0;
 	pdf_tos_translate(&p->tos, tx, ty);
-	if (p->Tm_pending)
-		return; /* Exit, just with Tm_pending */
-	if (p->Td_pending)
-		tx += p->Td_value.x, ty += p->Td_value.y;
-	p->Td_value.x = tx;
-	p->Td_value.y = ty;
-	p->Td_pending = 1;
 }
 
 static void
@@ -2029,7 +2116,7 @@ pdf_filter_TD(fz_context *ctx, pdf_processor *proc, float tx, float ty)
 	if (fz_is_empty_rect(p->gstate->clip_rect))
 		return;
 
-	p->gstate->pending.text.leading = -ty;
+	p->gstate->leading = -ty;
 	pdf_filter_Td(ctx, proc, tx, ty);
 }
 
@@ -2041,10 +2128,8 @@ pdf_filter_Tm(fz_context *ctx, pdf_processor *proc, float a, float b, float c, f
 	if (fz_is_empty_rect(p->gstate->clip_rect))
 		return;
 
+	filter_flush(ctx, p, FLUSH_OP);
 	pdf_tos_set_matrix(&p->tos, a, b, c, d, e, f);
-	p->Tm_pending = 1;
-	p->Td_pending = 0;
-	p->Tm_adjust = 0;
 }
 
 static void
@@ -2055,14 +2140,8 @@ pdf_filter_Tstar(fz_context *ctx, pdf_processor *proc)
 	if (fz_is_empty_rect(p->gstate->clip_rect))
 		return;
 
-	p->Tm_adjust = 0;
-	filter_flush(ctx, p, FLUSH_ALL);
-	pdf_tos_newline(&p->tos, p->gstate->pending.text.leading);
-	/* If Tm_pending, then just adjusting the matrix (as
-	 * pdf_tos_newline has done) is enough. Otherwise we
-	 * need to actually call the operator. */
-	if (!p->Tm_pending && p->super.chain->op_Tstar)
-		p->super.chain->op_Tstar(ctx, p->super.chain);
+	filter_flush(ctx, p, FLUSH_OP);
+	pdf_tos_newline(&p->tos, p->gstate->leading);
 }
 
 /* text showing */
@@ -2098,16 +2177,7 @@ pdf_filter_squote(fz_context *ctx, pdf_processor *proc, char *str, size_t len)
 	if (fz_is_empty_rect(p->gstate->clip_rect))
 		return;
 
-	/* need to flush text state and clear adjustment before we emit a newline */
-	p->Tm_adjust = 0;
-	filter_flush(ctx, p, FLUSH_ALL);
-
 	pdf_tos_newline(&p->tos, p->gstate->pending.text.leading);
-	/* If Tm_pending, then just adjusting the matrix (as
-	 * pdf_tos_newline has done) is enough. Otherwise we
-	 * need to do it manually. */
-	if (!p->Tm_pending && p->super.chain->op_Tstar)
-		p->super.chain->op_Tstar(ctx, p->super.chain);
 	filter_show_string(ctx, p, (unsigned char *)str, len);
 }
 
@@ -2121,18 +2191,9 @@ pdf_filter_dquote(fz_context *ctx, pdf_processor *proc, float aw, float ac, char
 	if (fz_is_empty_rect(p->gstate->clip_rect))
 		return;
 
-	/* need to flush text state and clear adjustment before we emit a newline */
-	p->Tm_adjust = 0;
-	filter_flush(ctx, p, FLUSH_ALL);
-
 	p->gstate->pending.text.word_space = aw;
 	p->gstate->pending.text.char_space = ac;
 	pdf_tos_newline(&p->tos, p->gstate->pending.text.leading);
-	/* If Tm_pending, then just adjusting the matrix (as
-	 * pdf_tos_newline has done) is enough. Otherwise we
-	 * need to do it manually. */
-	if (!p->Tm_pending && p->super.chain->op_Tstar)
-		p->super.chain->op_Tstar(ctx, p->super.chain);
 	filter_show_string(ctx, p, (unsigned char*)str, len);
 }
 
@@ -2216,7 +2277,8 @@ pdf_filter_CS(fz_context *ctx, pdf_processor *proc, const char *name, fz_colorsp
 		return;
 
 	fz_strlcpy(gstate->pending.CS.name, name, sizeof gstate->pending.CS.name);
-	gstate->pending.CS.cs = cs;
+	fz_drop_colorspace(ctx, gstate->pending.CS.cs);
+	gstate->pending.CS.cs = fz_keep_colorspace(ctx, cs);
 	copy_resource(ctx, p, PDF_NAME(ColorSpace), name);
 	set_default_cs_values(&gstate->pending.SC, name, cs);
 }
@@ -2231,7 +2293,8 @@ pdf_filter_cs(fz_context *ctx, pdf_processor *proc, const char *name, fz_colorsp
 		return;
 
 	fz_strlcpy(gstate->pending.cs.name, name, sizeof gstate->pending.cs.name);
-	gstate->pending.cs.cs = cs;
+	fz_drop_colorspace(ctx, gstate->pending.cs.cs);
+	gstate->pending.cs.cs = fz_keep_colorspace(ctx, cs);
 	copy_resource(ctx, p, PDF_NAME(ColorSpace), name);
 	set_default_cs_values(&gstate->pending.sc, name, cs);
 }
@@ -2480,10 +2543,10 @@ pdf_filter_sh(fz_context *ctx, pdf_processor *proc, const char *name, fz_shade *
 	if (p->options->culler)
 	{
 		fz_matrix ctm = fz_concat(p->gstate->pending.ctm, p->gstate->sent.ctm);
-		fz_rect r = { 0, 0, 1, 1 };
+		fz_rect r;
 		ctm = fz_concat(ctm, p->transform);
-		fz_bound_shade(ctx, shade, ctm);
-		r = fz_transform_rect(r, ctm);
+		r = fz_bound_shade(ctx, shade, ctm);
+		r = fz_intersect_rect(r, p->gstate->clip_rect);
 
 		if (p->options->culler(ctx, p->options->opaque, r, FZ_CULL_SHADING))
 			return;
@@ -2763,7 +2826,7 @@ static void
 pdf_filter_END(fz_context *ctx, pdf_processor *proc)
 {
 	pdf_sanitize_processor *p = (pdf_sanitize_processor*)proc;
-	filter_flush(ctx, p, FLUSH_TEXT);
+	filter_flush(ctx, p, FLUSH_OP | FLUSH_TEXT);
 	if (p->super.chain->op_END)
 		p->super.chain->op_END(ctx, p->super.chain);
 }
@@ -2783,18 +2846,9 @@ static void
 pdf_drop_sanitize_processor(fz_context *ctx, pdf_processor *proc)
 {
 	pdf_sanitize_processor *p = (pdf_sanitize_processor*)proc;
-	filter_gstate *gs = p->gstate;
 
-	while (gs)
-	{
-		filter_gstate *next = gs->next;
-		pdf_drop_font(ctx, gs->pending.text.font);
-		fz_drop_string(ctx, gs->pending.text.fontname);
-		pdf_drop_font(ctx, gs->sent.text.font);
-		fz_drop_string(ctx, gs->sent.text.fontname);
-		fz_free(ctx, gs);
-		gs = next;
-	}
+	while (p->gstate)
+		drop_gstate(ctx, p);
 
 	while (p->new_rstack)
 	{
@@ -2808,6 +2862,9 @@ pdf_drop_sanitize_processor(fz_context *ctx, pdf_processor *proc)
 		pop_tag(ctx, p, &p->pending_tags);
 	while (p->current_tags)
 		pop_tag(ctx, p, &p->current_tags);
+
+	fz_drop_text(ctx, p->tos.text);
+	fz_drop_text(ctx, p->tos.clip_text);
 
 	fz_drop_path(ctx, p->path);
 	pdf_drop_obj(ctx, p->structarray);

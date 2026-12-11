@@ -620,6 +620,7 @@ static void xml_emit_cdata(fz_context *ctx, struct parser *parser, const char *a
 	xml_emit_close_tag(ctx, parser);
 }
 
+#if 0
 static int close_tag(fz_context *ctx, struct parser *parser, const char *mark, const char *p)
 {
 	const char *ns, *tag;
@@ -637,6 +638,39 @@ static int close_tag(fz_context *ctx, struct parser *parser, const char *mark, c
 	}
 	return 1;
 }
+#else /* SumatraPDF: recover from mismatched closers (FB2 #5792) */
+static int close_tag(fz_context *ctx, struct parser *parser, const char *mark, const char *p)
+{
+	const char *ns, *tag;
+	fz_xml *node;
+
+	/* skip namespace prefix */
+	for (ns = mark; ns < p - 1; ++ns)
+		if (*ns == ':')
+			mark = ns + 1;
+
+	/* Well-formed: current open tag matches. Mismatched closers (common in
+	 * real-world FB2/HTML, e.g. <b><i>x</b></i>) used to abort the parse;
+	 * recover by closing intermediate open tags until a match.
+	 * A closer with no matching open tag is ignored (HTML-style recovery)
+	 * so the leftover </i> after fixing </b> does not kill the document. */
+	for (node = parser->head; node; node = node->up)
+	{
+		tag = fz_xml_tag(node);
+		if (tag && strncmp(tag, mark, p-mark) == 0 && tag[p-mark] == 0)
+		{
+			while (parser->head && parser->head != node)
+				xml_emit_close_tag(ctx, parser);
+			xml_emit_close_tag(ctx, parser);
+			return 0;
+		}
+		/* Do not walk past the document root into the sentinel head. */
+		if (!node->up || !fz_xml_tag(node->up))
+			break;
+	}
+	return 0; /* ignore unmatched closer */
+}
+#endif
 
 static char *xml_parse_document_imp(fz_context *ctx, struct parser *parser, const char *p) /* lgtm [cpp/use-of-goto] */
 {
@@ -960,6 +994,10 @@ static char *convert_to_utf8(fz_context *ctx, unsigned char *s, size_t n, int *d
 	int m;
 	int c;
 
+	// limit input size to 256MB to prevent 32-bit integer overflow (and other shenanigans)
+	if (n > (1<<30)/FZ_UTFMAX)
+		fz_throw(ctx, FZ_ERROR_LIMIT, "text too large");
+
 	if (s[0] == 0xFE && s[1] == 0xFF) {
 		s += 2;
 		dst = d = Memento_label(fz_malloc(ctx, n * FZ_UTFMAX), "utf8_from_be");
@@ -1160,10 +1198,6 @@ static void xml_from_gumbo(fz_context *ctx, struct parser *parser, GumboNode *no
 	unsigned int i;
 	const char *tag, *end, *sentinel;
 
-	/* The HTML tree comes from Gumbo and can be deeper than the C stack. */
-	if (parser->depth >= 512)
-		fz_throw(ctx, FZ_ERROR_LIMIT, "HTML nesting is too deep");
-
 	switch (node->type)
 	{
 	case GUMBO_NODE_ELEMENT:
@@ -1222,11 +1256,13 @@ fz_parse_xml_from_html5(fz_context *ctx, fz_buffer *buf)
 	int dofree = 0;
 	unsigned char *s;
 	size_t n;
+	GumboOutput *soup = NULL;
 	GumboOptions opts;
 	struct mem_gumbo mem;
 	static unsigned char empty_string[] = "";
 
 	fz_var(mem.pool);
+	fz_var(soup);
 	fz_var(dofree);
 	fz_var(p);
 
@@ -1269,7 +1305,7 @@ fz_parse_xml_from_html5(fz_context *ctx, fz_buffer *buf)
 		opts.fragment_context = GUMBO_TAG_LAST;
 		opts.fragment_namespace = GUMBO_NAMESPACE_HTML;
 
-		GumboOutput *soup = gumbo_parse_with_options(&opts, (const char *)p, strlen(p));
+		soup = gumbo_parse_with_options(&opts, (const char *)p, strlen(p));
 
 		xml_from_gumbo(ctx, &parser, soup->root);
 
@@ -1287,7 +1323,8 @@ fz_parse_xml_from_html5(fz_context *ctx, fz_buffer *buf)
 	}
 	fz_always(ctx)
 	{
-		/* All Gumbo allocations use this pool, including parse errors. */
+		if (soup)
+			gumbo_destroy_output(&opts, soup);
 		fz_drop_pool(ctx, mem.pool);
 		if (dofree)
 			fz_free(ctx, p);

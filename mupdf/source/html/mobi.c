@@ -31,7 +31,6 @@
 #define COMPRESSION_NONE 1
 #define COMPRESSION_PALMDOC 2
 #define COMPRESSION_HUFF_CDIC 17480
-#define MAX_MOBI_TEXT_SIZE (256u * 1024 * 1024)
 
 #define TEXT_ENCODING_LATIN_1 0
 #define TEXT_ENCODING_1252 1252
@@ -62,8 +61,7 @@ static void
 mobi_read_text_palmdoc(fz_context *ctx, fz_buffer *out, fz_stream *stm, uint32_t size)
 {
 	// https://wiki.mobileread.com/wiki/PalmDOC
-	size_t start = out->len;
-	size_t end = start + size;
+	size_t end = out->len + size;
 	while (out->len < end)
 	{
 		int c = fz_read_byte(ctx, stm);
@@ -72,8 +70,6 @@ mobi_read_text_palmdoc(fz_context *ctx, fz_buffer *out, fz_stream *stm, uint32_t
 		if (c >= 0x01 && c <= 0x08)
 		{
 			unsigned char buf[8];
-			if ((size_t)c > end - out->len)
-				fz_throw(ctx, FZ_ERROR_FORMAT, "PalmDOC literal exceeds text block");
 			size_t n = fz_read(ctx, stm, buf, c);
 			fz_append_data(ctx, out, buf, n);
 			if (n < (size_t) c)
@@ -92,15 +88,16 @@ mobi_read_text_palmdoc(fz_context *ctx, fz_buffer *out, fz_stream *stm, uint32_t
 			x = (c << 8) | cc;
 			distance = (x >> 3) & 0x7ff;
 			length = (x & 7) + 3;
-			if (distance == 0 || (size_t)distance > out->len - start || (size_t)length > end - out->len)
-				fz_throw(ctx, FZ_ERROR_FORMAT, "invalid PalmDOC back reference");
-			while (length-- > 0)
-				fz_append_byte(ctx, out, out->data[out->len - distance]);
+			if (distance > 0 && (size_t)distance <= out->len)
+			{
+				int i;
+				int p = (int)(out->len - distance);
+				for (i = 0; i < length; ++i)
+					fz_append_byte(ctx, out, out->data[p + i]);
+			}
 		}
 		else if (c >= 0xc0 && c <= 0xff)
 		{
-			if (end - out->len < 2)
-				fz_throw(ctx, FZ_ERROR_FORMAT, "PalmDOC pair exceeds text block");
 			fz_append_byte(ctx, out, ' ');
 			fz_append_byte(ctx, out, c ^ 0x80);
 		}
@@ -152,8 +149,6 @@ mobi_read_data(fz_context *ctx, fz_buffer *out, fz_stream *stm, uint32_t *offset
 	fz_catch(ctx)
 		fz_rethrow(ctx);
 
-	if (text_length > MAX_MOBI_TEXT_SIZE)
-		fz_throw(ctx, FZ_ERROR_LIMIT, "MOBI text is too large");
 	if (compression != COMPRESSION_NONE && compression != COMPRESSION_PALMDOC)
 		fz_throw(ctx, FZ_ERROR_FORMAT, "unknown compression method");
 	if (text_encoding != TEXT_ENCODING_LATIN_1 &&
@@ -161,7 +156,7 @@ mobi_read_data(fz_context *ctx, fz_buffer *out, fz_stream *stm, uint32_t *offset
 		text_encoding != TEXT_ENCODING_UTF8)
 		fz_throw(ctx, FZ_ERROR_FORMAT, "unknown text encoding");
 
-	for (i = 1; i <= record_count && i < total_count && out->len < text_length; ++i)
+	for (i = 1; i <= record_count && i < total_count; ++i)
 	{
 		uint32_t remain = text_length - (uint32_t)out->len;
 		uint32_t size = remain < 4096 ? remain : 4096;
@@ -245,7 +240,7 @@ fz_extract_html_from_mobi(fz_context *ctx, fz_buffer *mobi)
 	fz_tree *tree = NULL;
 	uint32_t *offsets = NULL;
 	char buf[32];
-	uint32_t i, extra;
+	uint32_t i, k, extra;
 	uint32_t recindex;
 	uint32_t minoffset, maxoffset;
 	int format = FORMAT_TEXT;
@@ -260,8 +255,6 @@ fz_extract_html_from_mobi(fz_context *ctx, fz_buffer *mobi)
 
 	fz_try(ctx)
 	{
-		if (mobi->len > UINT32_MAX)
-			fz_throw(ctx, FZ_ERROR_LIMIT, "MOBI file is too large");
 		stm = fz_open_buffer(ctx, mobi);
 
 		skip_bytes(ctx, stm, 32); // database name
@@ -284,22 +277,27 @@ fz_extract_html_from_mobi(fz_context *ctx, fz_buffer *mobi)
 		// record info list count
 		n = fz_read_uint16(ctx, stm);
 
-		minoffset = (uint32_t)(fz_tell(ctx, stm) + n * 2 * sizeof (uint32_t));
+		minoffset = (uint32_t)(fz_tell(ctx, stm) + n * 2 * sizeof (uint32_t) - 1);
 		maxoffset = (uint32_t)mobi->len;
-		if (n == 0 || minoffset > maxoffset)
-			fz_throw(ctx, FZ_ERROR_FORMAT, "invalid MOBI record table");
 
 		// record info list
 		offsets = fz_malloc_array(ctx, n + 1, uint32_t);
-		for (i = 0; i < n; ++i)
+		for (i = 0, k = 0; i < n; ++i)
 		{
 			uint32_t offset = fz_read_uint32(ctx, stm);
-			if (offset < minoffset || offset > maxoffset)
-				fz_throw(ctx, FZ_ERROR_FORMAT, "invalid MOBI record offset");
-			minoffset = offsets[i] = offset;
+			if (offset <= minoffset)
+				continue;
+			if (offset >= maxoffset)
+				continue;
+			minoffset = offsets[k++] = offset;
 			skip_bytes(ctx, stm, 4);
 		}
-		offsets[n] = maxoffset;
+		offsets[k] = (uint32_t)mobi->len;
+
+		// adjust n in case some out of bound offsets were skipped
+		n = k;
+		if (n == 0)
+			fz_throw(ctx, FZ_ERROR_FORMAT, "no mobi records to read");
 
 		// decompress text data
 		buffer = fz_new_buffer(ctx, 128 << 10);
@@ -319,7 +317,7 @@ fz_extract_html_from_mobi(fz_context *ctx, fz_buffer *mobi)
 		for (i = extra; i < n; ++i)
 		{
 			uint32_t size = offsets[i+1] - offsets[i];
-			if (size > 8)
+			if (size > 12)
 			{
 				unsigned char *data = mobi->data + offsets[i];
 				if (fz_recognize_image_format(ctx, data))

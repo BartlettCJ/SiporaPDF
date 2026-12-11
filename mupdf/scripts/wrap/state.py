@@ -8,6 +8,8 @@ import platform
 import re
 import sys
 
+import pipcl
+
 import jlib
 
 from . import parse
@@ -46,6 +48,12 @@ omit_fns = [
         'fz_stdods',
         ]
 
+omit_fns_prefixes = [
+        # These fns are not worth wrapping, and they break builds on
+        # macos-15-intel and pyodide. Possibly because `HAVE_STDCKDINT_H` has
+        # different values with libclang vs cc.
+        'fz_ckd_',
+        ]
 omit_methods = []
 
 
@@ -120,7 +128,12 @@ class State:
                 if fnname in omit_fns:
                     jlib.log1('{fnname=} is in omit_fns')
                 else:
-                    fns[ fnname] = cursor
+                    for omit_fn_prefix in omit_fns_prefixes:
+                        if fnname.startswith(omit_fn_prefix):
+                            jlib.log1('{fnname=} matches {omit_fn_prefix=}.')
+                            break
+                    else:
+                        fns[ fnname] = cursor
             if (cursor.kind == clang.cindex.CursorKind.VAR_DECL
                     and cursor.linkage == clang.cindex.LinkageKind.EXTERNAL
                     ):
@@ -187,48 +200,6 @@ def abspath(path):
     return ret
 
 
-class Cpu:
-    '''
-    For Windows only. Paths and names that depend on cpu.
-
-    Members:
-        .bits
-            .
-        .name:
-            'x32' or 'x64'.
-        .windows_subdir
-            '' or 'x64/', e.g. platform/win32/x64/Release.
-        .windows_name
-            'x86' or 'x64'.
-        .windows_config
-            'x64' or 'Win32', e.g. /Build Release|x64
-        .windows_suffix
-            '64' or '', e.g. mupdfcpp64.dll
-    '''
-    def __init__(self, name=None):
-        if name is None:
-            name = cpu_name()
-        self.name = name
-        if name == 'x32':
-            self.bits = 32
-            self.windows_subdir = ''
-            self.windows_name = 'x86'
-            self.windows_config = 'Win32'
-            self.windows_suffix = ''
-        elif name == 'x64':
-            self.bits = 64
-            self.windows_subdir = 'x64/'
-            self.windows_name = 'x64'
-            self.windows_config = 'x64'
-            self.windows_suffix = '64'
-        else:
-            assert 0, f'Unrecognised cpu name: {name}'
-
-    def __str__(self):
-        return self.name
-    def __repr__(self):
-        return f'Cpu:{self.name}'
-
 def python_version():
     '''
     Returns two-digit version number of Python as a string, e.g. '3.9'.
@@ -239,11 +210,13 @@ def python_version():
 
 def cpu_name():
     '''
-    Returns 'x32' or 'x64' depending on Python build.
+    Returns `arm32`, `arm64`, `x32` or `x64` depending on Python build.
     '''
-    ret = f'x{32 if sys.maxsize == 2**31 - 1 else 64}'
-    #jlib.log(f'returning ret={ret!r}')
-    return ret
+    bits = int.bit_length(sys.maxsize+1)
+    if platform.machine().startswith('ARM'):
+        return f'arm{bits}'
+    else:
+        return f'x{bits}'
 
 def cmd_run_multiple(commands, prefix=None):
     '''
@@ -262,6 +235,8 @@ def cmd_run_multiple(commands, prefix=None):
 class BuildDirs:
     '''
     Locations of various generated files.
+
+    self.cpu: (Windows only) a pipcl.wdev.WindowsCpu instance.
     '''
     def __init__( self):
 
@@ -335,12 +310,12 @@ class BuildDirs:
             self.cpu = None
             self.python_version = None
             for flag in flags:
-                if flag in ('x32', 'x64'):
-                    self.cpu = Cpu(flag)
+                if flag in ('x32', 'x64', 'arm32', 'arm64'):
+                    self.cpu = pipcl.wdev.WindowsCpu(flag)
                 if flag.startswith('py'):
                     self.python_version = flag[2:]
             if not self.cpu:
-                self.cpu = Cpu(cpu_name())
+                self.cpu = pipcl.wdev.WindowsCpu()
                 self.dir_so += f'-{self.cpu.name}'
             if not self.python_version:
                 self.python_version = python_version()
@@ -348,11 +323,11 @@ class BuildDirs:
             #jlib.log('{self.cpu=} {self.python_version=} {dir_so=}')
         else:
             # Use Python we are running under.
-            self.cpu = Cpu(cpu_name())
             self.python_version = python_version()
 
-        # Set Py_LIMITED_API if it occurs in dir_so.
+        # Set self.Py_LIMITED_API and self.nogil.
         self.Py_LIMITED_API = None
+        self.nogil = False
         flags = os.path.basename(self.dir_so).split('-')
         for flag in flags:
             if flag in ('Py_LIMITED_API', 'PLA'):
@@ -363,13 +338,25 @@ class BuildDirs:
                 self.Py_LIMITED_API = flag[len('Py_LIMITED_API_'):]
             elif flag.startswith('PLA_'):
                 self.Py_LIMITED_API = flag[len('PLA_'):]
+            if flag == 'nogil':
+                self.nogil = True
+
         jlib.log(f'{self.Py_LIMITED_API=}')
 
-        # Set swig .i and .cpp paths, including Py_LIMITED_API so that
-        # different values of Py_LIMITED_API can be tested without rebuilding
-        # unnecessarily.
+        # Set swig .i and .cpp paths, including Py_LIMITED_API and nogil so
+        # that different values of Py_LIMITED_API and nogil can be tested
+        # without rebuilding unnecessarily.
         Py_LIMITED_API_infix = f'-Py_LIMITED_API_{self.Py_LIMITED_API}' if self.Py_LIMITED_API else ''
-        self.mupdfcpp_swig_i    = lambda language: f'{self.dir_mupdf}/platform/{language}/mupdfcpp_swig{Py_LIMITED_API_infix}.i'
+        nogil_infix = '-nogil' if self.nogil else ''
+        try:
+            t = jlib.system( f'swig -version', out='return', verbose=0)
+        except Exception:
+            jlib.log('No swig installed, .i path using dummy element.')
+            swig_version='none'
+        else:
+            m = re.search( 'SWIG Version (.+)', t)
+            swig_version = m.group(1).strip()
+        self.mupdfcpp_swig_i    = lambda language: f'{self.dir_mupdf}/platform/{language}/mupdfcpp_swig-python{platform.python_version()}-swig{swig_version}{Py_LIMITED_API_infix}{nogil_infix}.i'
         self.mupdfcpp_swig_cpp  = lambda language: self.mupdfcpp_swig_i(language) + '.cpp'
 
     def windows_build_type(self):

@@ -1,4 +1,4 @@
-// Copyright (C) 2004-2025 Artifex Software, Inc.
+// Copyright (C) 2004-2026 Artifex Software, Inc.
 //
 // This file is part of MuPDF.
 //
@@ -22,6 +22,7 @@
 
 #include "mupdf/fitz.h"
 #include "pdf-annot-imp.h"
+#include "pdf-imp.h"
 
 #include <string.h>
 
@@ -108,14 +109,19 @@ const char *pdf_field_type_string(fz_context *ctx, pdf_obj *obj)
 	}
 }
 
+static pdf_obj *
+hofg(fz_context *ctx, pdf_obj *obj, void *arg)
+{
+	if (pdf_dict_get(ctx, obj, PDF_NAME(T)) != NULL)
+		return obj;
+	return NULL;
+}
+
 /* Find the point in a field hierarchy where all descendants
  * share the same name */
 static pdf_obj *find_head_of_field_group(fz_context *ctx, pdf_obj *obj)
 {
-	if (obj == NULL || pdf_dict_get(ctx, obj, PDF_NAME(T)))
-		return obj;
-	else
-		return find_head_of_field_group(ctx, pdf_dict_get(ctx, obj, PDF_NAME(Parent)));
+	return pdf_walk_parent(ctx, obj, NULL, hofg, NULL);
 }
 
 static void pdf_field_mark_dirty(fz_context *ctx, pdf_obj *field)
@@ -231,6 +237,8 @@ pdf_lookup_field(fz_context *ctx, pdf_obj *arr, const char *str)
 	return pdf_lookup_field_imp(ctx, arr, str, NULL);
 }
 
+static pdf_annot *find_widget(fz_context *ctx, pdf_document *doc, pdf_obj *chk);
+
 static void reset_form_field(fz_context *ctx, pdf_document *doc, pdf_obj *field)
 {
 	/* Set V to DV wherever DV is present, and delete V where DV is not.
@@ -270,9 +278,15 @@ static void reset_form_field(fz_context *ctx, pdf_document *doc, pdf_obj *field)
 
 				if (!pdf_is_name(ctx, leafv))
 					leafv = PDF_NAME(Off);
-				pdf_dict_put(ctx, field, PDF_NAME(AS), leafv);
+				/* SumatraPDF: switch to the state's own appearance; marking
+				 * the field dirty replaced the document's checkbox drawing
+				 * with a generic one (idea from Vira Reader) */
+				if (!pdf_name_eq(ctx, pdf_dict_get(ctx, field, PDF_NAME(AS)), leafv))
+				{
+					pdf_dict_put(ctx, field, PDF_NAME(AS), leafv);
+					pdf_set_annot_has_changed(ctx, find_widget(ctx, doc, field));
+				}
 			}
-			pdf_field_mark_dirty(ctx, field);
 			break;
 
 		case PDF_WIDGET_TYPE_BUTTON:
@@ -310,25 +324,25 @@ static void add_field_hierarchy_to_array(fz_context *ctx, pdf_obj *array, pdf_ob
 	if (fields)
 	{
 		char *needle = pdf_load_field_name(ctx, field);
-	fz_try(ctx)
-	{
-		n = pdf_array_len(ctx, fields);
-		for (i = 0; i < n; i++)
+		fz_try(ctx)
 		{
-			char *name = pdf_load_field_name(ctx, pdf_array_get(ctx, fields, i));
-			int found = !strcmp(needle, name);
-			fz_free(ctx, name);
-			if (found)
-				break;
+			n = pdf_array_len(ctx, fields);
+			for (i = 0; i < n; i++)
+			{
+				char *name = pdf_load_field_name(ctx, pdf_array_get(ctx, fields, i));
+				int found = !strcmp(needle, name);
+				fz_free(ctx, name);
+				if (found)
+					break;
+			}
 		}
-	}
-	fz_always(ctx)
-		fz_free(ctx, needle);
-	fz_catch(ctx)
-		fz_rethrow(ctx);
+		fz_always(ctx)
+			fz_free(ctx, needle);
+		fz_catch(ctx)
+			fz_rethrow(ctx);
 
-	if ((exclude && i < n) || (!exclude && i == n))
-		return;
+		if ((exclude && i < n) || (!exclude && i == n))
+			return;
 	}
 
 	pdf_array_push(ctx, array, field);
@@ -360,16 +374,16 @@ static pdf_obj *specified_fields(fz_context *ctx, pdf_document *doc, pdf_obj *fi
 	{
 		if (fields)
 		{
-		n = pdf_array_len(ctx, fields);
-		for (i = 0; i < n; i++)
-		{
-			pdf_obj *field = pdf_array_get(ctx, fields, i);
-			if (pdf_is_string(ctx, field))
-				field = pdf_lookup_field(ctx, form, pdf_to_str_buf(ctx, field));
-			if (field)
-				add_field_hierarchy_to_array(ctx, result, field, fields, exclude);
+			n = pdf_array_len(ctx, fields);
+			for (i = 0; i < n; i++)
+			{
+				pdf_obj *field = pdf_array_get(ctx, fields, i);
+				if (pdf_is_string(ctx, field))
+					field = pdf_lookup_field(ctx, form, pdf_to_str_buf(ctx, field));
+				if (field)
+					add_field_hierarchy_to_array(ctx, result, field, fields, exclude);
+			}
 		}
-	}
 		else
 		{
 			n = pdf_array_len(ctx, form);
@@ -441,11 +455,20 @@ static pdf_annot *find_widget(fz_context *ctx, pdf_document *doc, pdf_obj *chk)
 
 static void set_check(fz_context *ctx, pdf_document *doc, pdf_obj *chk, pdf_obj *name)
 {
-	if (pdf_dict_get(ctx, chk, PDF_NAME(AS)) != name)
+	pdf_obj *val;
+
+	/* If name is the "On" value of this check
+	* box then use it, otherwise use "Off" */
+	if (pdf_name_eq(ctx, pdf_button_field_on_state(ctx, chk), name))
+		val = name;
+	else
+		val = PDF_NAME(Off);
+
+	if (!pdf_name_eq(ctx, pdf_dict_get(ctx, chk, PDF_NAME(AS)), val))
 	{
-		pdf_dict_put(ctx, chk, PDF_NAME(AS), name);
-	pdf_set_annot_has_changed(ctx, find_widget(ctx, doc, chk));
-}
+		pdf_dict_put(ctx, chk, PDF_NAME(AS), val);
+		pdf_set_annot_has_changed(ctx, find_widget(ctx, doc, chk));
+	}
 }
 
 /* Set the values of all fields in a group defined by a node
@@ -533,6 +556,7 @@ abandon_annot_op(fz_context *ctx, pdf_annot *annot)
 static void toggle_check_box(fz_context *ctx, pdf_annot *annot)
 {
 	pdf_document *doc = annot->page->doc;
+	int changed = 1;
 
 	begin_annot_op(ctx, annot, "Toggle checkbox");
 
@@ -554,6 +578,7 @@ static void toggle_check_box(fz_context *ctx, pdf_annot *annot)
 		{
 			if (is_radio && is_no_toggle_to_off)
 			{
+				changed = 0;
 				end_annot_op(ctx, annot);
 				break;
 			}
@@ -575,7 +600,8 @@ static void toggle_check_box(fz_context *ctx, pdf_annot *annot)
 		fz_rethrow(ctx);
 	}
 
-	pdf_set_annot_has_changed(ctx, annot);
+	if (changed)
+		pdf_set_annot_has_changed(ctx, annot);
 }
 
 int pdf_has_unsaved_changes(fz_context *ctx, pdf_document *doc)
@@ -705,34 +731,28 @@ static int set_validated_field_value(fz_context *ctx, pdf_document *doc, pdf_obj
 	return 1;
 }
 
-static void update_checkbox_selector(fz_context *ctx, pdf_document *doc, pdf_obj *field, const char *val)
-{
-	pdf_obj *kids = pdf_dict_get(ctx, field, PDF_NAME(Kids));
-
-	if (kids)
-	{
-		int i, n = pdf_array_len(ctx, kids);
-
-		for (i = 0; i < n; i++)
-			update_checkbox_selector(ctx, doc, pdf_array_get(ctx, kids, i), val);
-	}
-	else
-	{
-		pdf_obj *n = pdf_dict_getp(ctx, field, "AP/N");
-		pdf_obj *oval;
-
-		if (pdf_dict_gets(ctx, n, val))
-			oval = pdf_new_name(ctx, val);
-		else
-			oval = PDF_NAME(Off);
-		pdf_dict_put_drop(ctx, field, PDF_NAME(AS), oval);
-	}
-}
-
+/* SumatraPDF: a checkbox / radio group's value is a name in /V of the group's
+ * head, as a click (pdf_toggle_widget) sets it, and each button switches to
+ * its own on state or Off with its own appearance (set_check_grp). It wrote a
+ * text string into /V and marked the field dirty, which replaced the
+ * document's button drawing with a generic one. (Idea from Vira Reader.) */
 static int set_checkbox_value(fz_context *ctx, pdf_document *doc, pdf_obj *field, const char *val)
 {
-	update_checkbox_selector(ctx, doc, field, val);
-	update_field_value(ctx, doc, field, val);
+	pdf_obj *grp = find_head_of_field_group(ctx, field);
+	pdf_obj *name = pdf_new_name(ctx, val ? val : "Off");
+	if (!grp)
+		grp = field;
+
+	fz_try(ctx)
+	{
+		if (!pdf_name_eq(ctx, pdf_dict_get(ctx, grp, PDF_NAME(V)), name))
+			pdf_dict_put(ctx, grp, PDF_NAME(V), name);
+		set_check_grp(ctx, doc, grp, name);
+	}
+	fz_always(ctx)
+		pdf_drop_obj(ctx, name);
+	fz_catch(ctx)
+		fz_rethrow(ctx);
 	return 1;
 }
 
@@ -1069,8 +1089,16 @@ pdf_create_signature_widget(fz_context *ctx, pdf_page *page, char *name)
 	}
 	fz_catch(ctx)
 	{
+		/* SumatraPDF: report the error; the widget is deleted, so it mustn't
+		 * be returned (the caller would sign a widget no longer on the page) */
 		pdf_abandon_operation(ctx, page->doc);
-		pdf_delete_annot(ctx, page, annot);
+		fz_try(ctx)
+			pdf_delete_annot(ctx, page, annot);
+		fz_always(ctx)
+			pdf_drop_annot(ctx, annot);
+		fz_catch(ctx)
+			fz_rethrow(ctx);
+		fz_rethrow(ctx);
 	}
 	return (pdf_annot *)annot;
 }
@@ -2217,6 +2245,13 @@ void pdf_annot_event_page_invisible(fz_context *ctx, pdf_annot *annot)
 	annot_execute_action(ctx, annot, "AA/PI");
 }
 
+/* SumatraPDF: the pdf_js_event_* results come back NULL when out of memory */
+static void throw_if_js_oom(fz_context *ctx, int oom)
+{
+	if (oom)
+		fz_throw(ctx, FZ_ERROR_SYSTEM, "out of memory reading a JavaScript event result");
+}
+
 int pdf_field_event_keystroke(fz_context *ctx, pdf_document *doc, pdf_obj *field, pdf_keystroke_event *evt)
 {
 	pdf_js *js = doc->js;
@@ -2227,7 +2262,9 @@ int pdf_field_event_keystroke(fz_context *ctx, pdf_document *doc, pdf_obj *field
 		{
 			pdf_js_event_init_keystroke(js, field, evt);
 			pdf_execute_js_action(ctx, doc, field, "AA/K/JS", action);
-			return pdf_js_event_result_keystroke(js, evt);
+			int rc = pdf_js_event_result_keystroke(js, evt);
+			throw_if_js_oom(ctx, rc && (!evt->newChange || !evt->newValue));
+			return rc;
 		}
 	}
 	evt->newChange = fz_strdup(ctx, evt->change);
@@ -2262,7 +2299,9 @@ char *pdf_field_event_format(fz_context *ctx, pdf_document *doc, pdf_obj *field)
 			const char *value = pdf_field_value(ctx, field);
 			pdf_js_event_init(js, field, value, 1);
 			pdf_execute_js_action(ctx, doc, field, "AA/F/JS", action);
-			return pdf_js_event_value(js);
+			char *formatted = pdf_js_event_value(js);
+			throw_if_js_oom(ctx, !formatted);
+			return formatted;
 		}
 	}
 	return NULL;
@@ -2280,7 +2319,9 @@ int pdf_field_event_validate(fz_context *ctx, pdf_document *doc, pdf_obj *field,
 		{
 			pdf_js_event_init(js, field, value, 1);
 			pdf_execute_js_action(ctx, doc, field, "AA/V/JS", action);
-			return pdf_js_event_result_validate(js, newvalue);
+			int rc = pdf_js_event_result_validate(js, newvalue);
+			throw_if_js_oom(ctx, rc && !*newvalue);
+			return rc;
 		}
 	}
 	return 1;
@@ -2304,6 +2345,7 @@ void pdf_field_event_calculate(fz_context *ctx, pdf_document *doc, pdf_obj *fiel
 				if (pdf_js_event_result(js))
 				{
 					new_value = pdf_js_event_value(js);
+					throw_if_js_oom(ctx, !new_value);
 					if (strcmp(old_value, new_value))
 						pdf_set_field_value(ctx, doc, field, new_value, 0);
 				}
@@ -2439,7 +2481,7 @@ static void pdf_bake_page(fz_context *ctx, pdf_document *doc, pdf_obj *page, int
 		if (res)
 			pdf_dict_put(ctx, page, PDF_NAME(Resources), res);
 		else
-		res = pdf_dict_put_dict(ctx, page, PDF_NAME(Resources), 4);
+			res = pdf_dict_put_dict(ctx, page, PDF_NAME(Resources), 4);
 	}
 
 	res_xobj = pdf_dict_get(ctx, res, PDF_NAME(XObject));
