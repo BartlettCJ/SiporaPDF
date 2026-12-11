@@ -1,5 +1,8 @@
 Project         Version    Date
 ----------------------------------
+brotli          1.1.0 (with CVE-2026-111497 fix from 1.1.1)
+  https://github.com/google/brotli/releases/tag/v1.1.1
+
 bzip2           1.0.8      2019-07-21
   https://www.sourceware.org/bzip2/
 
@@ -15,13 +18,13 @@ gumbo           ???
 harfbuzz        6.0.0 with patches
   https://harfbuzz.org
 
-jbig2dec        0.18       2020-02-11
+jbig2dec        0.20 (bundled header; with resize overflow guard)
   https://github.com/ArtifexSoftware/jbig2dec/commits/artifexc
 
 libjpeg-turbo   1.3.1      2014-04-20
   https://github.com/libjpeg-turbo/libjpeg-turbo/tags
 
-libdjvu         master     2025-12-25
+libdjvu         master     2025-12-25 (with DataPool stream lifetime fix)
   https://djvu.sourceforge.net/
   https://github.com/barak/djvulibre
 
@@ -40,7 +43,7 @@ mujs            1.0.6      Apr 4, 2019
   https://mujs.com/
   https://github.com/ArtifexSoftware/mujs/commit/00d4606c3baf813b7b1c176823b2729bf51002a2
 
-../mupdf        1.27.0
+../mupdf        1.27.0 (with XPS metadata depth guard)
   https://github.com/ArtifexSoftware/mupdf/releases/tag/1.27.0
 
 openjpeg        2.5.4

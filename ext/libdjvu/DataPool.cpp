@@ -1175,15 +1175,17 @@ DataPool::get_data(void * buffer, int offset, int sz, int level)
        if (sz<0)
          sz=0;
        
+       // Copy the stream reference under the same lock used to clear it.
+       // This keeps the file and its stream lock alive for the read below.
        GP<OpenFiles_File> f;
+       {
+         GCriticalSectionLock lock(&class_stream_lock);
+         f=fstream;
+         if (!f)
          {
-           GCriticalSectionLock lock(&class_stream_lock);
-           f=fstream;
-           if(!f)
-             {
-               fstream=f=OpenFiles::get()->request_stream(furl, this);
-             }
+           fstream=f=OpenFiles::get()->request_stream(furl, this);
          }
+       }
        if (!f)
          return 0;
        GCriticalSectionLock lock2(&(f->stream_lock));

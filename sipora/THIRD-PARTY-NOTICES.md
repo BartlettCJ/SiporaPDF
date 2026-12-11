@@ -21,7 +21,7 @@ Portions of this software are copyright © 2024 The FreeType Project (www.freety
 | `mupdf` | MuPDF 1.27.0, including embedded code attributions | AGPL-3.0-or-later and the terms in the included code notices | [AGPLv3](licenses/AGPL-3.0.txt), [contributors](licenses/MuPDF-contributors.txt), [code notices](licenses/MuPDF-code-notices.txt) |
 | `ext/mupdf_load_system_font.c` | SumatraPDF Windows system-font hook, built into MuPDF | The source file has no separate licence header. The accompanying attribution records its provenance. | [Attribution](licenses/MuPDF-resource-attribution.txt), [AGPLv3 for MuPDF](licenses/AGPL-3.0.txt) |
 | `ext/CHMLib` | CHMLib 0.40a, including its LZX decoder | LGPL-2.1-or-later for CHMLib. GPL-2.0-or-later with a CHMLib distribution exemption for LZX, as stated in its header. | [LGPLv2.1](licenses/LGPL-2.1.txt), [GPLv2](licenses/GPL-2.0.txt), [source notices](licenses/CHMLib-source-notices.txt) |
-| `ext/brotli` | Brotli 1.1.0 | MIT | [Licence](licenses/Brotli.txt) |
+| `ext/brotli` | Brotli 1.1.0 with the CVE-2026-111497 fix from 1.1.1 | MIT | [Licence](licenses/Brotli.txt) |
 | `ext/bzip2` | bzip2 1.0.8 | bzip2 licence | [Licence](licenses/bzip2.txt) |
 | `ext/darkmodelib` | Darkmodelib 0.47.0, snapshot `57cc10c819d17c47b6afd295b424153082144193` | MPL-2.0 and MIT | [MPLv2](licenses/darkmodelib-MPL.md), [MIT](licenses/darkmodelib-MIT.md), [derivative notices](licenses/darkmodelib-derivative-notices.txt) |
 | `ext/dav1d` | dav1d 1.0.0 snapshot `ebeaac6d60df0fdc8772f84d43a310eeed877185` | BSD-2-Clause, ISC for x86inc | [Licence](licenses/dav1d.txt), [patent notice](licenses/dav1d-patents.txt), [x86inc](licenses/dav1d-SIMD.txt) |
