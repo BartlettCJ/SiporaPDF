@@ -959,6 +959,7 @@ static UINT_PTR menusNoTranslate[] = {
 };
 
 UINT_PTR removeIfNoInternetPerms[] = {
+    CmdSelectionHandler,
     CmdTranslateSelectionWithGoogle,
     CmdTranslateSelectionWithDeepL,
     CmdSearchSelectionWithGoogle,
@@ -986,6 +987,7 @@ UINT_PTR removeIfNoPrefsPerms[] = {
 };
 
 UINT_PTR removeIfNoCopyPerms[] = {
+    CmdSelectionHandler,
     // TODO: probably those are covered by menuDefSelection
     CmdTranslateSelectionWithGoogle,
     CmdTranslateSelectionWithDeepL,
@@ -1007,6 +1009,8 @@ UINT_PTR removeIfNoCopyPerms[] = {
 // TODO: all prefs params also fall under disk access
 // also CanViewExternally()
 UINT_PTR removeIfNoDiskAccessPerm[] = {
+    CmdExec,
+    CmdViewWithExternalViewer,
     CmdNewWindow, // ???
     CmdOpenFile,
     CmdOpenNextFileInFolder,
@@ -1330,7 +1334,7 @@ std::pair<bool, bool> GetCommandIdState(BuildMenuCtx* ctx, int cmdId) {
         int idFirst = CmdOpenWithKnownExternalViewerFirst + 1;
         int idLast = CmdOpenWithKnownExternalViewerLast;
         if (cmdId >= idFirst && cmdId <= idLast) {
-            remove = !CanViewWithKnownExternalViewer(ctx->tab, cmdId);
+            remove |= !CanViewWithKnownExternalViewer(ctx->tab, cmdId);
             return {remove, disable};
         }
     }

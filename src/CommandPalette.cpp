@@ -25,6 +25,7 @@
 #include "SumatraConfig.h"
 #include "Commands.h"
 #include "CommandPalette.h"
+#include "Menu.h"
 #include "Accelerators.h"
 #include "SumatraPDF.h"
 #include "Tabs.h"
@@ -257,7 +258,10 @@ static bool AllowCommand(const CommandPaletteBuildCtx& ctx, i32 cmdId) {
         return false;
     }
     CustomCommand* cmd = FindCustomCommand(cmdId);
-    int origCmdId = cmd ? cmd->origId : 0;
+    int origCmdId = cmd ? cmd->origId : cmdId;
+    if (GetCommandIdState(nullptr, origCmdId).first) {
+        return false;
+    }
     if (origCmdId == CmdSetTheme) {
         return true;
     }
@@ -347,29 +351,6 @@ static bool AllowCommand(const CommandPaletteBuildCtx& ctx, i32 cmdId) {
     }
 
     if (cmdId == CmdHelpVisitWebsite || cmdId == CmdHelpOpenManualOnWebsite) {
-        return false;
-    }
-
-    bool remove = false;
-    if (!HasPermission(Perm::InternetAccess)) {
-        remove |= IsCmdInMenuList(cmdId, removeIfNoInternetPerms);
-    }
-    if (!HasPermission(Perm::FullscreenAccess)) {
-        remove |= IsCmdInMenuList(cmdId, removeIfNoFullscreenPerms);
-    }
-    if (!HasPermission(Perm::SavePreferences)) {
-        remove |= IsCmdInMenuList(cmdId, removeIfNoPrefsPerms);
-    }
-    if (!HasPermission(Perm::PrinterAccess)) {
-        remove |= (cmdId == CmdPrint);
-    }
-    if (!CanAccessDisk()) {
-        remove |= IsCmdInMenuList(cmdId, removeIfNoDiskAccessPerm);
-    }
-    if (!HasPermission(Perm::CopySelection)) {
-        remove |= IsCmdInMenuList(cmdId, removeIfNoCopyPerms);
-    }
-    if (remove) {
         return false;
     }
 

@@ -1127,6 +1127,15 @@ static const char* HandleCmdCommand(HWND hwnd, const char* cmd, bool* ack) {
     if (cmdId < 0) {
         return nullptr;
     }
+    auto* custom = FindCustomCommand(cmdId);
+    int action = custom ? custom->origId : cmdId;
+    // DDE and WM_COPYDATA share this dispatcher. Neither is a user gesture.
+    if (action == CmdExec || action == CmdSelectionHandler || action == CmdViewWithExternalViewer ||
+        action == CmdInvokeInverseSearch ||
+        (action > CmdOpenWithKnownExternalViewerFirst && action <= CmdOpenWithKnownExternalViewerLast)) {
+        logf("HandleCmdCommand: refusing external launch over IPC\n");
+        return next;
+    }
     MainWindow* win = FindMainWindowByHwnd(hwnd);
     if (!win) {
         logfa("HandleCmdCommand: not executing DDE becaues MainWindow for hwnd 0x%p not found\n", hwnd);
@@ -1290,7 +1299,8 @@ LRESULT OnCopyData(HWND hwnd, WPARAM wp, LPARAM lp) {
     }
 
     const WCHAR* cmdW = (const WCHAR*)cds->lpData;
-    if (cmdW[cds->cbData / sizeof(WCHAR) - 1]) {
+    size_t len = cds->cbData / sizeof(WCHAR) - 1;
+    if (wmemchr(cmdW, 0, len + 1) != cmdW + len) {
         return FALSE;
     }
 
