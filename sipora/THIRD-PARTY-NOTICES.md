@@ -1,0 +1,55 @@
+# SiporaPDF third-party notices
+
+This index and its adjacent `licenses/` directory cover the Release x64 viewer, viewer DLL, PDF search filter and PDF preview handler. The inventory follows the Visual Studio project references, compiled sources and assembly inputs. Versions come from the vendored sources and `ext/versions.txt`.
+
+## SiporaPDF and SumatraPDF
+
+SiporaPDF is derived from SumatraPDF. Most viewer code is under GPL version 3. The Simplified BSD licence covers the SumatraPDF utility and MUI code where their file headers specify it. MuPDF is under AGPL version 3 or later. GPLv3 §13 and AGPLv3 §13 govern the combination. See the [SumatraPDF authors](licenses/Authors.txt), [translators](licenses/Translators.txt), [GPLv3](licenses/GPL-3.0.txt), [Simplified BSD licence](licenses/BSD-SumatraPDF.txt) and [AGPLv3](licenses/AGPL-3.0.txt).
+
+This software uses CHMLib, unarr and libheif under the GNU Lesser General Public License. Their terms and source notices appear below.
+
+This software is based in part on the work of the Independent JPEG Group.
+
+Portions of this software are copyright © 2024 The FreeType Project (www.freetype.org). All rights reserved.
+
+## Libraries and compiled code
+
+| Source | Component and version | Licence | Files |
+| --- | --- | --- | --- |
+| `src/utils` | SumatraPDF utilities, bundled with 3.6.2, including Unicode UTF-8 conversion code | Simplified BSD, Unicode redistribution notice | [BSD](licenses/BSD-SumatraPDF.txt), [authors](licenses/Authors.txt), [Unicode](licenses/Unicode-UTF8.txt) |
+| `src/mui` | SumatraPDF MUI, bundled with 3.6.2 | Simplified BSD | [BSD](licenses/BSD-SumatraPDF.txt), [authors](licenses/Authors.txt) |
+| `mupdf` | MuPDF 1.27.0, including embedded code attributions | AGPL-3.0-or-later and the terms in the included code notices | [AGPLv3](licenses/AGPL-3.0.txt), [contributors](licenses/MuPDF-contributors.txt), [code notices](licenses/MuPDF-code-notices.txt) |
+| `ext/mupdf_load_system_font.c` | SumatraPDF Windows system-font hook, built into MuPDF | The source file has no separate licence header. The accompanying attribution records its provenance. | [Attribution](licenses/MuPDF-resource-attribution.txt), [AGPLv3 for MuPDF](licenses/AGPL-3.0.txt) |
+| `ext/CHMLib` | CHMLib 0.40a, including its LZX decoder | LGPL-2.1-or-later for CHMLib. GPL-2.0-or-later with a CHMLib distribution exemption for LZX, as stated in its header. | [LGPLv2.1](licenses/LGPL-2.1.txt), [GPLv2](licenses/GPL-2.0.txt), [source notices](licenses/CHMLib-source-notices.txt) |
+| `ext/brotli` | Brotli 1.1.0 | MIT | [Licence](licenses/Brotli.txt) |
+| `ext/bzip2` | bzip2 1.0.8 | bzip2 licence | [Licence](licenses/bzip2.txt) |
+| `ext/darkmodelib` | Darkmodelib 0.47.0, snapshot `57cc10c819d17c47b6afd295b424153082144193` | MPL-2.0 and MIT | [MPLv2](licenses/darkmodelib-MPL.md), [MIT](licenses/darkmodelib-MIT.md), [derivative notices](licenses/darkmodelib-derivative-notices.txt) |
+| `ext/dav1d` | dav1d 1.0.0 snapshot `ebeaac6d60df0fdc8772f84d43a310eeed877185` | BSD-2-Clause, ISC for x86inc | [Licence](licenses/dav1d.txt), [patent notice](licenses/dav1d-patents.txt), [x86inc](licenses/dav1d-SIMD.txt) |
+| `ext/extract` | Extract, vendored trunk snapshot, version unspecified | AGPL-3.0 | [Source notice](licenses/Extract-source-notice.txt), [AGPLv3](licenses/AGPL-3.0.txt) |
+| `ext/freetype` | FreeType 2.13.3 | FreeType License or GPL-2.0-or-later, with X Window System-style code in the hash table and drivers. FreeType attribution is given above. | [Licensing overview](licenses/FreeType-licences.txt), [FTL](licenses/FreeType-FTL.txt), [GPLv2](licenses/GPL-2.0.txt), [hash and driver notices](licenses/FreeType-driver-notices.txt) |
+| `ext/gumbo-parser` | Artifex Gumbo fork, source base declares 0.10.1 | Apache-2.0 | [Licence](licenses/Gumbo-Apache-2.0.txt) |
+| `ext/harfbuzz` | HarfBuzz 6.0.0 with patches | Old MIT | [Licence](licenses/HarfBuzz.txt) |
+| `ext/jbig2dec` | jbig2dec 0.20, as declared by `jbig2.h` | AGPL-3.0-or-later | [Source grant](licenses/jbig2dec-notice.txt), [AGPLv3](licenses/AGPL-3.0.txt) |
+| `ext/lcms2` | Little CMS 2.16, multithreaded variant | MIT | [COPYING](licenses/LittleCMS.txt), [LICENSE](licenses/LittleCMS-MIT.txt) |
+| `ext/libdjvu` | DjVuLibre 3.5.28, master snapshot dated 2025-12-25 | GPL-2.0-or-later | [Copyright and grant](licenses/DjVuLibre.txt), [GPLv2](licenses/GPL-2.0.txt) |
+| `ext/libheif` | libheif 1.21.2, snapshot `62f1b8c76ed4d8305071fdacbe74ef9717bacac5` | LGPL-3.0-or-later, MIT for the C++ API header | [Source notices](licenses/libheif-notices.txt), [LGPLv3](licenses/LGPL-3.0.txt), [GPLv3](licenses/GPL-3.0.txt) |
+| `ext/libjpeg-turbo` | libjpeg-turbo 1.3.1, IJG-compatible codec | IJG, BSD-3-Clause-style and SIMD permissive terms | [IJG](licenses/libjpeg-IJG.txt), [libjpeg-turbo](licenses/libjpeg-turbo.txt), [SIMD](licenses/libjpeg-turbo-SIMD.txt) |
+| `ext/libwebp` | libwebp 1.4.0 | BSD-3-Clause | [Licence](licenses/libwebp.txt), [patent grant](licenses/libwebp-patents.txt) |
+| `ext/lzma` | 7-Zip LZMA SDK 9.22 beta | Public domain | [SDK notice](licenses/LZMA-SDK.txt) |
+| `ext/mujs` | MuJS 1.3.5, including the regex implementation linked with PDF JavaScript disabled | ISC-style licence | [Licence](licenses/MuJS.txt) |
+| `ext/openjpeg` | OpenJPEG 2.5.4 per `opj_version()` and `ext/versions.txt`. The public version macros report 2.5.3. | BSD-2-Clause | [Licence](licenses/OpenJPEG.txt) |
+| `ext/synctex` | SyncTeX 1.21, as declared by `synctex_version.h` | MIT | [Licence](licenses/SyncTeX.txt) |
+| `ext/unarr` | unarr, vendored trunk snapshot, version unspecified, with bundled 7-Zip PPMd code | LGPL-3.0, with public-domain exceptions identified by AUTHORS | [LGPLv3](licenses/LGPL-3.0.txt), [GPLv3](licenses/GPL-3.0.txt), [authors and exceptions](licenses/unarr-authors.txt) |
+| `ext/zlib` | zlib 1.3.1 | zlib licence | [Licence](licenses/zlib.txt) |
+| `packages/Microsoft.Web.WebView2.1.0.992.28` | Microsoft WebView2 static loader 1.0.992.28 | BSD-3-Clause-style Microsoft licence | [Licence](licenses/WebView2Loader.txt) |
+
+## Embedded MuPDF resources
+
+| Source | Component and version | Licence | Files |
+| --- | --- | --- | --- |
+| `mupdf/resources/cmaps` | Adobe CMap resources, versions vary by map | BSD-3-Clause-style Adobe terms | [Copyright and terms](licenses/Adobe-CMaps.txt) |
+| `mupdf/resources/icc` | Seven Artifex ICC profiles, format versions 2.1.0 and 4.2.0 | The profiles identify Artifex as copyright holder. The supplied source and profile metadata give no separate profile licence. | [Attribution](licenses/MuPDF-resource-attribution.txt) |
+| `mupdf/resources/fonts/droid` | Droid Sans Fallback Full, font version unspecified | Apache-2.0 | [Notice and licence](licenses/Droid-fonts.txt) |
+| `mupdf/resources/fonts/noto` | Noto Emoji 1.05 uh, Music 2.000, Sans Math 2.001, Sans Symbols 2.001, Sans Symbols 2 2.003 and Serif 2.004 | SIL OFL 1.1 | [OFL](licenses/Noto-OFL.txt), [font attributions](licenses/MuPDF-font-attribution.txt) |
+| `mupdf/resources/fonts/sil` | Charis SIL CFF fonts, version 001.001 in the embedded font metadata | SIL OFL 1.1 | [OFL](licenses/Charis-SIL-OFL.txt), [font attributions](licenses/MuPDF-font-attribution.txt) |
+| `mupdf/resources/fonts/urw` | URW Nimbus 1.00, Dingbats and Standard Symbols PS 2.00 | SIL OFL 1.1 | [OFL](licenses/URW-OFL.txt), [font attributions](licenses/MuPDF-font-attribution.txt) |
