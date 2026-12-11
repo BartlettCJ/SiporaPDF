@@ -1,0 +1,17 @@
+MuPDF embedded ICC profiles
+
+The following attributions are from the copyright tags in the exact
+profiles bundled by MuPDF's colorspace.c.
+
+cmyk.icc  (ICC 2.1.0)  Copyright Artifex Software 2011
+gray.icc  (ICC 2.1.0)  Copyright Artifex Software 2018
+lab.icc   (ICC 2.1.0)  Copyright 2009 Artifex Software Inc
+rgb.icc   (ICC 2.1.0)  Copyright Artifex Software 2011
+ps_cmyk.icc, ps_gray.icc and ps_rgb.icc (ICC 4.2.0)
+                      Copyright Artifex Software 2010
+
+SumatraPDF Windows system-font hook
+
+ext/mupdf_load_system_font.c was added in upstream SumatraPDF commit
+8ca9194638 and compiles into MuPDF. The file has no separate licence
+header. See AGPL-3.0.txt for MuPDF's terms.

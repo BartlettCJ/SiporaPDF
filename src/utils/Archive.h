@@ -20,7 +20,7 @@ class MultiFormatArchive {
     struct FileInfo {
         size_t fileId = 0;
         const char* name = nullptr;
-        i64 fileTime = 0; // this is typedef'ed as time64_t in unrar.h
+        i64 fileTime = 0;
         size_t fileSizeUncompressed = 0;
 
         // internal use
@@ -35,7 +35,7 @@ class MultiFormatArchive {
 
     Format format;
 
-    bool Open(ar_stream* data, const char* archivePath);
+    bool Open(ar_stream* data);
 
     Vec<FileInfo*> const& GetFileInfos();
 
@@ -58,12 +58,6 @@ class MultiFormatArchive {
     ar_stream* data_ = nullptr;
     ar_archive* ar_ = nullptr;
 
-    // only set when we loaded file infos using unrar.dll fallback
-    const char* rarFilePath_ = nullptr;
-
-    bool OpenUnrarFallback(const char* rarPathUtf);
-    ByteSlice GetFileDataByIdUnarrDll(size_t fileId);
-    bool LoadedUsingUnrarDll() const { return rarFilePath_ != nullptr; }
 };
 
 MultiFormatArchive* OpenZipArchive(const char* path, bool deflatedOnly);

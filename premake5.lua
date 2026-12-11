@@ -282,18 +282,6 @@ workspace "SumatraPDF"
     "_WIN32_WINNT=0x0603"
   }
 
-  project "unrar"
-    kind "StaticLib"
-    language "C++"
-    optimized_conf()
-    defines { "UNRAR", "RARDLL", "SILENT" }
-    -- os.hpp redefines WINVER, is there a better way?
-    disablewarnings { "4005", "4100", "4201", "4211", "4244", "4310", "4389", "4456", "4459", "4505", "4701", "4702", "4706", "4709", "4731", "4996" }
-    exceptionhandling "On"
-
-    includedirs { "ext/unrar" }
-    unrar_files()
-
   project "libdjvu"
     kind "StaticLib"
     characterset ("MBCS")
@@ -765,7 +753,7 @@ workspace "SumatraPDF"
     filter {}
     includedirs { "src", "src/wingui", "mupdf/include" }
     search_filter_files()
-    links { "utils", "unrar", "libmupdf" }
+    links { "utils", "libmupdf" }
     links { "comctl32", "gdiplus", "shlwapi", "version", "wininet", "wintrust", "crypt32" }
 
   project "PdfFilter2"
@@ -805,7 +793,7 @@ workspace "SumatraPDF"
     pdf_preview_files()
     -- TODO: "chm" should only be for Debug config but doing links { "chm" }
     -- in the filter breaks linking by setting LinkLibraryDependencies to false
-    links { "utils", "unrar", "libmupdf", "chm" }
+    links { "utils", "libmupdf", "chm" }
     links { "comctl32", "gdiplus", "msimg32", "shlwapi", "version", "wininet", "wintrust", "crypt32" }
 
     project "PdfPreviewTest"
@@ -864,7 +852,7 @@ workspace "SumatraPDF"
 
     links_zlib()
     links {
-      "libdjvu",  "libwebp", "dav1d", "libheif", "mupdf", "unarrlib", "utils", "unrar", "chm"
+      "libdjvu",  "libwebp", "dav1d", "libheif", "mupdf", "unarrlib", "utils", "chm"
     }
     links {
       "comctl32", "delayimp", "gdiplus", "msimg32", "shlwapi", "urlmon",
@@ -934,7 +922,7 @@ workspace "SumatraPDF"
     files { "src/MuPDF_Exports.cpp" }
 
     links {
-      "libmupdf", "unrar", "unarrlib", "utils", "chm"
+      "libmupdf", "unarrlib", "utils", "chm"
     }
     links {
       "comctl32", "delayimp", "gdiplus", "msimg32", "shlwapi", "urlmon",

@@ -223,73 +223,6 @@ const zlib: LibDef = {
   ],
 };
 
-const unrar: LibDef = {
-  name: "unrar",
-  alwaysOptimize: true,
-  // MSVC compiles throw/catch with exceptions disabled (warning 4530);
-  // GCC requires -fexceptions for code that uses throw/catch
-  exceptions: true,
-  defines: ["UNRAR", "RARDLL", "SILENT"],
-  includes: ["ext/unrar"],
-  files: [
-    {
-      dir: "ext/unrar",
-      patterns: [
-        "archive.cpp",
-        "arcread.cpp",
-        "blake2s.cpp",
-        "cmddata.cpp",
-        "consio.cpp",
-        "crc.cpp",
-        "crypt.cpp",
-        "dll.cpp",
-        "encname.cpp",
-        "errhnd.cpp",
-        "extinfo.cpp",
-        "extract.cpp",
-        "filcreat.cpp",
-        "file.cpp",
-        "filefn.cpp",
-        "filestr.cpp",
-        "find.cpp",
-        "getbits.cpp",
-        "global.cpp",
-        "hash.cpp",
-        "headers.cpp",
-        "isnt.cpp",
-        "largepage.cpp",
-        "list.cpp",
-        "match.cpp",
-        "motw.cpp",
-        "options.cpp",
-        "pathfn.cpp",
-        "qopen.cpp",
-        "rarvm.cpp",
-        "rawread.cpp",
-        "rdwrfn.cpp",
-        "recvol.cpp",
-        "rijndael.cpp",
-        "rs.cpp",
-        "rs16.cpp",
-        "scantree.cpp",
-        "secpassword.cpp",
-        "sha1.cpp",
-        "sha256.cpp",
-        "smallfn.cpp",
-        "strfn.cpp",
-        "strlist.cpp",
-        "system.cpp",
-        "threadpool.cpp",
-        "timefn.cpp",
-        "ui.cpp",
-        "unicode.cpp",
-        "unpack.cpp",
-        "volume.cpp",
-      ],
-    },
-  ],
-};
-
 const libdjvu: LibDef = {
   name: "libdjvu",
   alwaysOptimize: true,
@@ -1750,7 +1683,7 @@ namespace _com_util {
 
 // Order: libraries that have no deps first, then dependents.
 // The link order for archives is: most-dependent first, least-dependent last.
-const ALL_LIBS: LibDef[] = [zlib, unrar, libdjvu, chm, unarrlib, libwebp, dav1d, libheif, mupdfLibs, mupdf, utils];
+const ALL_LIBS: LibDef[] = [zlib, libdjvu, chm, unarrlib, libwebp, dav1d, libheif, mupdfLibs, mupdf, utils];
 
 async function build(isRelease: boolean, clean: boolean): Promise<void> {
   const config = isRelease ? "release" : "debug";
@@ -1785,7 +1718,7 @@ async function build(isRelease: boolean, clean: boolean): Promise<void> {
   // Build and link the SumatraPDF executable
   // Link order: exe objects first, then archives in dependency order
   // (most-dependent = SumatraPDF sources, least-dependent = zlib)
-  // archives are already in order: zlib, unrar, ..., utils
+  // archives are already in order: zlib, ..., utils
   // For the linker, reverse so that dependents come before dependencies
   const linkArchives = [...archives].reverse();
   await buildSumatraExe(outDir, isRelease, linkArchives);

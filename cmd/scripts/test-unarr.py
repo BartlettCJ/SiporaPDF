@@ -8,8 +8,8 @@ g_get_files = False
 g_show_files = False
 
 def usage_and_exit():
-    print("Usage: test-unrar.py dir")
-    print("       test-unrar.py summary [file]")
+    print("Usage: test-unarr.py dir")
+    print("       test-unarr.py summary [file]")
     sys.exit(1)
 
 
