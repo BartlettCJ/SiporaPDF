@@ -51,8 +51,9 @@ static const uint8_t probe_data[] = {
     'A', 'V', '0', '1',
 };
 
-static int ivf_probe(const uint8_t *const data) {
-    return !memcmp(data, probe_data, sizeof(probe_data));
+static int ivf_probe(const uint8_t *const data, const int size) {
+    return size >= (int) sizeof(probe_data) &&
+           !memcmp(data, probe_data, sizeof(probe_data));
 }
 
 static unsigned rl32(const uint8_t *const p) {
@@ -102,6 +103,12 @@ static int ivf_open(IvfInputContext *const c, const char *const file,
             c->broken = 1;
         c->last_ts = ts;
         fseeko(c->f, sz, SEEK_CUR);
+    }
+
+    if (*num_frames == 0) { /* Reading bailed early */
+        fprintf(stderr, "No frames read from %s\n", file);
+        fclose(c->f);
+        return -1;
     }
 
     uint64_t fps_num = (uint64_t) timebase[0] * *num_frames;

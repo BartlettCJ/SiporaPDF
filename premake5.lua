@@ -366,18 +366,14 @@ workspace "SumatraPDF"
   -- build src/libdav1d.a.p/looprestoration_avx2.obj: CUSTOM_COMMAND_DEP ../src/x86/looprestoration_avx2.asm | C$:/Users/kjk/AppData/Local/bin/NASM/nasm.EXE
   -- COMMAND = "C:\Users\kjk\AppData\Local\bin\NASM\nasm.EXE" "-f" "win64" "-I" "C:/Users/kjk/src/dav1d/src/" "-I" "C:/Users/kjk/src/dav1d/build/" "-MQ" "src/libdav1d.a.p/looprestoration_avx2.obj" "-MF" "src/libdav1d.a.p/looprestoration_avx2.obj.ndep" "../src/x86/looprestoration_avx2.asm" "-o" "src/libdav1d.a.p/looprestoration_avx2.obj"
 
-  project "libheif"
+  project "heicdec"
     kind "StaticLib"
-    language "C++"
-    cppdialect "C++latest"
+    language "C"
     optimized_conf()
-    defines { "_CRT_SECURE_NO_WARNINGS", "HAVE_DAV1D", "LIBHEIF_STATIC_BUILD" }
-    includedirs { "ext/libheif/libheif", "ext/libheif/libheif/api", "ext/dav1d/include" }
-    disablewarnings {  "4018", "4065", "4100", "4101","4146", "4244", "4245", "4267", "4273", "4319", "4456", "4701", "4703", "4805", "4996" }
-    -- TODO: I don't want RTTI and /EHsc
-    rtti "On"
-    buildoptions { "/EHsc" }
-    libheif_files()
+    optimize "Speed"
+    defines { "_CRT_SECURE_NO_WARNINGS", "HEIC_HAVE_DAV1D", "HEIC_HAVE_ZLIB", "HEIC_HAVE_BROTLI" }
+    includedirs { "ext/heicdec", "ext/dav1d/include", "ext/zlib", "ext/brotli" }
+    files { "ext/heicdec/heic.c", "ext/heicdec/heic.h" }
 
   project "dav1d"
     kind "StaticLib"
@@ -385,19 +381,12 @@ workspace "SumatraPDF"
     optimized_conf()
     defines { "_CRT_SECURE_NO_WARNINGS" }
     filter {'platforms:x86'}
-      defines { "ARCH_X86_32=1", "ARCH_X86_64=0", "__SSE2__" }
+      defines { "ARCH_X86_32=1", "ARCH_X86_64=0", "__SSE2__", "HAVE_ASM=0" }
     filter {'platforms:x64 or x64_asan'}
-      defines { "ARCH_X86_32=0", "ARCH_X86_64=1" }
+      defines { "ARCH_X86_32=0", "ARCH_X86_64=1", "HAVE_ASM=1" }
     filter{}
-    disablewarnings { "4057", "4090", "4100", "4152", "4201", "4244", "4245", "4456", "4457", "4701", "4703", "4706", "4819", "4996", "5287" }
+    disablewarnings { "4057", "4090", "4100", "4152", "4200", "4201", "4244", "4245", "4389", "4456", "4457", "4701", "4703", "4706", "4819", "4996", "5287" }
     includedirs { "ext/dav1d/include/compat/msvc", "ext/dav1d", "ext/dav1d/include" }
-     filter {'files:**.asm', 'platforms:x86'}
-       buildmessage '%{file.relpath}'
-       buildoutputs { '%{cfg.objdir}/%{file.basename}_asm.obj' }
-       buildcommands {
-          '..\\bin\\nasm.exe -f win32 -DPREFIX=1 -DARCH_X86_64=0 -DARCH_X86_32=1 -I ../ext/dav1d/src -I ../ext/dav1d/include -o "%{cfg.objdir}/%{file.basename}_asm.obj" "%{file.relpath}"'
-       }
-    filter {}
     filter {'files:**.asm', 'platforms:x64 or x64_asan'}
       buildmessage '%{file.relpath}'
       buildoutputs { '%{cfg.objdir}/%{file.basename}_asm.obj' }
@@ -407,8 +396,8 @@ workspace "SumatraPDF"
     filter {}
 
     dav1d_files()
-    filter {'platforms:x86 or x64 or x64_asan'}
-    dav1d_x68_files()
+    filter {'platforms:x64 or x64_asan'}
+      dav1d_x64_files()
     filter {}
 
   project "zlib"
@@ -519,8 +508,6 @@ workspace "SumatraPDF"
     includedirs { "ext/brotli" }
     brotli_files()
 
-    -- libheif
-    defines { "LIBHEIF_STATIC_BUILD" }
 
   function fonts()
     files {
@@ -684,7 +671,7 @@ workspace "SumatraPDF"
     -- linkoptions { "/DEF:..\\src\\libmupdf.def", "-IGNORE:4702" }
     linkoptions { "-IGNORE:4702" }
     links_zlib()
-    links { "mupdf", "libdjvu", "libwebp", "dav1d", "libheif", "unarrlib" }
+    links { "mupdf", "libdjvu", "libwebp", "dav1d", "heicdec", "unarrlib" }
     links {
       "advapi32", "kernel32", "user32", "gdi32", "comdlg32",
       "shell32", "windowscodecs", "comctl32", "msimg32",
@@ -708,9 +695,8 @@ workspace "SumatraPDF"
     -- QITABENT in shlwapi.h has incorrect definition and causes 4838
     disablewarnings { "4100", "4267", "4457", "4838" }
     uses_zlib()
-    defines { "LIBHEIF_STATIC_BUILD" }
     includedirs { "src", "ext/lzma/C" }
-    includedirs { "ext/libheif/libheif/api", "ext/libwebp", "ext/dav1d/include", "ext/unarr", "mupdf/include" }
+    includedirs { "ext/heicdec", "ext/libwebp", "ext/unarr", "mupdf/include" }
     utils_files()
     files { "src/SiporaJxlReader.*" }
     links { "jxldec" }
@@ -862,7 +848,7 @@ workspace "SumatraPDF"
 
     links_zlib()
     links {
-      "libdjvu",  "libwebp", "dav1d", "libheif", "mupdf", "unarrlib", "utils", "chm"
+      "libdjvu",  "libwebp", "dav1d", "heicdec", "mupdf", "unarrlib", "utils", "chm"
     }
     links {
       "comctl32", "delayimp", "gdiplus", "msimg32", "shlwapi", "urlmon",

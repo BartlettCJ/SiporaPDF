@@ -4,121 +4,76 @@
 #include "utils/BaseUtil.h"
 #include "utils/AvifReader.h"
 
-#ifndef NO_AVIF
+#include "heic.h"
 
-#include <libheif/heif.h>
-
-Size AvifSizeFromData(const ByteSlice& d) {
-    Size res;
-    struct heif_image_handle* hdl = nullptr;
-
-    heif_context* ctx = heif_context_alloc();
-
-    // TODO: can I provide a subset of the image?
-    auto err = heif_context_read_from_memory_without_copy(ctx, (const void*)d.Get(), d.size(), nullptr);
-    if (err.code != heif_error_Ok) {
-        goto Exit;
+Size HeifSizeFromData(const ByteSlice& d) {
+    heic_ctx* ctx = heic_ctx_new(nullptr, nullptr, nullptr, nullptr);
+    if (!ctx) {
+        return {};
     }
-    err = heif_context_get_primary_image_handle(ctx, &hdl);
-    if (err.code != heif_error_Ok) {
-        goto Exit;
+    defer {
+        heic_ctx_free(ctx);
+    };
+    heic_doc* doc = heic_doc_open(ctx, d.data(), d.size());
+    if (!doc) {
+        return {};
     }
-    res.dx = heif_image_handle_get_width(hdl);
-    res.dy = heif_image_handle_get_height(hdl);
+    defer {
+        heic_doc_close(doc);
+    };
 
-Exit:
-    if (hdl) {
-        heif_image_handle_release(hdl);
+    heic_image_info info{};
+    if (heic_doc_info(doc, &info) != 0) {
+        return {};
     }
-    heif_context_free(ctx);
-    return res;
+    return Size((int)info.width, (int)info.height);
 }
 
-Gdiplus::Bitmap* AvifImageFromData(const ByteSlice& d) {
-    Gdiplus::Bitmap* bmp = nullptr;
-    struct heif_image_handle* hdl = nullptr;
-    struct heif_image* img = nullptr;
-    int dx, dy, srcStride;
-    // int hasAlpha;
-    const u8* data = nullptr;
-    heif_chroma chroma;
-    heif_colorspace cs;
-
-    heif_context* ctx = heif_context_alloc();
-    auto err = heif_context_read_from_memory_without_copy(ctx, (const void*)d.Get(), d.size(), nullptr);
-
-    if (err.code != heif_error_Ok) {
-        goto Exit;
+Gdiplus::Bitmap* HeifImageFromData(const ByteSlice& d) {
+    heic_ctx* ctx = heic_ctx_new(nullptr, nullptr, nullptr, nullptr);
+    if (!ctx) {
+        return nullptr;
     }
-
-    err = heif_context_get_primary_image_handle(ctx, &hdl);
-    if (err.code != heif_error_Ok) {
-        goto Exit;
+    defer {
+        heic_ctx_free(ctx);
+    };
+    heic_doc* doc = heic_doc_open(ctx, d.data(), d.size());
+    if (!doc) {
+        return nullptr;
     }
+    defer {
+        heic_doc_close(doc);
+    };
 
-    dx = heif_image_handle_get_width(hdl);
-    dy = heif_image_handle_get_height(hdl);
-
-    // hasAlpha = heif_image_handle_has_alpha_channel(hdl);
-    // chroma = hasAlpha ? heif_chroma_interleaved_RGBA : heif_chroma_interleaved_RGB;
-    chroma = heif_chroma_interleaved_RGB;
-    cs = heif_colorspace_RGB; // TODO: can I do it or do I have to match alpha?
-    err = heif_decode_image(hdl, &img, cs, chroma, nullptr);
-
-    if (err.code != heif_error_Ok) {
-        goto Exit;
+    // GDI+ stores straight-alpha ARGB as BGRA bytes.
+    heic_image* img = heic_doc_decode(doc, HEIC_FORMAT_BGRA);
+    if (!img) {
+        return nullptr;
     }
+    defer {
+        heic_image_destroy(ctx, img);
+    };
 
-    data = heif_image_get_plane_readonly(img, heif_channel_interleaved, &srcStride);
-    if (!data) {
-        goto Exit;
+    int width = (int)img->width;
+    int height = (int)img->height;
+    auto bmp = new Gdiplus::Bitmap(width, height, PixelFormat32bppARGB);
+    Gdiplus::Rect rect(0, 0, width, height);
+    Gdiplus::BitmapData bits;
+    if (bmp->LockBits(&rect, Gdiplus::ImageLockModeWrite, PixelFormat32bppARGB, &bits) != Gdiplus::Ok) {
+        delete bmp;
+        return nullptr;
     }
-
-    bmp = new Gdiplus::Bitmap(dx, dy, PixelFormat32bppRGB);
-    {
-        Gdiplus::Rect bmpRect(0, 0, dx, dy);
-        Gdiplus::BitmapData bmpData;
-        Gdiplus::Status ok = bmp->LockBits(&bmpRect, Gdiplus::ImageLockModeWrite, PixelFormat32bppRGB, &bmpData);
-        if (ok != Gdiplus::Ok) {
-            return nullptr;
-        }
-        int dstStride = bmpData.Stride;
-        u8* src = (u8*)data;
-        u8* dst = (u8*)bmpData.Scan0;
-        for (int i = 0; i < dy; i++) {
-            u8* srcTmp = src;
-            u8* dstTmp = dst;
-            // TODO: memcpy?
-            for (int j = 0; j < dx; j++) {
-                *dst++ = src[2];
-                *dst++ = src[1];
-                *dst++ = src[0];
-                dst++;
-                src += 3;
-            }
-            src = srcTmp + srcStride;
-            dst = dstTmp + dstStride;
-        }
-        bmp->UnlockBits(&bmpData);
+    auto src = img->data;
+    auto dst = (u8*)bits.Scan0;
+    size_t rowBytes = (size_t)width * 4;
+    for (int y = 0; y < height; y++) {
+        memcpy(dst, src, rowBytes);
+        src += img->stride;
+        dst += bits.Stride;
     }
-
-Exit:
-    if (img) {
-        heif_image_release(img);
-    }
-    if (hdl) {
-        heif_image_handle_release(hdl);
-    }
-    if (ctx) {
-        heif_context_free(ctx);
+    if (bmp->UnlockBits(&bits) != Gdiplus::Ok) {
+        delete bmp;
+        return nullptr;
     }
     return bmp;
 }
-#else
-Size AvifSizeFromData(const ByteSlice&) {
-    return {};
-}
-Gdiplus::Bitmap* AvifImageFromData(const ByteSlice&) {
-    return nullptr;
-}
-#endif

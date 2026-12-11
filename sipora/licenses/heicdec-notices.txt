@@ -1,0 +1,14 @@
+heicdec by Krzysztof Kowalczyk and contributors
+https://github.com/kjk/heicdec
+Vendored revision: 8f1de636dc5e3deb5b3d805e36781f193242a78e
+https://github.com/kjk/heicdec/blob/8f1de636dc5e3deb5b3d805e36781f193242a78e/LICENSE.md
+
+heicdec is the C port of the imazen/heic Rust decoder.
+https://github.com/imazen/heic
+
+The port and its source project are offered under AGPL-3.0 or commercial
+terms. SiporaPDF uses heicdec under AGPL-3.0. See AGPL-3.0.txt.
+
+Third-party patents may cover HEVC and its use in HEIF containers.
+The upstream heicdec licence grants copyright permissions. It grants
+no patent rights.
