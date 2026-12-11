@@ -55,7 +55,7 @@ Page Up and Page Down scroll one screen. Previous and next page commands move by
 
 ## RAR comic book archives
 
-SiporaPDF opens many unencrypted, single-volume RAR comic books (.cbr) made with RAR 2.x through 4.x, including solid archives supported by unarr. RAR 5 and later, some very old RAR compression methods, and entries that span volumes are unsupported. Password-protected archives require extraction first. To read an unsupported comic book, extract its images and put them in a ZIP archive with a .cbz extension.
+SiporaPDF opens unencrypted RAR comic books (.cbr) in the RAR 5 format and many older RAR 2.x through 4.x archives, including supported solid archives. Password protection, entries that span several files, and some older compression methods require extraction first. To read an unsupported comic book, extract its images and put them in a ZIP archive with a .cbz extension.
 
 ## Privacy page facts
 

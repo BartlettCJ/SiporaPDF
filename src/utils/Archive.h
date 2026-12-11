@@ -7,6 +7,8 @@ typedef struct ar_archive_s ar_archive;
 }
 
 typedef ar_archive* (*archive_opener_t)(ar_stream*);
+class MultiFormatArchive;
+using RarArchiveFallback = bool (*)(MultiFormatArchive*, ar_stream*);
 
 class MultiFormatArchive {
   public:
@@ -58,14 +60,17 @@ class MultiFormatArchive {
     ar_stream* data_ = nullptr;
     ar_archive* ar_ = nullptr;
 
+  private:
+    friend bool OpenSiporaRar5(MultiFormatArchive*, ar_stream*);
+    bool (*readRarFallback_)(ar_stream*, const FileInfo&, u8*) = nullptr;
 };
 
 MultiFormatArchive* OpenZipArchive(const char* path, bool deflatedOnly);
 MultiFormatArchive* Open7zArchive(const char* path);
 MultiFormatArchive* OpenTarArchive(const char* path);
-MultiFormatArchive* OpenRarArchive(const char* path);
+MultiFormatArchive* OpenRarArchive(const char* path, RarArchiveFallback fallback = nullptr);
 
 MultiFormatArchive* OpenZipArchive(IStream* stream, bool deflatedOnly);
 MultiFormatArchive* Open7zArchive(IStream* stream);
 MultiFormatArchive* OpenTarArchive(IStream* stream);
-MultiFormatArchive* OpenRarArchive(IStream* stream);
+MultiFormatArchive* OpenRarArchive(IStream* stream, RarArchiveFallback fallback = nullptr);

@@ -249,6 +249,9 @@
     <ClInclude Include="..\src\UltraOverview.h">
       <Filter>src</Filter>
     </ClInclude>
+    <ClInclude Include="..\src\SiporaRar5.h">
+      <Filter>src</Filter>
+    </ClInclude>
     <ClInclude Include="..\src\UltraScroll.h">
       <Filter>src</Filter>
     </ClInclude>
@@ -561,6 +564,9 @@
       <Filter>src</Filter>
     </ClCompile>
     <ClCompile Include="..\src\UltraOverview.cpp">
+      <Filter>src</Filter>
+    </ClCompile>
+    <ClCompile Include="..\src\SiporaRar5.cpp">
       <Filter>src</Filter>
     </ClCompile>
     <ClCompile Include="..\src\UltraOverviewView.cpp">

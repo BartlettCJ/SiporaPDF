@@ -58,4 +58,6 @@
   </Project>
   <Project Path="zlib.vcxproj" Id="16CFA17C-0206-A30D-ABF2-881097081F0F">
   </Project>
+  <Project Path="libarchive.vcxproj" Id="1E5D585E-0A15-9AAB-731C-73075FF3349C">
+  </Project>
 </Solution>

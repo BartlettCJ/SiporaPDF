@@ -325,6 +325,24 @@ workspace "SumatraPDF"
     includedirs { "ext/bzip2", "ext/lzma/C" }
     unarr_files()
 
+  project "libarchive"
+    kind "StaticLib"
+    language "C"
+    optimized_conf()
+    defines { "HAVE_CONFIG_H", "LIBARCHIVE_STATIC", "_CRT_SECURE_NO_WARNINGS", "_CRT_NONSTDC_NO_WARNINGS" }
+    disablewarnings { "4018", "4100", "4244", "4245", "4267", "4706", "4996" }
+    files { "ext/libarchive/*.c", "ext/libarchive/*.h" }
+
+  local function rar5_viewer_conf()
+    links { "libarchive" }
+    filter "files:src/EngineImages.cpp"
+      defines { "SIPORA_RAR5" }
+    filter "files:src/SiporaRar5.cpp"
+      defines { "LIBARCHIVE_STATIC" }
+      includedirs { "ext/libarchive", "ext/unarr" }
+    filter {}
+  end
+
   project "libwebp"
     kind "StaticLib"
     language "C"
@@ -831,6 +849,7 @@ workspace "SumatraPDF"
     uia_files()
     engines_files()
     sumatrapdf_files()
+    rar5_viewer_conf()
 
     defines { "_CRT_SECURE_NO_WARNINGS" }
     defines { "DISABLE_DOCUMENT_RESTRICTIONS" }
@@ -894,6 +913,7 @@ workspace "SumatraPDF"
     uia_files()
     engines_files()
     sumatrapdf_files()
+    rar5_viewer_conf()
 
     webview_conf()
 

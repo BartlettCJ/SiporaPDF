@@ -1002,6 +1002,7 @@
     </ProjectReference>
   </ItemDefinitionGroup>
   <ItemGroup>
+    <ClInclude Include="..\src\SiporaRar5.h" />
     <ClInclude Include="..\ext\darkmodelib\include\DarkModeSubclass.h" />
     <ClInclude Include="..\ext\darkmodelib\src\DmlibColor.h" />
     <ClInclude Include="..\ext\darkmodelib\src\DmlibDpi.h" />
@@ -1105,6 +1106,10 @@
     <ClInclude Include="..\src\wingui\WinGui.h" />
   </ItemGroup>
   <ItemGroup>
+    <ClCompile Include="..\src\SiporaRar5.cpp">
+      <AdditionalIncludeDirectories>..\ext\libarchive;..\ext\unarr;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <PreprocessorDefinitions>LIBARCHIVE_STATIC;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+    </ClCompile>
     <ClCompile Include="..\ext\darkmodelib\src\DarkModeSubclass.cpp" />
     <ClCompile Include="..\ext\darkmodelib\src\DmlibColor.cpp" />
     <ClCompile Include="..\ext\darkmodelib\src\DmlibDpi.cpp" />
@@ -1140,7 +1145,9 @@
     <ClCompile Include="..\src\EngineDjVu.cpp" />
     <ClCompile Include="..\src\EngineDump.cpp" />
     <ClCompile Include="..\src\EngineEbook.cpp" />
-    <ClCompile Include="..\src\EngineImages.cpp" />
+    <ClCompile Include="..\src\EngineImages.cpp">
+      <PreprocessorDefinitions>SIPORA_RAR5;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+    </ClCompile>
     <ClCompile Include="..\src\EngineMupdf.cpp" />
     <ClCompile Include="..\src\EnginePs.cpp" />
     <ClCompile Include="..\src\ExternalViewers.cpp" />
@@ -1577,6 +1584,9 @@
     </ProjectReference>
     <ProjectReference Include="mupdf.vcxproj">
       <Project>{2181F50F-8D95-1DC1-5617-C120C2EA19F2}</Project>
+    </ProjectReference>
+    <ProjectReference Include="libarchive.vcxproj">
+      <Project>{1E5D585E-0A15-9AAB-731C-73075FF3349C}</Project>
     </ProjectReference>
     <ProjectReference Include="unarrlib.vcxproj">
       <Project>{C45AE373-B027-3E7F-D940-2C27C56C730D}</Project>
