@@ -103,3 +103,7 @@
 - `src/utils/BitReader.cpp` validates reads and advances without overflowing the bit position.
 - `ext/gumbo-parser/src/parser.c` destroys parse subtrees iteratively without extra allocation. `mupdf/source/fitz/xml.c` bounds Gumbo-to-XML conversion depth and releases the pooled Gumbo tree in bulk.
 - `mupdf/source/html/mobi.c` checks the record table and rejects PalmDOC commands that overrun their text block in MuPDF's registered MOBI handler.
+
+## Ebook layout and rendering
+
+- `src/utils/CssParser.cpp` recognizes legacy ebook CSS property names followed by whitespace or comments before the colon. `src/utils/tests/CssParser_ut.cpp` exercises both forms.
