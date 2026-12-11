@@ -56,8 +56,6 @@ const char* gInstalledFiles[] = {
     "DroidSansFallback.ttf",
     "npPdfViewer.dll",
     "uninstall.exe",
-    "UnRar.dll",
-    "UnRar64.dll",
     // other files we might generate
     "sumatrapdfprefs.dat",
     "SumatraPDF-settings.txt",
