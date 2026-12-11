@@ -31,7 +31,7 @@ The menu sets these two [advanced settings](Advanced-options-settings.md), which
 
 | Setting | Default | What it does |
 | --- | --- | --- |
-| `UltraAutoUIScale` | `true` | Uses the automatic scale. It only applies while `UltraUIScalePercent` is `100`. |
-| `UltraUIScalePercent` | `100` | A fixed UI scale in percent, from 75 to 250. Values outside that range are treated as the nearest limit. |
+| `AutoUIScale` | `true` | Uses the automatic scale when `UIScalePercent` is `100`. |
+| `UIScalePercent` | `100` | A fixed UI scale in percent, from 75 to 250. Values outside that range are treated as the nearest limit. |
 
 Changes to either setting apply the next time SiporaPDF starts.

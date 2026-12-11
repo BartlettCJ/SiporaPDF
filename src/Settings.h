@@ -355,21 +355,21 @@ struct SessionData {
     int sidebarDx;
 };
 
-// Preferences are persisted in SumatraPDF-settings.txt
+// Preferences are persisted in SiporaPDF-settings.txt
 struct GlobalPrefs {
-    // if true, we check once a day if an update is available
+    // SiporaPDF has no online updater.
     bool checkForUpdates;
     // Retain rendered pages and warm facing spreads.
     bool ultraCacheEnabled;
-    // Bitmap cache limit in MiB. Zero selects automatically.
+    // Bitmap cache limit in MiB, from 0 to 262144. Zero selects automatically.
     int ultraCacheMiB;
-    // Physical memory reserve in MiB. Zero selects automatically.
+    // Physical memory reserve in MiB, from 0 to 262144. Zero selects automatically.
     int ultraReserveMiB;
-    // Seconds before speculative rendering pauses.
+    // Seconds of inactivity before cache stand-down, from 5 to 3600.
     int ultraIdleSeconds;
-    // Seconds after losing focus or becoming covered before cache recovery is allowed.
+    // Minimum time in seconds to retain the cache after losing focus or becoming covered, from 300 to 3600.
     int ultraBackgroundGraceSeconds;
-    // Records adoption of the longer idle timeout on existing profiles.
+    // Migration marker. Zero is the initial value; SiporaPDF sets it to 1 after checking the old idle timeout.
     int ultraRetentionVersion;
     // Warm the whole document when it fits.
     bool ultraPrefetchWholeDocument;
@@ -377,9 +377,9 @@ struct GlobalPrefs {
     bool ultraMissedPageWarning;
     // Application chrome scale from 75 to 250 percent, applied on restart.
     int ultraUIScalePercent;
-    // Increase the default UI scale on 4K displays.
+    // Increase the default UI scale on 4K displays when UIScalePercent is 100.
     bool ultraAutoUIScale;
-    // Save bounded performance traces locally in the Ultra profile.
+    // Save bounded local performance traces. Changes apply on restart.
     bool ultraDiagnostics;
     // Vertical Shift+wheel multiplier when horizontal scrolling is unavailable. Values at or below 1 disable it; maximum 10.
     int shiftScrollSpeed;
@@ -792,17 +792,17 @@ static const FieldInfo gGlobalPrefsFields[] = {
      (intptr_t)"For documentation, see Help > Manual > Advanced options / settings"},
     {(size_t)-1, SettingType::Comment, 0},
     {offsetof(GlobalPrefs, checkForUpdates), SettingType::Bool, false},
-    {offsetof(GlobalPrefs, ultraCacheEnabled), SettingType::Bool, true},
-    {offsetof(GlobalPrefs, ultraCacheMiB), SettingType::Int, 0},
-    {offsetof(GlobalPrefs, ultraReserveMiB), SettingType::Int, 0},
-    {offsetof(GlobalPrefs, ultraIdleSeconds), SettingType::Int, 900},
-    {offsetof(GlobalPrefs, ultraBackgroundGraceSeconds), SettingType::Int, 300},
-    {offsetof(GlobalPrefs, ultraRetentionVersion), SettingType::Int, 0},
-    {offsetof(GlobalPrefs, ultraPrefetchWholeDocument), SettingType::Bool, true},
-    {offsetof(GlobalPrefs, ultraMissedPageWarning), SettingType::Bool, true},
-    {offsetof(GlobalPrefs, ultraUIScalePercent), SettingType::Int, 100},
-    {offsetof(GlobalPrefs, ultraAutoUIScale), SettingType::Bool, true},
-    {offsetof(GlobalPrefs, ultraDiagnostics), SettingType::Bool, false},
+    {offsetof(GlobalPrefs, ultraCacheEnabled), SettingType::Bool, true, "UltraCacheEnabled"},
+    {offsetof(GlobalPrefs, ultraCacheMiB), SettingType::Int, 0, "UltraCacheMiB"},
+    {offsetof(GlobalPrefs, ultraReserveMiB), SettingType::Int, 0, "UltraReserveMiB"},
+    {offsetof(GlobalPrefs, ultraIdleSeconds), SettingType::Int, 900, "UltraIdleSeconds"},
+    {offsetof(GlobalPrefs, ultraBackgroundGraceSeconds), SettingType::Int, 300, "UltraBackgroundGraceSeconds"},
+    {offsetof(GlobalPrefs, ultraRetentionVersion), SettingType::Int, 0, "UltraRetentionVersion"},
+    {offsetof(GlobalPrefs, ultraPrefetchWholeDocument), SettingType::Bool, true, "UltraPrefetchWholeDocument"},
+    {offsetof(GlobalPrefs, ultraMissedPageWarning), SettingType::Bool, true, "UltraMissedPageWarning"},
+    {offsetof(GlobalPrefs, ultraUIScalePercent), SettingType::Int, 100, "UltraUIScalePercent"},
+    {offsetof(GlobalPrefs, ultraAutoUIScale), SettingType::Bool, true, "UltraAutoUIScale"},
+    {offsetof(GlobalPrefs, ultraDiagnostics), SettingType::Bool, false, "UltraDiagnostics"},
     {offsetof(GlobalPrefs, shiftScrollSpeed), SettingType::Int, 3},
     {offsetof(GlobalPrefs, customScreenDPI), SettingType::Int, 0},
     {offsetof(GlobalPrefs, defaultDisplayMode), SettingType::String, (intptr_t)"automatic"},
@@ -883,9 +883,9 @@ static const FieldInfo gGlobalPrefsFields[] = {
 static const StructInfo gGlobalPrefsInfo = {
     sizeof(GlobalPrefs), 90, gGlobalPrefsFields,
     "\0\0CheckForUpdates\0"
-    "UltraCacheEnabled\0UltraCacheMiB\0UltraReserveMiB\0UltraIdleSeconds\0UltraBackgroundGraceSeconds\0"
-    "UltraRetentionVersion\0UltraPrefetchWholeDocument\0UltraMissedPageWarning\0UltraUIScalePercent\0"
-    "UltraAutoUIScale\0UltraDiagnostics\0ShiftScrollSpeed\0CustomScreenDPI\0DefaultDisplayMode\0DefaultZoom\0EnableTeXEnhancements\0EscToExit\0FullPathI"
+    "PageCacheEnabled\0PageCacheMiB\0MemoryReserveMiB\0CacheIdleSeconds\0CacheBackgroundSeconds\0"
+    "CacheRetentionVersion\0PrefetchWholeDocument\0MissedPageWarning\0UIScalePercent\0AutoUIScale\0PerformanceTraces\0"
+    "ShiftScrollSpeed\0CustomScreenDPI\0DefaultDisplayMode\0DefaultZoom\0EnableTeXEnhancements\0EscToExit\0FullPathI"
     "nTitle\0InverseSearchCmdLine\0LazyLoading\0MainWindowBackground\0NoHomeTab\0HomePageSortByFrequentlyRead\0ReloadMo"
     "difiedDocuments\0RememberOpenedFiles\0RememberStatePerDocument\0RestoreSession\0ReuseInstance\0ShowMenubar\0ShowTo"
     "olbar\0ShowFavorites\0ShowToc\0ShowLinks\0ShowStartPage\0SidebarDx\0ScrollbarInSinglePage\0SmoothScroll\0FastScrol"

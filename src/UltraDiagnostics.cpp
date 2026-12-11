@@ -1,4 +1,4 @@
-/* Local performance diagnostics for SumatraPDF Ultra. License: GPLv3 */
+/* Local performance diagnostics for SiporaPDF. License: GPLv3 */
 
 #include "utils/BaseUtil.h"
 #include "UltraDiagnostics.h"
@@ -116,14 +116,14 @@ HANDLE TraceFile(const std::wstring& current, const std::wstring& previous, size
 DWORD WINAPI TraceWriter(void*) {
     SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_BELOW_NORMAL);
     SetThreadPriorityBoost(GetCurrentThread(), TRUE);
-    const std::wstring current = gTraceDirectory + L"\\ultra-performance.csv";
-    const std::wstring previous = gTraceDirectory + L"\\ultra-performance.previous.csv";
+    const std::wstring current = gTraceDirectory + L"\\sipora-performance.csv";
+    const std::wstring previous = gTraceDirectory + L"\\sipora-performance.previous.csv";
     u64 pathHash = 14695981039346656037ull;
     for (WCHAR ch : gTraceDirectory) {
         const WCHAR lower = ch >= L'A' && ch <= L'Z' ? (WCHAR)(ch + L'a' - L'A') : ch;
         pathHash = (pathHash ^ lower) * 1099511628211ull;
     }
-    const std::wstring mutexName = L"Local\\SumatraPDF.Ultra.Performance." + std::to_wstring(pathHash);
+    const std::wstring mutexName = L"Local\\SiporaPDF.Performance." + std::to_wstring(pathHash);
     HANDLE mutex = CreateMutexW(nullptr, FALSE, mutexName.c_str());
     if (!mutex) {
         return 0;

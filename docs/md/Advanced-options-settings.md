@@ -23,6 +23,25 @@ Here are some things you can customize:
 
 Advanced settings file also stores the history and state of opened files so that we can e.g. re-open on the page
 
+## SiporaPDF settings
+
+| Setting | Default | Values and behavior |
+| --- | --- | --- |
+| `PageCacheEnabled` | `true` | Enable the [extended render cache](Page-cache.md). |
+| `PageCacheMiB` | `0` | Cache limit in MiB, from 0 to 262144. Use 0 for automatic sizing. |
+| `MemoryReserveMiB` | `0` | Physical memory reserve in MiB, from 0 to 262144. Use 0 for automatic sizing. |
+| `CacheIdleSeconds` | `900` | Idle time before [cache recovery](Idle-recovery.md), from 5 to 3600 seconds. |
+| `CacheBackgroundSeconds` | `300` | Cache grace period after losing focus or becoming covered, from 300 to 3600 seconds. |
+| `CacheRetentionVersion` | `0` | Internal migration marker. SiporaPDF changes the initial value to 1 after checking the old idle timeout. |
+| `PrefetchWholeDocument` | `true` | Warm the whole document when it fits in the cache. |
+| `MissedPageWarning` | `true` | Track [missed pages](Missed-pages.md) for review. |
+| `UIScalePercent` | `100` | [UI scale](UI-scale.md) from 75 to 250 percent. Applies on restart. |
+| `AutoUIScale` | `true` | Enlarge the UI on 4K displays when `UIScalePercent` is 100. Applies on restart. |
+| `PerformanceTraces` | `false` | Save bounded local performance traces. Applies on restart. |
+| `ShiftScrollSpeed` | `3` | Vertical Shift+wheel multiplier when horizontal scrolling is unavailable. Use 2 through 10, or 1 or less to disable. Values above 10 use 10. |
+
+Boolean settings take `true` or `false`.
+
 ## Settings
 
 The example below describes settings inherited from SumatraPDF. The active settings file shows the current values for your SiporaPDF build and profile.

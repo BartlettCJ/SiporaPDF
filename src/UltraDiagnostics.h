@@ -1,4 +1,4 @@
-/* Local performance diagnostics for SumatraPDF Ultra. License: GPLv3 */
+/* Local performance diagnostics for SiporaPDF. License: GPLv3 */
 #pragma once
 
 enum class UltraEvent {

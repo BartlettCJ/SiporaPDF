@@ -39,10 +39,10 @@ The reasons are:
 
 ## Turning the warnings off
 
-Missed-page warnings are on by default. To turn them off, set the `UltraMissedPageWarning` [advanced setting](Advanced-options-settings.md) to `false`:
+Missed-page warnings are on by default. To turn them off, set the `MissedPageWarning` [advanced setting](Advanced-options-settings.md) to `false`:
 
 ```
-UltraMissedPageWarning = false
+MissedPageWarning = false
 ```
 
 SiporaPDF then stops keeping the list and hides the counter.

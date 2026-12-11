@@ -8,6 +8,25 @@
 - `premake5.lua`, `premake5.files.lua` and `cmd/build-with-mingw.ts` build heicdec and the updated dav1d. The VS 2022 and VS 2026 solutions and projects for `libmupdf`, `mupdf-libs`, `utils`, `SumatraPDF` and the codec libraries mirror the change. `src/libmupdf.def` exports the heicdec API used by the DLL-linked viewer.
 - `src/SiporaNotices.inc`, `sipora/THIRD-PARTY-NOTICES.md` and `sipora/licenses/` record the heicdec and dav1d notices.
 
+## Icon-only About header
+
+- `src/HomePage.cpp` draws the app icon from its existing Windows icon resource above the application name and version.
+- `src/SumatraPDF.rc` and `src/resource.h` drop the two About banner resources.
+
+## Settings names
+
+- `cmd/gen-settings.ts` and `src/Settings.h` declare the current on-disk names and aliases for eleven settings.
+- `src/utils/SettingsUtil.h` and `src/utils/SettingsUtil.cpp` read the legacy scalar aliases and remove them from the next save.
+- `src/UpdateCheck.h` uses the current product name in the updater comment.
+- `docs/md/Idle-recovery.md`, `docs/md/Missed-pages.md`, `docs/md/Page-cache.md` and `docs/md/UI-scale.md` show the current settings names.
+
+## Manual follow-ups
+
+- `docs/md/Keyboard-shortcuts.md` documents spread overview, missed-page review and the Shift+wheel behavior.
+- `docs/md/Commands.md` lists the spread overview command.
+- `docs/md/Advanced-options-settings.md` lists SiporaPDF settings with defaults and accepted values.
+- `docs/manual.dat` embeds the updated manual pages.
+
 ## Kindle Print Replica
 
 - `src/EngineCreate.cpp` probes for Kindle Print Replica before dispatching by extension. `src/MobiDoc.cpp` reads the Kindle records with the existing PalmDOC decoder and rejects encrypted wrappers. The `src/SiporaPrintReplica.*` adapter validates the wrapper and selects the embedded PDF, following upstream `c191dc5c8c`, `8862ae401a`, `c12daff862` and `c5f9746c61`.
