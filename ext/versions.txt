@@ -24,7 +24,7 @@ jbig2dec        0.20 (bundled header; with resize overflow guard)
 libjpeg-turbo   1.3.1      2014-04-20
   https://github.com/libjpeg-turbo/libjpeg-turbo/tags
 
-libdjvu         master     2025-12-25
+libdjvu         master     2025-12-25 (with DataPool stream lifetime fix)
   https://djvu.sourceforge.net/
   https://github.com/barak/djvulibre
 
