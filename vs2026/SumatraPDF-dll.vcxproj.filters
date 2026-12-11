@@ -216,6 +216,9 @@
     <ClInclude Include="..\src\MobiDoc.h">
       <Filter>src</Filter>
     </ClInclude>
+    <ClInclude Include="..\src\SiporaPrintReplica.h">
+      <Filter>src</Filter>
+    </ClInclude>
     <ClInclude Include="..\src\Notifications.h">
       <Filter>src</Filter>
     </ClInclude>
@@ -525,6 +528,9 @@
       <Filter>src</Filter>
     </ClCompile>
     <ClCompile Include="..\src\MobiDoc.cpp">
+      <Filter>src</Filter>
+    </ClCompile>
+    <ClCompile Include="..\src\SiporaPrintReplica.cpp">
       <Filter>src</Filter>
     </ClCompile>
     <ClCompile Include="..\src\MuPDF_Exports.cpp">

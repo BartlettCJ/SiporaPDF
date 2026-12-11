@@ -20,6 +20,7 @@
 #include "EbookBase.h"
 #include "PalmDbReader.h"
 #include "MobiDoc.h"
+#include "SiporaPrintReplica.h"
 
 #include "utils/Log.h"
 
@@ -939,6 +940,69 @@ static size_t GetRealRecordSize(const u8* recData, size_t recLen, size_t trailer
     }
 
     return recLen;
+}
+
+ByteSlice ReadPrintReplicaRecords(PdbReader* pdb) {
+    size_t count = pdb->GetRecordCount();
+    if (GetPdbDocType(pdb->GetDbType()) != PdbDocType::Mobipocket || count < 2) {
+        return {};
+    }
+    auto header = pdb->GetRecord(0);
+    if (header.size() < kPrintReplicaMobiPrefixSize || UInt16BE(header.data() + 12) != ENCRYPTION_NONE) {
+        return {};
+    }
+    PalmDocHeader palm;
+    DecodePalmDocHeader(header.data(), &palm);
+    constexpr size_t kMaxPrintReplicaRaw = 512 * 1024 * 1024;
+    if ((palm.compressionType != COMPRESSION_NONE && palm.compressionType != COMPRESSION_PALM) ||
+        palm.recordsCount == 0 || palm.recordsCount > count || palm.uncompressedDocSize > kMaxPrintReplicaRaw) {
+        return {};
+    }
+
+    auto first = pdb->GetRecord(1);
+    bool isPrintReplica = first.size() >= 4 && memeq(first.data(), "%MOP", 4);
+    size_t trailersCount = 0;
+    bool multibyte = false;
+    const u8* mobiData = header.data() + kPalmDocHeaderLen;
+    if (memeq(mobiData, "MOBI", 4)) {
+        u32 headerLen = UInt32BE(mobiData + 4);
+        if (headerLen < kMobiHeaderMinLen || headerLen > header.size() - kPalmDocHeaderLen) {
+            return {};
+        }
+        MobiHeader mobi;
+        DecodeMobiDocHeader(mobiData, headerLen, &mobi);
+        if (mobi.drmEntriesCount != 0 && mobi.drmEntriesCount != (u32)-1) {
+            return {};
+        }
+        isPrintReplica = isPrintReplica || mobi.type == kPrintReplicaMobiType;
+        // Long version-4 headers do not describe per-record trailers.
+        if (headerLen >= 228 && mobi.minRequiredMobiFormatVersion >= 5) {
+            u16 flags = mobi.extraDataFlags;
+            multibyte = (flags & 1) != 0;
+            for (flags >>= 1; flags; flags >>= 1) {
+                trailersCount += flags & 1;
+            }
+        }
+    }
+    if (!isPrintReplica) {
+        return {};
+    }
+
+    str::Str raw;
+    size_t textRecords = std::min((size_t)palm.recordsCount, count - 1);
+    for (size_t i = 1; i <= textRecords; ++i) {
+        auto rec = pdb->GetRecord(i);
+        size_t size = GetRealRecordSize(rec.data(), rec.size(), trailersCount, multibyte);
+        if (size == kInvalidSize || size == 0 || size > kMaxPrintReplicaRaw - raw.size()) {
+            return {};
+        }
+        bool ok = palm.compressionType == COMPRESSION_NONE ? raw.Append(rec.data(), size)
+                                                          : PalmdocUncompress(rec.data(), size, raw);
+        if (!ok) {
+            return {};
+        }
+    }
+    return raw.StealAsByteSlice();
 }
 
 // Load a given record of a document into strOut, uncompressing if necessary.

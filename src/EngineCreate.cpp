@@ -16,6 +16,7 @@
 #include "DocController.h"
 #include "EngineBase.h"
 #include "EngineAll.h"
+#include "SiporaPrintReplica.h"
 #include "GlobalPrefs.h"
 #include "Flags.h"
 
@@ -143,6 +144,17 @@ static EngineBase* CreateEngineForKind(Kind kind, const char* path, PasswordUI* 
 
 EngineBase* CreateEngineFromFile(const char* path, PasswordUI* pwdUI, bool enableChmEngine) {
     ReportIf(!path);
+
+    // Identify the Kindle wrapper before an extension-based engine can claim it.
+    if (IsPrintReplicaFile(path)) {
+        ByteSlice pdf = ExtractPrintReplicaPdf(path);
+        EngineBase* engine = CreateEngineMupdfFromPrintReplicaPdf(pdf, path, pwdUI);
+        pdf.Free();
+        if (engine) {
+            engine->disableAntiAlias = gGlobalPrefs->disableAntiAlias;
+        }
+        return engine;
+    }
 
     // try to open with the engine guess from file name
     // if that fails, try to guess the file type based on content

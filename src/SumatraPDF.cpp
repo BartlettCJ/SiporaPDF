@@ -3010,6 +3010,10 @@ static void SaveCurrentFileAs(MainWindow* win) {
 
     WCHAR dstFileName[MAX_PATH];
     TempStr baseName = path::GetBaseNameTemp(srcFileName);
+    bool isPrintReplica = IsEnginePrintReplica(engine);
+    if (isPrintReplica) {
+        baseName = path::GetPathNoExtTemp(baseName);
+    }
     str::BufSet(dstFileName, dimof(dstFileName), baseName);
     if (str::FindChar(dstFileName, ':')) {
         // handle embed-marks (for embedded PDF documents):
@@ -3025,7 +3029,7 @@ static void SaveCurrentFileAs(MainWindow* win) {
             ext = colon;
         }
         memmove(ext, colon, (str::Len(colon) + 1) * sizeof(WCHAR));
-    } else if (str::EndsWithI(dstFileName, ToWStrTemp(defExt))) {
+    } else if (!isPrintReplica && str::EndsWithI(dstFileName, ToWStrTemp(defExt))) {
         // Remove the extension so that it can be re-added depending on the chosen filter
         int idx = str::Leni(dstFileName) - str::Leni(defExt);
         dstFileName[idx] = '\0';
@@ -3092,8 +3096,8 @@ static void SaveCurrentFileAs(MainWindow* win) {
     // TODO: engine->SaveFileA() is stupid
     // Replace with EngineGetDocumentData() and save that if not empty
     TempStr errorMsg = nullptr;
-    if (!file::Exists(srcFileName) && engine) {
-        // Recreate inexistant files from memory...
+    if (engine && (IsEnginePrintReplica(engine) || !file::Exists(srcFileName))) {
+        // Save the extracted PDF or recreate a missing file from memory.
         logf("calling engine->SaveFileAs(%s)\n", realDstFileName);
         ok = engine->SaveFileAs(realDstFileName);
     } else if (!path::IsSame(srcFileName, realDstFileName)) {
@@ -3455,7 +3459,7 @@ static TempWStr GetFileFilterTemp() {
         {_TRA("CHM documents"), "*.chm", true},
         {_TRA("SVG documents"), "*.svg", true},
         {_TRA("EPUB ebooks"), "*.epub", true},
-        {_TRA("Mobi documents"), "*.mobi", true},
+        {_TRA("Mobi documents"), "*.mobi;*.azw;*.azw1;*.azw3;*.azw4", true},
         {_TRA("FictionBook documents"), "*.fb2;*.fb2z;*.zfb2;*.fb2.zip", true},
         {_TRA("PalmDoc documents"), "*.pdb;*.prc", true},
         {_TRA("Images"), "*.bmp;*.dib;*.gif;*.jpg;*.jpeg;*.jxl;*.jxr;*.png;*.tga;*.tif;*.tiff;*.webp;*.heic;*.avif", true},
