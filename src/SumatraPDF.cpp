@@ -2800,7 +2800,7 @@ bool CanCloseWindow(MainWindow* win) {
         return false;
     }
 
-    if (win->printThread && !win->printCanceled && WaitForSingleObject(win->printThread, 0) == WAIT_TIMEOUT) {
+    if (win->printThread && WaitForSingleObject(win->printThread, 0) == WAIT_TIMEOUT) {
         UINT flags = MB_ICONEXCLAMATION | MB_YESNO | MbRtlReadingMaybe();
         auto caption = _TRA("Printing in progress.");
         auto msg = _TRA("Printing is still in progress. Abort and quit?");

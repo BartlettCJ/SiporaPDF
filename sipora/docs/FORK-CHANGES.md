@@ -9,6 +9,8 @@
 - `src/ExternalViewers.cpp` checks disk permission and tab availability before launching a configured program. `src/CommandPalette.cpp` and `src/Menu.cpp` apply command permissions before document-dependent visibility rules.
 - `src/EngineMupdf.cpp` bounds page-label arithmetic, requires a PDF outer document for embedded streams and keeps the per-thread context registry alive across engine lifetimes.
 - `src/SearchAndDDE.cpp` and `src/MainWindow.h` clear the find worker's progress callback before completion and coordinate cancellation with document switching.
+- `src/Print.cpp`, `src/MainWindow.h` and `src/SumatraPDF.cpp` keep print abort cookies alive until rendering returns, clean up failed worker starts and reset the dialog's remembered copy count.
+- `src/utils/ThreadUtil.cpp` releases callback storage when Windows cannot create the worker thread.
 
 ## Spread overview and fast scrolling
 
