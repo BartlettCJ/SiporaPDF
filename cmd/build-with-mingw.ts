@@ -201,26 +201,7 @@ const zlib: LibDef = {
   alwaysOptimize: true,
   defines: [],
   includes: [],
-  files: [
-    {
-      dir: "ext/zlib",
-      patterns: [
-        "adler32.c",
-        "compress.c",
-        "crc32.c",
-        "deflate.c",
-        "inffast.c",
-        "inflate.c",
-        "inftrees.c",
-        "trees.c",
-        "zutil.c",
-        "gzlib.c",
-        "gzread.c",
-        "gzwrite.c",
-        "gzclose.c",
-      ],
-    },
-  ],
+  files: [{ dir: "ext/zlib", patterns: ["zlib.c"] }],
 };
 
 const libdjvu: LibDef = {
@@ -420,6 +401,7 @@ const dav1d: LibDef = {
         "thread_task.c",
         "cdf.c",
         "cpu.c",
+        "ctx.c",
         "data.c",
         "decode.c",
         "dequant_tables.c",
@@ -431,6 +413,7 @@ const dav1d: LibDef = {
         "mem.c",
         "msac.c",
         "obu.c",
+        "pal.c",
         "picture.c",
         "qm.c",
         "ref.c",
@@ -446,126 +429,15 @@ const dav1d: LibDef = {
         "sumatra_bitdepth_16_2.c",
       ],
     },
-    // x86 C files — only cpu.c; skip msac_init.c and refmvs_init.c as they
-    // reference asm symbols and we build with HAVE_ASM=0 (no NASM)
-    {
-      dir: "ext/dav1d/src/x86",
-      patterns: ["cpu.c"],
-    },
   ],
 };
 
-const libheif: LibDef = {
-  name: "libheif",
+const heicdec: LibDef = {
+  name: "heicdec",
   alwaysOptimize: true,
-  rtti: true,
-  exceptions: true,
-  defines: ["_CRT_SECURE_NO_WARNINGS", "HAVE_DAV1D", "LIBHEIF_STATIC_BUILD"],
-  includes: ["ext/libheif/libheif", "ext/libheif/libheif/api", "ext/dav1d/include"],
-  files: [
-    {
-      dir: "ext/libheif/libheif",
-      patterns: [
-        "bitstream.*",
-        "box.*",
-        "brands.*",
-        "common_utils.*",
-        "context.*",
-        "error.*",
-        "file.*",
-        "file_layout.*",
-        "init.*",
-        "logging.*",
-        "nclx.*",
-        "pixelimage.*",
-        "plugin_registry.*",
-        "region.*",
-        "security_limits.*",
-        "text.*",
-      ],
-    },
-    {
-      dir: "ext/libheif/libheif/image-items",
-      patterns: [
-        "avc.*",
-        "avif.*",
-        "grid.*",
-        "hevc.*",
-        "iden.*",
-        "image_item.*",
-        "jpeg.*",
-        "jpeg2000.*",
-        "mask_image.*",
-        "overlay.*",
-        "tiled.*",
-        "vvc.*",
-      ],
-    },
-    {
-      dir: "ext/libheif/libheif/codecs",
-      patterns: [
-        "avif_boxes.*",
-        "avif_dec.*",
-        "avif_enc.*",
-        "avc_boxes.*",
-        "avc_dec.*",
-        "avc_enc.*",
-        "decoder.*",
-        "encoder.*",
-        "hevc_boxes.*",
-        "hevc_dec.*",
-        "hevc_enc.*",
-        "jpeg_boxes.*",
-        "jpeg_dec.*",
-        "jpeg_enc.*",
-        "jpeg2000_boxes.*",
-        "jpeg2000_dec.*",
-        "jpeg2000_enc.*",
-        "vvc_boxes.*",
-        "vvc_enc.*",
-        "vvc_dec.*",
-      ],
-    },
-    {
-      dir: "ext/libheif/libheif/color-conversion",
-      patterns: [
-        "alpha.*",
-        "chroma_sampling.*",
-        "colorconversion.*",
-        "hdr_sdr.*",
-        "monochrome.*",
-        "rgb2yuv.*",
-        "rgb2yuv_sharp.*",
-        "rgb2rgb.*",
-        "yuv2rgb.*",
-      ],
-    },
-    {
-      dir: "ext/libheif/libheif/plugins",
-      patterns: ["decoder_dav1d.*", "encoder_mask.*"],
-    },
-    {
-      dir: "ext/libheif/libheif/sequences",
-      patterns: ["chunk.*", "seq_boxes.*", "track.*", "track_metadata.*", "track_visual.*"],
-    },
-    {
-      dir: "ext/libheif/libheif/api/libheif",
-      patterns: [
-        "heif.*",
-        "heif_brands.*",
-        "heif_color.*",
-        "heif_context.*",
-        "heif_decoding.*",
-        "heif_encoding.*",
-        "heif_image.*",
-        "heif_image_handle.*",
-        "heif_plugin.*",
-        "heif_security.*",
-        "heif_sequences.*",
-        "heif_tai_timestamps.*",
-      ],
-    },
-  ],
+  defines: ["_CRT_SECURE_NO_WARNINGS", "HEIC_HAVE_DAV1D", "HEIC_HAVE_ZLIB", "HEIC_HAVE_BROTLI"],
+  includes: ["ext/heicdec", "ext/dav1d/include", "ext/zlib", "ext/brotli"],
+  files: [{ dir: "ext/heicdec", patterns: ["heic.c"] }],
 };
 
 // mupdf-libs: combined library (libjpeg-turbo + jbig2dec + openjpeg + freetype
@@ -592,8 +464,6 @@ const mupdfLibs: LibDef = {
     "HAVE_OT",
     "HAVE_UCDN",
     "HAVE_FREETYPE",
-    // libheif interop
-    "LIBHEIF_STATIC_BUILD",
   ],
   includes: [
     "ext/libjpeg-turbo",
@@ -607,7 +477,7 @@ const mupdfLibs: LibDef = {
     "ext/gumbo-parser/include",
     "ext/gumbo-parser/visualc/include",
     "ext/extract/include",
-    "ext/brotli/c/include",
+    "ext/brotli",
     "ext/zlib",
   ],
   // harfbuzz allocator defines differ between debug and release
@@ -861,9 +731,7 @@ const mupdfLibs: LibDef = {
       ],
     },
     // ── brotli ──
-    { dir: "ext/brotli/c/common", patterns: ["*.c"] },
-    { dir: "ext/brotli/c/dec", patterns: ["*.c"] },
-    { dir: "ext/brotli/c/enc", patterns: ["*.c"] },
+    { dir: "ext/brotli", patterns: ["brotli.c"] },
   ],
 };
 
@@ -897,7 +765,7 @@ const mupdf: LibDef = {
     "mupdf/scripts/freetype",
     "ext/freetype/include",
     "ext/mujs",
-    "ext/brotli/c/include",
+    "ext/brotli",
     "ext/harfbuzz/src",
     "ext/lcms2/include",
     "ext/gumbo-parser/src",
@@ -1156,13 +1024,12 @@ const mupdf: LibDef = {
 const utils: LibDef = {
   name: "utils",
   alwaysOptimize: false,
-  defines: ["LIBHEIF_STATIC_BUILD"],
+  defines: [],
   includes: [
     "src",
     "ext/lzma/C",
-    "ext/libheif/libheif/api",
+    "ext/heicdec",
     "ext/libwebp/src",
-    "ext/dav1d/include",
     "ext/jxldec",
     "ext/unarr",
     "mupdf/include",
@@ -1541,7 +1408,6 @@ async function buildSumatraExe(
     "_CRT_SECURE_NO_WARNINGS",
     "DISABLE_DOCUMENT_RESTRICTIONS",
     "_DARKMODELIB_NO_INI_CONFIG",
-    "LIBHEIF_STATIC_BUILD",
     "UNICODE",
     "_UNICODE",
     "_USE_MATH_DEFINES",
@@ -1694,7 +1560,7 @@ namespace _com_util {
 
 // Order: libraries that have no deps first, then dependents.
 // The link order for archives is: most-dependent first, least-dependent last.
-const ALL_LIBS: LibDef[] = [zlib, libdjvu, chm, unarrlib, libwebp, jxldec, dav1d, libheif, mupdfLibs, mupdf, utils];
+const ALL_LIBS: LibDef[] = [zlib, libdjvu, chm, unarrlib, libwebp, jxldec, dav1d, heicdec, mupdfLibs, mupdf, utils];
 
 async function build(isRelease: boolean, clean: boolean): Promise<void> {
   const config = isRelease ? "release" : "debug";

@@ -167,159 +167,44 @@ function jbig2dec_files()
   files { "ext/jbig2dec/jbig2dec.c", "ext/jbig2dec/jbig2.h" }
 end
 
-function libheif_files()
-  files_in_dir("ext/libheif/libheif", {
-    "bitstream.*",
-    "box.*",
-    "brands.*",
-    "common_utils.*",
-    "context.*",
-    "error.*",
-    "file.*",
-    "file_layout.*",
-    "init.*",
-    "logging.*",
-    "nclx.*",
-    "pixelimage.*",
-    "plugin_registry.*",
-    "region.*",
-    "security_limits.*",
-    "text.*",
-  })
-  files_in_dir("ext/libheif/libheif/image-items", {
-    "avc.*",
-    "avif.*",
-    "grid.*",
-    "hevc.*",
-    "iden.*",
-    "image_item.*",
-    "jpeg.*",
-    "jpeg2000.*",
-    "mask_image.*",
-    "overlay.*",
-    "tiled.*",
-    "vvc.*",
-  })
-  files_in_dir("ext/libheif/libheif/codecs", {
-    "avif_boxes.*",
-    "avif_dec.*",
-    "avif_enc.*",
-    "avc_boxes.*",
-    "avc_dec.*",
-    "avc_enc.*",
-    "decoder.*",
-    "encoder.*",
-    "hevc_boxes.*",
-    "hevc_dec.*",
-    "hevc_enc.*",
-    "jpeg_boxes.*",
-    "jpeg_dec.*",
-    "jpeg_enc.*",
-    "jpeg2000_boxes.*",
-    "jpeg2000_dec.*",
-    "jpeg2000_enc.*",
-    "vvc_boxes.*",
-    "vvc_enc.*",
-    "vvc_dec.*",
-  })
-  files_in_dir("ext/libheif/libheif/color-conversion", {
-    "alpha.*",
-    "chroma_sampling.*",
-    "colorconversion.*",
-    "hdr_sdr.*",
-    "monochrome.*",
-    "rgb2yuv.*",
-    "rgb2yuv_sharp.*",
-    "rgb2rgb.*",
-    "yuv2rgb.*",
-  })
-  files_in_dir("ext/libheif/libheif/plugins", {
-    "decoder_dav1d.*",
-    "encoder_mask.*",
-  })
-  files_in_dir("ext/libheif/libheif/sequences", {
-    "chunk.*",
-    "seq_boxes.*",
-    "track.*",
-    "track_metadata.*",
-    "track_visual.*",
-  })
-  files_in_dir("ext/libheif/libheif/api/libheif", {
-    "heif.*",
-    "heif_brands.*",
-    "heif_color.*",
-    "heif_context.*",
-    "heif_decoding.*",
-    "heif_encoding.*",
-    "heif_image.*",
-    "heif_image_handle.*",
-    "heif_plugin.*",
-    "heif_security.*",
-    "heif_sequences.*",
-    "heif_tai_timestamps.*",
-  })
-end
-
-function dav1d_x68_files()
+-- x64 only: avx2 NASM SIMD + shared helpers. Not used for 32-bit (HAVE_ASM=0).
+-- SSE/AVX-512 *.asm omitted; x86/*_sumatra.h only wires avx2 symbols.
+function dav1d_x64_files()
   files_in_dir("ext/dav1d/src/x86", {
     "cpu.c",
-    "msac_init.c",
-    "refmvs_init.c",
   })
 
   files_in_dir("ext/dav1d/src/x86", {
-    "cpuid.asm",
-    "msac.asm",
-    "refmvs.asm",
-    "cdef_avx2.asm",
-    "itx_avx2.asm",
-    "looprestoration_avx2.asm",
-    "cdef_sse.asm",
-    "itx_sse.asm",
-    "cdef_avx512.asm",
-    "filmgrain_avx512.asm",
-    "ipred_avx512.asm",
-    "itx_avx512.asm",
-    "loopfilter_avx512.asm",
-    "looprestoration_avx512.asm",
-    "mc_avx512.asm",
-    "filmgrain_avx2.asm",
-    "ipred_avx2.asm",
-    "loopfilter_avx2.asm",
-    "mc_avx2.asm",
-    "filmgrain_sse.asm",
-    "ipred_sse.asm",
-    "loopfilter_sse.asm",
-    "looprestoration_sse.asm",
-    "mc_sse.asm",
-    "cdef16_avx512.asm",
-    "filmgrain16_avx512.asm",
-    "ipred16_avx512.asm",
-    "looprestoration16_avx512.asm",
-    "mc16_avx512.asm",
     "cdef16_avx2.asm",
+    "cdef_avx2.asm",
+    "cpuid.asm",
     "filmgrain16_avx2.asm",
+    "filmgrain_avx2.asm",
     "ipred16_avx2.asm",
+    "ipred_avx2.asm",
     "itx16_avx2.asm",
+    "itx_avx2.asm",
+    -- lf_mask.asm: fill_levelcache_block (sse2 and avx2; only avx2 is wired)
+    "lf_mask.asm",
     "loopfilter16_avx2.asm",
+    "loopfilter_avx2.asm",
     "looprestoration16_avx2.asm",
+    "looprestoration_avx2.asm",
     "mc16_avx2.asm",
-    "cdef16_sse.asm",
-    "filmgrain16_sse.asm",
-    "ipred16_sse.asm",
-    "itx16_sse.asm",
-    "loopfilter16_sse.asm",
-    "looprestoration16_sse.asm",
-    "mc16_sse.asm",
+    "mc_avx2.asm",
+    -- mc_sse.asm: provides mc_warp_filter2 (and related RODATA) used by mc_avx2
+    "mc_sse.asm",
+    "msac.asm",
+    "pal.asm",
+    "refmvs.asm",
   })
 end
 
 function dav1d_files()
   files_in_dir("ext/dav1d/src", {
-    "lib.c",
-    "thread_task.c",
     "cdf.c",
     "cpu.c",
+    "ctx.c",
     "data.c",
     "decode.c",
     "dequant_tables.c",
@@ -327,26 +212,29 @@ function dav1d_files()
     "intra_edge.c",
     "itx_1d.c",
     "lf_mask.c",
+    "lib.c",
     "log.c",
     "mem.c",
     "msac.c",
     "obu.c",
+    "pal.c",
     "picture.c",
     "qm.c",
     "ref.c",
     "refmvs.c",
     "scan.c",
     "tables.c",
+    "thread_task.c",
     "warpmv.c",
     "wedge.c",
     "win32/thread.c",
   })
 
   files_in_dir("ext/dav1d/src", {
-    "sumatra_bitdepth_8.c",
-    "sumatra_bitdepth_8_2.c",
     "sumatra_bitdepth_16.c",
     "sumatra_bitdepth_16_2.c",
+    "sumatra_bitdepth_8.c",
+    "sumatra_bitdepth_8_2.c",
   })
 
   files("ext/dav1d/include/common/*.h")

@@ -6,7 +6,7 @@ This index and its adjacent `licenses/` directory cover the Release x64 viewer, 
 
 SiporaPDF is derived from SumatraPDF. Most viewer code is under GPL version 3. The Simplified BSD licence covers the SumatraPDF utility and MUI code where their file headers specify it. MuPDF is under AGPL version 3 or later. GPLv3 §13 and AGPLv3 §13 govern the combination. See the [SumatraPDF authors](licenses/Authors.txt), [translators](licenses/Translators.txt), [GPLv3](licenses/GPL-3.0.txt), [Simplified BSD licence](licenses/BSD-SumatraPDF.txt) and [AGPLv3](licenses/AGPL-3.0.txt).
 
-This software uses CHMLib, unarr and libheif under the GNU Lesser General Public License. Their terms and source notices appear below.
+This software uses CHMLib and unarr under the GNU Lesser General Public License. Their terms and source notices appear below.
 
 This software is based in part on the work of the Independent JPEG Group.
 
@@ -24,7 +24,7 @@ Portions of this software are copyright © 2026 The FreeType Project (www.freety
 | `ext/brotli` | Brotli 1.2.1 | MIT | [Licence](licenses/Brotli.txt) |
 | `ext/bzip2` | bzip2 1.0.8 | bzip2 licence | [Licence](licenses/bzip2.txt) |
 | `ext/darkmodelib` | Darkmodelib 0.47.0, snapshot `57cc10c819d17c47b6afd295b424153082144193` | MPL-2.0 and MIT | [MPLv2](licenses/darkmodelib-MPL.md), [MIT](licenses/darkmodelib-MIT.md), [derivative notices](licenses/darkmodelib-derivative-notices.txt) |
-| `ext/dav1d` | dav1d 1.0.0 snapshot `ebeaac6d60df0fdc8772f84d43a310eeed877185` | BSD-2-Clause, ISC for x86inc | [Licence](licenses/dav1d.txt), [patent notice](licenses/dav1d-patents.txt), [x86inc](licenses/dav1d-SIMD.txt) |
+| `ext/dav1d` | dav1d 1.5.5 with SumatraPDF build adaptations | BSD-2-Clause, ISC for x86inc | [Licence](licenses/dav1d.txt), [patent notice](licenses/dav1d-patents.txt), [x86inc](licenses/dav1d-SIMD.txt) |
 | `ext/extract` | Extract, Artifex snapshot `8750ac39c30a0d65119b426b5a491c5b8e8bf674` | AGPL-3.0 | [Source notice](licenses/Extract-source-notice.txt), [AGPLv3](licenses/AGPL-3.0.txt) |
 | `ext/freetype` | FreeType 2.14.3 | FreeType License or GPL-2.0-or-later, with X Window System-style code in the hash table and drivers. FreeType attribution is given above. | [Licensing overview](licenses/FreeType-licences.txt), [FTL](licenses/FreeType-FTL.txt), [GPLv2](licenses/GPL-2.0.txt), [hash and driver notices](licenses/FreeType-driver-notices.txt) |
 | `ext/gumbo-parser` | Artifex Gumbo 0.10.1, SumatraPDF amalgamation | Apache-2.0 | [Licence](licenses/Gumbo-Apache-2.0.txt) |
@@ -34,7 +34,7 @@ Portions of this software are copyright © 2026 The FreeType Project (www.freety
 | `ext/lcms2` | Little CMS 2.19.1, multithreaded Artifex variant | MIT | [Copyright and contributors](licenses/LittleCMS.txt), [MIT licence](licenses/LittleCMS-MIT.txt) |
 | `ext/libarchive` | libarchive 3.8.11, RAR 5 reader | BSD-2-Clause, UC Regents three-clause terms for file flags, and CC0-1.0 for BLAKE2 | [Copyright and terms](licenses/libarchive.txt) |
 | `ext/libdjvu` | DjVuLibre 3.5.28, master snapshot dated 2025-12-25 | GPL-2.0-or-later | [Copyright and grant](licenses/DjVuLibre.txt), [GPLv2](licenses/GPL-2.0.txt) |
-| `ext/libheif` | libheif 1.21.2, snapshot `62f1b8c76ed4d8305071fdacbe74ef9717bacac5` | LGPL-3.0-or-later, MIT for the C++ API header | [Source notices](licenses/libheif-notices.txt), [LGPLv3](licenses/LGPL-3.0.txt), [GPLv3](licenses/GPL-3.0.txt) |
+| `ext/heicdec` | heicdec, snapshot `8f1de636dc5e3deb5b3d805e36781f193242a78e`, a C port of imazen/heic | AGPL-3.0 or commercial. SiporaPDF uses AGPL-3.0. | [AGPLv3](licenses/AGPL-3.0.txt), [source and patent notices](licenses/heicdec-notices.txt) |
 | `ext/libjpeg-turbo` | libjpeg-turbo 3.2.1, IJG v8 API | IJG, zlib for SIMD, Modified BSD for other upstream components | [IJG](licenses/libjpeg-IJG.txt), [libjpeg-turbo](licenses/libjpeg-turbo.txt), [SIMD](licenses/libjpeg-turbo-SIMD.txt) |
 | `ext/libwebp` | libwebp 1.6.0 | BSD-3-Clause | [Licence](licenses/libwebp.txt), [patent grant](licenses/libwebp-patents.txt) |
 | `ext/lzma` | 7-Zip LZMA SDK 9.22 beta | Public domain | [SDK notice](licenses/LZMA-SDK.txt) |

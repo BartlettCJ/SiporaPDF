@@ -162,8 +162,8 @@ static inline entry sample_lut(const entry grain_lut[][GRAIN_WIDTH],
     const int randval = offsets[bx][by];
     const int offx = 3 + (2 >> subx) * (3 + (randval >> 4));
     const int offy = 3 + (2 >> suby) * (3 + (randval & 0xF));
-    return grain_lut[offy + y + (BLOCK_SIZE >> suby) * by]
-                    [offx + x + (BLOCK_SIZE >> subx) * bx];
+    return grain_lut[offy + y + (FG_BLOCK_SIZE >> suby) * by]
+                    [offx + x + (FG_BLOCK_SIZE >> subx) * bx];
 }
 
 static void fgy_32x32xn_c(pixel *const dst_row, const pixel *const src_row,
@@ -195,13 +195,14 @@ static void fgy_32x32xn_c(pixel *const dst_row, const pixel *const src_row,
         seed[i] ^= (((row_num - i) * 173 + 105) & 0xFF);
     }
 
-    assert(stride % (BLOCK_SIZE * sizeof(pixel)) == 0);
+    assert(stride % (FG_BLOCK_SIZE * sizeof(pixel)) == 0);
+    const ptrdiff_t pxstride = PXSTRIDE(stride);
 
     int offsets[2 /* col offset */][2 /* row offset */];
 
-    // process this row in BLOCK_SIZE^2 blocks
-    for (unsigned bx = 0; bx < pw; bx += BLOCK_SIZE) {
-        const int bw = imin(BLOCK_SIZE, (int) pw - bx);
+    // process this row in FG_BLOCK_SIZE^2 blocks
+    for (unsigned bx = 0; bx < pw; bx += FG_BLOCK_SIZE) {
+        const int bw = imin(FG_BLOCK_SIZE, (int) pw - bx);
 
         if (data->overlap_flag && bx) {
             // shift previous offsets left
@@ -219,39 +220,14 @@ static void fgy_32x32xn_c(pixel *const dst_row, const pixel *const src_row,
 
         static const int w[2][2] = { { 27, 17 }, { 17, 27 } };
 
-#define add_noise_y(x, y, grain)                                                  \
-        const pixel *const src = src_row + (y) * PXSTRIDE(stride) + (x) + bx;     \
-        pixel *const dst = dst_row + (y) * PXSTRIDE(stride) + (x) + bx;           \
-        const int noise = round2(scaling[ *src ] * (grain), data->scaling_shift); \
-        *dst = iclip(*src + noise, min_value, max_value);
+#define add_noise_y(x, grain)                                                     \
+        const int noise = round2(scaling[src[x]] * (grain), data->scaling_shift); \
+        dst[x] = iclip(src[x] + noise, min_value, max_value);
 
-        for (int y = ystart; y < bh; y++) {
-            // Non-overlapped image region (straightforward)
-            for (int x = xstart; x < bw; x++) {
-                int grain = sample_lut(grain_lut, offsets, 0, 0, 0, 0, x, y);
-                add_noise_y(x, y, grain);
-            }
+        const pixel *src = src_row + bx;
+        pixel *dst = dst_row + bx;
 
-            // Special case for overlapped column
-            for (int x = 0; x < xstart; x++) {
-                int grain = sample_lut(grain_lut, offsets, 0, 0, 0, 0, x, y);
-                int old   = sample_lut(grain_lut, offsets, 0, 0, 1, 0, x, y);
-                grain = round2(old * w[x][0] + grain * w[x][1], 5);
-                grain = iclip(grain, grain_min, grain_max);
-                add_noise_y(x, y, grain);
-            }
-        }
-
-        for (int y = 0; y < ystart; y++) {
-            // Special case for overlapped row (sans corner)
-            for (int x = xstart; x < bw; x++) {
-                int grain = sample_lut(grain_lut, offsets, 0, 0, 0, 0, x, y);
-                int old   = sample_lut(grain_lut, offsets, 0, 0, 0, 1, x, y);
-                grain = round2(old * w[y][0] + grain * w[y][1], 5);
-                grain = iclip(grain, grain_min, grain_max);
-                add_noise_y(x, y, grain);
-            }
-
+        for (int y = 0; y < ystart; y++, src += pxstride, dst += pxstride) {
             // Special case for doubly-overlapped corner
             for (int x = 0; x < xstart; x++) {
                 // Blend the top pixel with the top left block
@@ -269,16 +245,43 @@ static void fgy_32x32xn_c(pixel *const dst_row, const pixel *const src_row,
                 // Mix the row rows together and apply grain
                 grain = round2(top * w[y][0] + grain * w[y][1], 5);
                 grain = iclip(grain, grain_min, grain_max);
-                add_noise_y(x, y, grain);
+                add_noise_y(x, grain);
+            }
+
+            // Special case for overlapped row (sans corner)
+            for (int x = xstart; x < bw; x++) {
+                int grain = sample_lut(grain_lut, offsets, 0, 0, 0, 0, x, y);
+                int old   = sample_lut(grain_lut, offsets, 0, 0, 0, 1, x, y);
+                grain = round2(old * w[y][0] + grain * w[y][1], 5);
+                grain = iclip(grain, grain_min, grain_max);
+                add_noise_y(x, grain);
             }
         }
+
+        for (int y = ystart; y < bh; y++, src += pxstride, dst += pxstride) {
+            // Special case for overlapped column
+            for (int x = 0; x < xstart; x++) {
+                int grain = sample_lut(grain_lut, offsets, 0, 0, 0, 0, x, y);
+                int old   = sample_lut(grain_lut, offsets, 0, 0, 1, 0, x, y);
+                grain = round2(old * w[x][0] + grain * w[x][1], 5);
+                grain = iclip(grain, grain_min, grain_max);
+                add_noise_y(x, grain);
+            }
+
+            // Non-overlapped image region (straightforward)
+            for (int x = xstart; x < bw; x++) {
+                int grain = sample_lut(grain_lut, offsets, 0, 0, 0, 0, x, y);
+                add_noise_y(x, grain);
+            }
+        }
+#undef add_noise_y
     }
 }
 
 static NOINLINE void
 fguv_32x32xn_c(pixel *const dst_row, const pixel *const src_row,
                const ptrdiff_t stride, const Dav1dFilmGrainData *const data,
-               const int pw, const uint8_t scaling[SCALING_SIZE],
+               const size_t pw, const uint8_t scaling[SCALING_SIZE],
                const entry grain_lut[][GRAIN_WIDTH], const int bh,
                const int row_num, const pixel *const luma_row,
                const ptrdiff_t luma_stride, const int uv, const int is_id,
@@ -306,13 +309,15 @@ fguv_32x32xn_c(pixel *const dst_row, const pixel *const src_row,
         seed[i] ^= (((row_num - i) * 173 + 105) & 0xFF);
     }
 
-    assert(stride % (BLOCK_SIZE * sizeof(pixel)) == 0);
+    assert(stride % (FG_BLOCK_SIZE * sizeof(pixel)) == 0);
+    const ptrdiff_t pxstride = PXSTRIDE(stride);
+    const ptrdiff_t luma_pxstride = PXSTRIDE(luma_stride) << sy;
 
     int offsets[2 /* col offset */][2 /* row offset */];
 
-    // process this row in BLOCK_SIZE^2 blocks (subsampled)
-    for (int bx = 0; bx < pw; bx += BLOCK_SIZE >> sx) {
-        const int bw = imin(BLOCK_SIZE >> sx, pw - bx);
+    // process this row in FG_BLOCK_SIZE^2 blocks (subsampled)
+    for (unsigned bx = 0; bx < pw; bx += FG_BLOCK_SIZE >> sx) {
+        const int bw = imin(FG_BLOCK_SIZE >> sx, (int)(pw - bx));
         if (data->overlap_flag && bx) {
             // shift previous offsets left
             for (int i = 0; i < rows; i++)
@@ -332,52 +337,26 @@ fguv_32x32xn_c(pixel *const dst_row, const pixel *const src_row,
             { { 23, 22 } },
         };
 
-#define add_noise_uv(x, y, grain)                                                    \
-            const int lx = (bx + x) << sx;                                           \
-            const int ly = y << sy;                                                  \
-            const pixel *const luma = luma_row + ly * PXSTRIDE(luma_stride) + lx;    \
-            pixel avg = luma[0];                                                     \
+#define add_noise_uv(x, grain)                                                       \
+            const pixel *const luma_src = luma + ((x) << sx);                        \
+            pixel avg = luma_src[0];                                                 \
             if (sx)                                                                  \
-                avg = (avg + luma[1] + 1) >> 1;                                      \
-            const pixel *const src = src_row + (y) * PXSTRIDE(stride) + (bx + (x));  \
-            pixel *const dst = dst_row + (y) * PXSTRIDE(stride) + (bx + (x));        \
+                avg = (avg + luma_src[1] + 1) >> 1;                                  \
             int val = avg;                                                           \
             if (!data->chroma_scaling_from_luma) {                                   \
                 const int combined = avg * data->uv_luma_mult[uv] +                  \
-                               *src * data->uv_mult[uv];                             \
+                               src[x] * data->uv_mult[uv];                           \
                 val = iclip_pixel( (combined >> 6) +                                 \
                                    (data->uv_offset[uv] * (1 << bitdepth_min_8)) );  \
             }                                                                        \
             const int noise = round2(scaling[ val ] * (grain), data->scaling_shift); \
-            *dst = iclip(*src + noise, min_value, max_value);
+            dst[x] = iclip(src[x] + noise, min_value, max_value);
 
-        for (int y = ystart; y < bh; y++) {
-            // Non-overlapped image region (straightforward)
-            for (int x = xstart; x < bw; x++) {
-                int grain = sample_lut(grain_lut, offsets, sx, sy, 0, 0, x, y);
-                add_noise_uv(x, y, grain);
-            }
+        const pixel *src = src_row + bx;
+        pixel *dst = dst_row + bx;
+        const pixel *luma = luma_row + (bx << sx);
 
-            // Special case for overlapped column
-            for (int x = 0; x < xstart; x++) {
-                int grain = sample_lut(grain_lut, offsets, sx, sy, 0, 0, x, y);
-                int old   = sample_lut(grain_lut, offsets, sx, sy, 1, 0, x, y);
-                grain = round2(old * w[sx][x][0] + grain * w[sx][x][1], 5);
-                grain = iclip(grain, grain_min, grain_max);
-                add_noise_uv(x, y, grain);
-            }
-        }
-
-        for (int y = 0; y < ystart; y++) {
-            // Special case for overlapped row (sans corner)
-            for (int x = xstart; x < bw; x++) {
-                int grain = sample_lut(grain_lut, offsets, sx, sy, 0, 0, x, y);
-                int old   = sample_lut(grain_lut, offsets, sx, sy, 0, 1, x, y);
-                grain = round2(old * w[sy][y][0] + grain * w[sy][y][1], 5);
-                grain = iclip(grain, grain_min, grain_max);
-                add_noise_uv(x, y, grain);
-            }
-
+        for (int y = 0; y < ystart; y++, src += pxstride, dst += pxstride, luma += luma_pxstride) {
             // Special case for doubly-overlapped corner
             for (int x = 0; x < xstart; x++) {
                 // Blend the top pixel with the top left block
@@ -395,9 +374,36 @@ fguv_32x32xn_c(pixel *const dst_row, const pixel *const src_row,
                 // Mix the row rows together and apply to image
                 grain = round2(top * w[sy][y][0] + grain * w[sy][y][1], 5);
                 grain = iclip(grain, grain_min, grain_max);
-                add_noise_uv(x, y, grain);
+                add_noise_uv(x, grain);
+            }
+
+            // Special case for overlapped row (sans corner)
+            for (int x = xstart; x < bw; x++) {
+                int grain = sample_lut(grain_lut, offsets, sx, sy, 0, 0, x, y);
+                int old   = sample_lut(grain_lut, offsets, sx, sy, 0, 1, x, y);
+                grain = round2(old * w[sy][y][0] + grain * w[sy][y][1], 5);
+                grain = iclip(grain, grain_min, grain_max);
+                add_noise_uv(x, grain);
             }
         }
+
+        for (int y = ystart; y < bh; y++, src += pxstride, dst += pxstride, luma += luma_pxstride) {
+            // Special case for overlapped column
+            for (int x = 0; x < xstart; x++) {
+                int grain = sample_lut(grain_lut, offsets, sx, sy, 0, 0, x, y);
+                int old   = sample_lut(grain_lut, offsets, sx, sy, 1, 0, x, y);
+                grain = round2(old * w[sx][x][0] + grain * w[sx][x][1], 5);
+                grain = iclip(grain, grain_min, grain_max);
+                add_noise_uv(x, grain);
+            }
+
+            // Non-overlapped image region (straightforward)
+            for (int x = xstart; x < bw; x++) {
+                int grain = sample_lut(grain_lut, offsets, sx, sy, 0, 0, x, y);
+                add_noise_uv(x, grain);
+            }
+        }
+#undef add_noise_uv
     }
 }
 
@@ -412,6 +418,16 @@ fguv_ss_fn(420, 1, 1);
 fguv_ss_fn(422, 1, 0);
 fguv_ss_fn(444, 0, 0);
 
+#if HAVE_ASM
+#if ARCH_AARCH64 || ARCH_ARM
+#include "src/arm/filmgrain.h"
+#elif ARCH_X86
+#include "src/x86/filmgrain.h"
+#elif ARCH_RISCV
+#include "src/riscv/filmgrain.h"
+#endif
+#endif
+
 COLD void bitfn(dav1d_film_grain_dsp_init)(Dav1dFilmGrainDSPContext *const c) {
     c->generate_grain_y = generate_grain_y_c;
     c->generate_grain_uv[DAV1D_PIXEL_LAYOUT_I420 - 1] = generate_grain_uv_420_c;
@@ -425,9 +441,11 @@ COLD void bitfn(dav1d_film_grain_dsp_init)(Dav1dFilmGrainDSPContext *const c) {
 
 #if HAVE_ASM
 #if ARCH_AARCH64 || ARCH_ARM
-    bitfn(dav1d_film_grain_dsp_init_arm)(c);
+    film_grain_dsp_init_arm(c);
 #elif ARCH_X86
-    bitfn(dav1d_film_grain_dsp_init_x86)(c);
+    film_grain_dsp_init_x86(c);
+#elif ARCH_RISCV
+    film_grain_dsp_init_riscv(c);
 #endif
 #endif
 }

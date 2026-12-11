@@ -41,6 +41,7 @@
 struct DemuxerContext {
     DemuxerPriv *data;
     const Demuxer *impl;
+    uint64_t priv_data[];
 };
 
 extern const Demuxer ivf_demuxer;
@@ -59,7 +60,7 @@ int input_open(DemuxerContext **const c_out,
 {
     const Demuxer *impl;
     DemuxerContext *c;
-    int res, i;
+    int i;
 
     if (name) {
         for (i = 0; demuxers[i]; i++) {
@@ -83,19 +84,20 @@ int input_open(DemuxerContext **const c_out,
         }
         FILE *f = fopen(filename, "rb");
         if (!f) {
+            free(probe_data);
             fprintf(stderr, "Failed to open input file %s: %s\n", filename, strerror(errno));
             return errno ? DAV1D_ERR(errno) : DAV1D_ERR(EIO);
         }
-        res = !!fread(probe_data, 1, probe_sz, f);
+        probe_sz = (int) fread(probe_data, 1, probe_sz, f);
         fclose(f);
-        if (!res) {
+        if (!probe_sz) {
             free(probe_data);
             fprintf(stderr, "Failed to read probe data\n");
             return errno ? DAV1D_ERR(errno) : DAV1D_ERR(EIO);
         }
 
         for (i = 0; demuxers[i]; i++) {
-            if (demuxers[i]->probe(probe_data)) {
+            if (demuxers[i]->probe(probe_data, probe_sz)) {
                 impl = demuxers[i];
                 break;
             }
@@ -109,13 +111,14 @@ int input_open(DemuxerContext **const c_out,
         }
     }
 
-    if (!(c = calloc(1, sizeof(DemuxerContext) + impl->priv_data_size))) {
+    if (!(c = calloc(1, offsetof(DemuxerContext, priv_data) + impl->priv_data_size))) {
         fprintf(stderr, "Failed to allocate memory\n");
         return DAV1D_ERR(ENOMEM);
     }
     c->impl = impl;
-    c->data = (DemuxerPriv *) &c[1];
-    if ((res = impl->open(c->data, filename, fps, num_frames, timebase)) < 0) {
+    c->data = (DemuxerPriv *) c->priv_data;
+    const int res = impl->open(c->data, filename, fps, num_frames, timebase);
+    if (res < 0) {
         free(c);
         return res;
     }

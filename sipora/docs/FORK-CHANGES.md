@@ -1,5 +1,13 @@
 # SiporaPDF changes to upstream files
 
+## HEIF and AVIF decoding
+
+- `ext/heicdec` and `ext/dav1d` take the decoder amalgamation and dav1d 1.5.5 from SumatraPDF master. `ext/libheif` is removed and `ext/versions.txt` records the replacement.
+- `src/utils/AvifReader.cpp`, `src/utils/AvifReader.h` and `src/utils/GdiPlusUtil.cpp` probe and decode the primary image with heicdec and pass the BGRA pixels, including alpha, to GDI+.
+- `src/utils/GuessFileType.cpp` recognizes HEIF and AVIF major and compatible brands within the bounded `ftyp` box. It and `src/SumatraPDF.cpp` include the `.heif` extension in filename detection and the Open dialog.
+- `premake5.lua`, `premake5.files.lua` and `cmd/build-with-mingw.ts` build heicdec and the updated dav1d. The VS 2022 and VS 2026 solutions and projects for `libmupdf`, `mupdf-libs`, `utils`, `SumatraPDF` and the codec libraries mirror the change. `src/libmupdf.def` exports the heicdec API used by the DLL-linked viewer.
+- `src/SiporaNotices.inc`, `sipora/THIRD-PARTY-NOTICES.md` and `sipora/licenses/` record the heicdec and dav1d notices.
+
 ## Kindle Print Replica
 
 - `src/EngineCreate.cpp` probes for Kindle Print Replica before dispatching by extension. `src/MobiDoc.cpp` reads the Kindle records with the existing PalmDOC decoder and rejects encrypted wrappers. The `src/SiporaPrintReplica.*` adapter validates the wrapper and selects the embedded PDF, following upstream `c191dc5c8c`, `8862ae401a`, `c12daff862` and `c5f9746c61`.

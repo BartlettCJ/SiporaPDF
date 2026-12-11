@@ -405,7 +405,7 @@ Bitmap* BitmapFromDataWin(const ByteSlice& bmpData) {
     }
 
     if (kindFileHeic == kind || kindFileAvif == kind) {
-        bmp = AvifImageFromData(bmpData);
+        return HeifImageFromData(bmpData);
     }
 
     // those are potentially multi-image formats and WICDecodeImageFromStream
@@ -635,12 +635,6 @@ static bool Jp2SizeFromData(ByteReader r, Size& result) {
     return false;
 }
 
-static bool AvifSizeFromData(ByteReader r, Size& result) {
-    ByteSlice bs(r.d, r.len);
-    result = AvifSizeFromData(bs);
-    return !result.IsEmpty();
-}
-
 // adapted from http://cpansearch.perl.org/src/RJRAY/Image-Size-3.230/lib/Image/Size.pm
 Size BitmapSizeFromData(const ByteSlice& d) {
     Size result;
@@ -648,6 +642,9 @@ Size BitmapSizeFromData(const ByteSlice& d) {
     Kind kind = GuessFileTypeFromContent(d);
     if (kind == kindFileJxl) {
         return jxl::SizeFromData(d);
+    }
+    if (kind == kindFileAvif || kind == kindFileHeic) {
+        return HeifSizeFromData(d);
     }
 
     ByteReader r(d);
@@ -667,8 +664,6 @@ Size BitmapSizeFromData(const ByteSlice& d) {
         ok = WebpSizeFromData(r, result);
     } else if (kind == kindFileJp2) {
         ok = Jp2SizeFromData(r, result);
-    } else if (kind == kindFileAvif || kind == kindFileHeic) {
-        ok = AvifSizeFromData(r, result);
     }
     if (ok && !result.IsEmpty()) {
         return result;

@@ -88,12 +88,15 @@ extract         Artifex snapshot
 windrawlib      trunk
   https://github.com/mity/windrawlib
 
-dav1d           trunk      2022-05-28
+dav1d           1.5.5      2026-11-17
   https://code.videolan.org/videolan/dav1d
+  https://code.videolan.org/videolan/dav1d/-/tags/1.5.5
+  SumatraPDF vendor snapshot including the MSVC stdatomic compatibility fix.
 
-libheif         trunk      2026-01-16
-  https://github.com/strukturag/libheif
-  https://github.com/strukturag/libheif/commit/62f1b8c76ed4d8305071fdacbe74ef9717bacac5
+heicdec         dist       2026-12-02
+  https://github.com/kjk/heicdec
+  commit 8f1de636dc5e3deb5b3d805e36781f193242a78e
+  HEVC in C, AV1 via dav1d, unci with zlib and Brotli support.
 
 darkmodelib     trunk      2026-01-16
   https://github.com/ozone10/darkmodelib

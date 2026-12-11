@@ -119,6 +119,7 @@ Kind kindFileJxl = "fileJxl";
     V(".rar", kindFileRar)        \
     V(".7z", kindFile7Z)          \
     V(".heic", kindFileHeic)      \
+    V(".heif", kindFileHeic)      \
     V(".avif", kindFileAvif)      \
     V(".jxl", kindFileJxl)        \
     V(".tar", kindFileTar)
@@ -259,45 +260,55 @@ static bool IsPSFileContent(const ByteSlice& d) {
     return isPJL;
 }
 
-// https://github.com/file/file/blob/7449263e1d6167233b3b6abfc3e4c13407d6432c/magic/Magdir/animation#L265
-// https://nokiatech.github.io/heif/technical.html
-// TODO: need to figure out heif vs. heic
-static Kind DetectHicAndAvif(const ByteSlice& d) {
-    if (d.size() < 0x18) {
-        return nullptr;
+static Kind HeifBrandKind(const u8* brand) {
+    static const char* avif[] = {"avif", "avis", "avio"};
+    static const char* heic[] = {"heic", "heix", "heim", "heis", "hevc", "hevx", "hevm", "hevs"};
+    for (const char* s : avif) {
+        if (memeq(brand, s, 4)) {
+            return kindFileAvif;
+        }
     }
-    char* s = (char*)d.data();
-    char* hdr = s + 4;
-    // ftyp values per https://github.com/strukturag/libheif/issues/83
-    /*
-        'heic': the usual HEIF images
-        'heix': 10bit images, or anything that uses h265 with range extension
-        'hevc', 'hevx': brands for image sequences
-        'heim': multiview
-        'heis': scalable
-        'hevm': multiview sequence
-        'hevs': scalable sequence
-
-        'mif1' also happens?
-    */
-    // TODO: support more ftyp types?
-    if (str::StartsWith(hdr, "ftypheic")) {
-        return kindFileHeic;
-    }
-    if (str::StartsWith(hdr, "ftypheix")) {
-        return kindFileHeic;
-    }
-    if (str::StartsWith(hdr, "ftypmif1")) {
-        return kindFileHeic;
-    }
-    if (str::StartsWith(hdr, "ftypavif")) {
-        return kindFileAvif;
-    }
-    hdr = s + 16;
-    if (str::StartsWith(hdr, "mif1heic")) {
-        return kindFileHeic;
+    for (const char* s : heic) {
+        if (memeq(brand, s, 4)) {
+            return kindFileHeic;
+        }
     }
     return nullptr;
+}
+
+static bool IsGenericHeifBrand(const u8* brand) {
+    return memeq(brand, "mif1", 4) || memeq(brand, "msf1", 4) || memeq(brand, "miaf", 4);
+}
+
+static Kind DetectHeifAndAvif(const ByteSlice& d) {
+    const u8* data = d.data();
+    if (d.size() < 16 || !memeq(data + 4, "ftyp", 4)) {
+        return nullptr;
+    }
+    u32 boxSize = ByteReader(d).DWordBE(0);
+    if (boxSize < 16) {
+        return nullptr;
+    }
+    Kind major = HeifBrandKind(data + 8);
+    if (major) {
+        return major;
+    }
+    bool isHeif = IsGenericHeifBrand(data + 8);
+    Kind compat = nullptr;
+    size_t end = std::min<size_t>(boxSize, d.size());
+    // Compatible brands start after the minor version, at byte 16.
+    for (size_t off = 16; off <= end - 4; off += 4) {
+        const u8* brand = data + off;
+        Kind kind = HeifBrandKind(brand);
+        if (kind == kindFileAvif) {
+            return kind;
+        }
+        if (kind == kindFileHeic) {
+            compat = kind;
+        }
+        isHeif |= IsGenericHeifBrand(brand);
+    }
+    return compat ? compat : (isHeif ? kindFileHeic : nullptr);
 }
 
 // detect file type based on file content
@@ -321,7 +332,7 @@ Kind GuessFileTypeFromContent(const ByteSlice& d) {
         (len >= 12 && memeq(data, "\0\0\0\x0C" "JXL \x0D\x0A\x87\x0A", 12))) {
         return kindFileJxl;
     }
-    Kind kind = DetectHicAndAvif(d);
+    Kind kind = DetectHeifAndAvif(d);
     if (kind) {
         return kind;
     }
