@@ -13,6 +13,7 @@ struct ByteReader {
     ByteReader(const char* data, size_t len);
     ByteReader(const u8* data, size_t len);
 
+    bool HasBytes(size_t off, size_t count) const { return off <= len && count <= len - off; }
     u8 Byte(size_t off) const;
     u16 WordLE(size_t off) const;
     u16 WordBE(size_t off) const;

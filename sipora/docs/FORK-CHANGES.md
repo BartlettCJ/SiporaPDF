@@ -12,6 +12,22 @@
 - `src/Print.cpp`, `src/MainWindow.h` and `src/SumatraPDF.cpp` keep print abort cookies alive until rendering returns, clean up failed worker starts and reset the dialog's remembered copy count.
 - `src/utils/ThreadUtil.cpp` releases callback storage when Windows cannot create the worker thread.
 
+## Document-format hardening
+
+- `ext/CHMLib/chm_lib.c` checks CHM directory traversal, object ranges, reset tables and decompression cache validity.
+- `ext/CHMLib/lzx.c` bounds bitstream reads, Huffman tables, match copies and frame output.
+- `src/ChmFile.cpp` validates resource reads and bounds metadata strings and records for both CHM renderers.
+- `src/wingui/HtmlWindow.cpp` checks legacy resource lookup IDs and owns the response buffer through COM reads.
+- `src/utils/ByteReader.cpp` and `src/utils/ByteReader.h` bound reads and structure unpacking without offset wraparound.
+- `src/utils/GdiPlusUtil.cpp` validates EXIF Orientation properties and bounds JPEG segments, TIFF directories and JPEG 2000 boxes.
+- `src/utils/Archive.cpp` and `src/SiporaRar5.cpp` share entry-count, per-member and total expansion limits.
+- `ext/unarr/_7z/_7z.c`, `ext/unarr/rar/rar.c`, `ext/unarr/tar/tar.c`, `ext/unarr/tar/tar.h` and `ext/unarr/tar/parse-tar.c` bound allocations, sizes and skipped metadata before they reach the wrapper.
+- `src/tools/test_util.cpp` verifies archive budget boundaries without allocating expanded payloads.
+- `src/EngineImages.cpp` renders placeholders for unreadable pages and releases page references on allocation failures.
+- `src/utils/GuessFileType.cpp` and `src/utils/GuessFileType.h` identify Office Open XML packages by their main parts. `src/EngineCreate.cpp` checks for Office packages before dispatching `.xps` and `.oxps` files.
+- `src/AppSettings.cpp`, `src/SumatraPDF.cpp` and `src/DisplayModel.cpp` keep the screen DPI positive when settings contain a negative override.
+- `ext/libdjvu/MMRDecoder.cpp` rejects a previous-run cursor below the start of its scanline buffer.
+
 ## Spread overview and fast scrolling
 
 - `cmd/gen-settings.ts` and `src/Settings.h` define and serialize the Shift+wheel multiplier.

@@ -323,14 +323,13 @@ static Bitmap* WICDecodeImageFromStream(IStream* stream) {
 }
 
 static void MaybeFlipBitmap(Bitmap* bmp) {
-    u8 buf[64] = {}; // empirically is 26
+    alignas(Gdiplus::PropertyItem) u8 buf[64] = {};
 
     UINT propSize = bmp->GetPropertyItemSize(PropertyTagOrientation);
-    if (propSize == 0) {
+    if (propSize < sizeof(Gdiplus::PropertyItem) + sizeof(u16) || propSize > sizeof(buf)) {
         bmp->GetLastStatus(); // clear last status
         return;
     }
-    ReportIf(propSize > dimof(buf));
 
     auto status = bmp->GetPropertyItem(PropertyTagOrientation, propSize, (Gdiplus::PropertyItem*)buf);
     if (status != Status::Ok) {
@@ -338,8 +337,15 @@ static void MaybeFlipBitmap(Bitmap* bmp) {
         return;
     }
     auto propItem = (Gdiplus::PropertyItem*)buf;
-    u16* propValPtr = (u16*)propItem->value;
-    u16 iRot = propValPtr[0] - 2;
+    uintptr_t value = (uintptr_t)propItem->value;
+    uintptr_t start = (uintptr_t)buf;
+    if (propItem->type != PropertyTagTypeShort || propItem->length != sizeof(u16) ||
+        value < start + sizeof(*propItem) || value > start + propSize - sizeof(u16)) {
+        return;
+    }
+    u16 orientation;
+    memcpy(&orientation, propItem->value, sizeof(orientation));
+    u16 iRot = orientation - 2;
     // https://stackoverflow.com/questions/6222053/problem-reading-jpeg-metadata-orientation
     // Note: flip values are different than http://www.ionicwind.com/forums/index.php?topic=3267.0
     // and https://github.com/larryli/PhotoTime/blob/3c77913e4c5ee46ab25dcc6e74a3f4c7502dbec2/gdip.c#L111
@@ -471,24 +477,42 @@ static bool GifSizeFromData(ByteReader r, Size& result) {
 }
 
 static bool JpegSizeFromData(ByteReader r, Size& result) {
-    // find the last start of frame marker for non-differential Huffman/arithmetic coding
+    // Find a start-of-frame marker before scan data.
     size_t n = r.len;
     size_t idx = 2;
-    for (;;) {
-        if (idx + 9 >= n) {
+    while (idx < n) {
+        if (r.Byte(idx++) != 0xff) {
             return false;
         }
-        u8 b = r.Byte(idx);
-        if (b != 0xff) {
+        while (idx < n && r.Byte(idx) == 0xff) {
+            idx++;
+        }
+        if (idx == n) {
             return false;
         }
-        b = r.Byte(idx + 1);
-        if (0xC0 <= b && b <= 0xC3 || 0xC9 <= b && b <= 0xCB) {
-            result.dx = r.WordBE(idx + 7);
-            result.dy = r.WordBE(idx + 5);
+        u8 marker = r.Byte(idx++);
+        if (marker == 0x01) { // TEM has no length field
+            continue;
+        }
+        if (marker == 0 || (0xD0 <= marker && marker <= 0xDA) || n - idx < 2) {
+            return false;
+        }
+        size_t segmentLen = r.WordBE(idx);
+        if (segmentLen < 2 || segmentLen > n - idx) {
+            return false;
+        }
+        if ((0xC0 <= marker && marker <= 0xC3) || (0xC9 <= marker && marker <= 0xCB)) {
+            if (segmentLen < 8 || segmentLen != 8u + 3u * r.Byte(idx + 7)) {
+                return false;
+            }
+            Size frame(r.WordBE(idx + 5), r.WordBE(idx + 3));
+            if (frame.IsEmpty() || r.Byte(idx + 7) == 0) {
+                return false;
+            }
+            result = frame;
             return true;
         }
-        idx += (size_t)r.WordBE(idx + 2) + 2;
+        idx += segmentLen;
     }
     return false;
 }
@@ -501,25 +525,33 @@ static bool TiffSizeFromData(ByteReader r, Size& result) {
     ReportIf(!isBE && r.Byte(0) != 'I' || isJXR && isBE);
     const WORD WIDTH = isJXR ? 0xBC80 : 0x0100, HEIGHT = isJXR ? 0xBC81 : 0x0101;
     size_t idx = r.DWord(4, isBE);
-    WORD count = idx <= r.len - 2 ? r.Word(idx, isBE) : 0;
-    for (idx += 2; count > 0 && idx <= r.len - 12; count--, idx += 12) {
+    if (idx < 8 || idx > r.len - 2) {
+        return false;
+    }
+    WORD count = r.Word(idx, isBE);
+    idx += 2;
+    if (count > (r.len - idx) / 12) {
+        return false;
+    }
+    u32 width = 0, height = 0;
+    for (; count > 0; count--, idx += 12) {
         WORD tag = r.Word(idx, isBE), type = r.Word(idx + 2, isBE);
-        if (r.DWord(idx + 4, isBE) != 1) {
+        if ((tag != WIDTH && tag != HEIGHT) || r.DWord(idx + 4, isBE) != 1) {
             continue;
-        } else if (WIDTH == tag && 4 == type) {
-            result.dx = r.DWord(idx + 8, isBE);
-        } else if (WIDTH == tag && 3 == type) {
-            result.dx = r.Word(idx + 8, isBE);
-        } else if (WIDTH == tag && 1 == type) {
-            result.dx = r.Byte(idx + 8);
-        } else if (HEIGHT == tag && 4 == type) {
-            result.dy = r.DWord(idx + 8, isBE);
-        } else if (HEIGHT == tag && 3 == type) {
-            result.dy = r.Word(idx + 8, isBE);
-        } else if (HEIGHT == tag && 1 == type) {
-            result.dy = r.Byte(idx + 8);
+        }
+        u32& dimension = tag == WIDTH ? width : height;
+        if (type == 4) {
+            dimension = r.DWord(idx + 8, isBE);
+        } else if (type == 3) {
+            dimension = r.Word(idx + 8, isBE);
+        } else if (type == 1) {
+            dimension = r.Byte(idx + 8);
         }
     }
+    if (width == 0 || height == 0 || width > INT_MAX || height > INT_MAX) {
+        return false;
+    }
+    result = Size((int)width, (int)height);
     return true;
 }
 
@@ -554,37 +586,51 @@ static bool WebpSizeFromData(ByteReader r, Size& result) {
     return false;
 }
 
-static bool Jp2SizeFromData(ByteReader r, Size& result) {
-    size_t len = r.len;
-    if (len < 32) {
+static bool Jp2ReadBox(ByteReader r, size_t& offset, u32& type, ByteReader& contents) {
+    size_t available = r.len - offset;
+    if (available < 8) {
         return false;
     }
-    size_t idx = 0;
-    while (idx < len - 32) {
-        u32 boxLen = r.DWordBE(idx);
-        u32 boxType = r.DWordBE(idx + 4);
-        if (JP2_JP2H == boxType) {
-            idx += 8;
-            u32 boxLen2 = r.DWordBE(idx);
-            u32 boxType2 = r.DWordBE(idx + 4);
-            bool isIhdr = boxType2 == JP2_IHDR;
-            idx += 8;
-            if (isIhdr && boxLen2 <= (boxLen - 8)) {
-                result.dy = r.DWordBE(idx);
-                result.dx = r.DWordBE(idx + 4);
-                if (result.dx > 64 * 1024 || result.dy > 64 * 1024) {
-                    // sanity check, assuming that images that big can't
-                    // possibly be valid
-                    return false;
-                }
-                return true;
-            }
-            break;
-        } else if (boxLen != 0 && idx < UINT32_MAX - boxLen) {
-            idx += boxLen;
-        } else {
-            break;
+    u64 length = r.DWordBE(offset);
+    type = r.DWordBE(offset + 4);
+    size_t headerLen = 8;
+    if (length == 1) {
+        headerLen = 16;
+        if (available < headerLen) {
+            return false;
         }
+        length = r.QWordBE(offset + 8);
+    } else if (length == 0) {
+        length = available;
+    }
+    if (length < headerLen || length > available) {
+        return false;
+    }
+    contents = ByteReader(r.d + offset + headerLen, (size_t)length - headerLen);
+    offset += (size_t)length;
+    return true;
+}
+
+static bool Jp2SizeFromData(ByteReader r, Size& result) {
+    size_t offset = 0;
+    u32 type;
+    ByteReader contents(r.d, 0);
+    while (Jp2ReadBox(r, offset, type, contents)) {
+        if (type != JP2_JP2H) {
+            continue;
+        }
+        size_t childOffset = 0;
+        ByteReader header(r.d, 0);
+        if (!Jp2ReadBox(contents, childOffset, type, header) || type != JP2_IHDR || header.len < 14) {
+            return false;
+        }
+        u32 height = header.DWordBE(0);
+        u32 width = header.DWordBE(4);
+        if (width == 0 || height == 0 || width > 64 * 1024 || height > 64 * 1024) {
+            return false;
+        }
+        result = Size((int)width, (int)height);
+        return true;
     }
     return false;
 }
@@ -634,8 +680,9 @@ Size BitmapSizeFromData(const ByteSlice& d) {
     if (bmp) {
         result = Size(bmp->GetWidth(), bmp->GetHeight());
         delete bmp;
+        return result;
     }
-    return result;
+    return {};
 }
 
 CLSID GetEncoderClsid(const WCHAR* format) {

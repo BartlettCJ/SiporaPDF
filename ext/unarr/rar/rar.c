@@ -22,18 +22,19 @@ static bool rar_parse_entry(ar_archive *ar, off64_t offset)
         return false;
     }
 
-    for (;;) {
+    for (unsigned int headers = 0; headers < 100000; headers++) {
         ar->entry_offset = ar_tell(ar->stream);
         ar->entry_size_uncompressed = 0;
 
         if (!rar_parse_header(ar, &header))
             return false;
 
-        ar->entry_offset_next = ar->entry_offset + header.size + header.datasize;
-        if (ar->entry_offset_next < ar->entry_offset + header.size) {
+        if (ar->entry_offset < 0 || ar->entry_offset > INT64_MAX - header.size ||
+            header.datasize > (uint64_t)(INT64_MAX - ar->entry_offset - header.size)) {
             warn("Integer overflow due to overly large data size");
             return false;
         }
+        ar->entry_offset_next = ar->entry_offset + header.size + (off64_t)header.datasize;
 
         switch (header.type) {
         case TYPE_MAIN_HEADER:
@@ -57,6 +58,8 @@ static bool rar_parse_entry(ar_archive *ar, off64_t offset)
 
         case TYPE_FILE_ENTRY:
             if (!rar_parse_header_entry(rar, &header, &entry))
+                return false;
+            if (entry.size > 256u * 1024 * 1024 || header.datasize > SIZE_MAX)
                 return false;
             if ((header.flags & LHD_PASSWORD))
                 warn("Encrypted entries will fail to uncompress");
@@ -115,6 +118,7 @@ static bool rar_parse_entry(ar_archive *ar, off64_t offset)
             return false;
         }
     }
+    return false;
 }
 
 static bool rar_copy_stored(ar_archive_rar *rar, void *buffer, size_t count)

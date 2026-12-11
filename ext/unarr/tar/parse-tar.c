@@ -79,7 +79,10 @@ bool tar_parse_header(ar_archive_tar *tar)
     if (!tar_is_number(data + 124, 12) || !tar_is_number(data + 136, 12) || !tar_is_number(data + 148, 8))
         return false;
 
-    tar->entry.filesize = (size_t)tar_parse_number(data + 124, 12);
+    uint64_t filesize = tar_parse_number(data + 124, 12);
+    if (filesize > 256u * 1024 * 1024)
+        return false;
+    tar->entry.filesize = (size_t)filesize;
     tar->entry.mtime = (tar_parse_number(data + 136, 12) + 11644473600) * 10000000;
     tar->entry.checksum = (uint32_t)tar_parse_number(data + 148, 8);
     tar->entry.filetype = data[156];
@@ -93,9 +96,6 @@ bool tar_parse_header(ar_archive_tar *tar)
             tar->entry.filetype = TYPE_DIRECTORY;
     }
     tar->entry.is_ustar = memcmp(data + 257, "ustar\x00""00", 8) == 0 && memcmp(data + 508, "tar\0", 4) != 0;
-
-    if (tar->entry.filesize > (size_t)-1 - tar->super.entry_offset - 2 * TAR_BLOCK_SIZE)
-        return false;
 
     checksum = 0;
     checksum2 = 0;
@@ -136,7 +136,7 @@ bool tar_handle_pax_extended(ar_archive *ar)
     line = data;
     while (line < data + size) {
         char *key, *value, *ptr;
-        size_t length, max_size = line - data + size;
+        size_t length, max_size = size - (size_t)(line - data);
 
         ptr = memchr(line, '=', max_size);
         if (!ptr || *line < '1' || '9' < *line) {
@@ -164,8 +164,14 @@ bool tar_handle_pax_extended(ar_archive *ar)
         }
         else if (strcmp(key, "mtime") == 0)
             tar->entry.mtime = (time64_t)((strtod(value, &ptr) + 11644473600) * 10000000);
-        else if (strcmp(key, "size") == 0)
-            tar->entry.filesize = (size_t)strtoul(value, &ptr, 10);
+        else if (strcmp(key, "size") == 0) {
+            uint64_t filesize = strtoull(value, &ptr, 10);
+            if (ptr == value || *ptr != '\0' || filesize > 256u * 1024 * 1024) {
+                free(data);
+                return false;
+            }
+            tar->entry.filesize = (size_t)filesize;
+        }
         else
             log("Skipping value for %s", key);
     }

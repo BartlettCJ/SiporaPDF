@@ -210,6 +210,9 @@ class FrameSite : public IUnknown {
 static Vec<HtmlWindow*> gHtmlWindows;
 
 HtmlWindow* FindHtmlWindowById(int windowId) {
+    if (!gHtmlWindows.isValidIndex(windowId)) {
+        return nullptr;
+    }
     return gHtmlWindows.at(windowId);
 }
 
@@ -296,7 +299,7 @@ class HW_IInternetProtocol : public IInternetProtocol {
     HW_IInternetProtocol() = default;
 
   protected:
-    virtual ~HW_IInternetProtocol() = default;
+    virtual ~HW_IInternetProtocol() { data.Free(); }
 
   public:
     // IUnknown
@@ -320,8 +323,7 @@ class HW_IInternetProtocol : public IInternetProtocol {
   protected:
     LONG refCount = 1;
 
-    // those are filled in Start() and represent data to be sent
-    // for a given url
+    // Own the response through Read(), including after the document closes.
     ByteSlice data{};
     size_t dataCurrPos = 0;
 };
@@ -414,6 +416,8 @@ STDMETHODIMP HW_IInternetProtocol::Start(LPCWSTR szUrl, IInternetProtocolSink* p
     //       this does however lead to this HW_IInternetProtocol being
     //       leaked and to DISPID_DOCUMENTCOMPLETE never being fired
 
+    data.Free();
+    dataCurrPos = 0;
     int htmlWindowId;
     AutoFreeWStr urlRest;
     bool ok = ParseProtoUrl(szUrl, &htmlWindowId, &urlRest);
@@ -437,9 +441,13 @@ STDMETHODIMP HW_IInternetProtocol::Start(LPCWSTR szUrl, IInternetProtocolSink* p
         return INET_E_OBJECT_NOT_FOUND;
     }
     char* urlRestA = ToUtf8Temp(urlRest);
-    data = win->htmlWinCb->GetDataForUrl(urlRestA);
-    if (data.empty()) {
+    ByteSlice urlData = win->htmlWinCb->GetDataForUrl(urlRestA);
+    if (urlData.size() == 0) {
         return INET_E_DATA_NOT_AVAILABLE;
+    }
+    data = urlData.Clone();
+    if (data.empty()) {
+        return E_OUTOFMEMORY;
     }
 
     const char* imgExt = GfxFileExtFromData({(u8*)data.data(), data.size()});
@@ -458,8 +466,14 @@ STDMETHODIMP HW_IInternetProtocol::Start(LPCWSTR szUrl, IInternetProtocolSink* p
 }
 
 STDMETHODIMP HW_IInternetProtocol::Read(void* pv, ULONG cb, ULONG* pcbRead) {
+    if (pcbRead) {
+        *pcbRead = 0;
+    }
     if (data.empty()) {
         return S_FALSE;
+    }
+    if (!pv && cb != 0) {
+        return E_POINTER;
     }
     size_t dataAvail = data.size() - dataCurrPos;
     if (0 == dataAvail) {
@@ -470,9 +484,13 @@ STDMETHODIMP HW_IInternetProtocol::Read(void* pv, ULONG cb, ULONG* pcbRead) {
         toRead = (ULONG)dataAvail;
     }
     u8* dataToRead = data.data() + dataCurrPos;
-    memcpy(pv, dataToRead, toRead);
+    if (toRead != 0) {
+        memcpy(pv, dataToRead, toRead);
+    }
     dataCurrPos += toRead;
-    *pcbRead = toRead;
+    if (pcbRead) {
+        *pcbRead = toRead;
+    }
     return S_OK;
 }
 

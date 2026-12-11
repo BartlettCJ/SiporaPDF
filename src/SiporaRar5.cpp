@@ -2,6 +2,7 @@
 
 #include "utils/BaseUtil.h"
 #include "utils/Archive.h"
+#include "SiporaArchiveLimits.h"
 #include "SiporaRar5.h"
 
 #include <archive.h>
@@ -17,6 +18,7 @@ struct Rar5Reader {
     ar_stream* stream = nullptr;
     i64 length = 0;
     archive* reader = nullptr;
+    SiporaArchiveBudget budget{false};
     u8 buffer[64 * 1024];
 
     ~Rar5Reader() {
@@ -59,6 +61,18 @@ struct Rar5Reader {
         return reader && archive_read_support_format_rar5(reader) == ARCHIVE_OK &&
                archive_read_open2(reader, this, nullptr, Read, Skip, nullptr) == ARCHIVE_OK;
     }
+
+    int Next(archive_entry** entry) {
+        int result = archive_read_next_header(reader, entry);
+        if (result != ARCHIVE_OK) {
+            return result;
+        }
+        la_int64_t size = archive_entry_size(*entry);
+        if (size < 0 || !budget.Add((uint64_t)size)) {
+            return ARCHIVE_FATAL;
+        }
+        return ARCHIVE_OK;
+    }
 };
 
 bool ReadEntry(archive* reader, size_t expectedSize, u8* output = nullptr) {
@@ -71,7 +85,8 @@ bool ReadEntry(archive* reader, size_t expectedSize, u8* output = nullptr) {
         if (result == ARCHIVE_EOF) {
             return read == expectedSize;
         }
-        if (result != ARCHIVE_OK || offset < 0 || (u64)offset != read || size > expectedSize - read) {
+        if (result != ARCHIVE_OK || !block || size == 0 || offset < 0 || (u64)offset != read ||
+            size > expectedSize - read) {
             return false;
         }
         if (size && output) {
@@ -89,7 +104,7 @@ bool ReadRar5File(ar_stream* stream, const MultiFormatArchive::FileInfo& info, u
     archive_entry* entry = nullptr;
     // RAR 5 solid streams can depend on data from preceding entries.
     for (i64 i = 0; i <= info.filePos; ++i) {
-        if (archive_read_next_header(rar.reader, &entry) != ARCHIVE_OK) {
+        if (rar.Next(&entry) != ARCHIVE_OK) {
             return false;
         }
     }
@@ -129,7 +144,7 @@ bool OpenSiporaRar5(MultiFormatArchive* archive, ar_stream* stream) {
     archive_entry* entry = nullptr;
     i64 entryIndex = 0;
     int result = ARCHIVE_OK;
-    while ((result = archive_read_next_header(rar.reader, &entry)) == ARCHIVE_OK) {
+    while ((result = rar.Next(&entry)) == ARCHIVE_OK) {
         i64 position = entryIndex++;
         if (archive_entry_is_encrypted(entry)) {
             return false;
@@ -139,8 +154,7 @@ bool OpenSiporaRar5(MultiFormatArchive* archive, ar_stream* stream) {
         }
         la_int64_t size = archive_entry_size(entry);
         // Validate checksums and sizes on open without keeping decoded pages in memory.
-        if (!archive_entry_size_is_set(entry) || size < 0 || (u64)size > SIZE_MAX ||
-            !ReadEntry(rar.reader, (size_t)size)) {
+        if (!archive_entry_size_is_set(entry) || !ReadEntry(rar.reader, (size_t)size)) {
             return false;
         }
         const char* name = archive_entry_pathname_utf8(entry);

@@ -147,13 +147,20 @@ EngineBase* CreateEngineFromFile(const char* path, PasswordUI* pwdUI, bool enabl
     // try to open with the engine guess from file name
     // if that fails, try to guess the file type based on content
     Kind kind = GuessFileTypeFromName(path);
+    Kind inspectedKind = nullptr;
+    if (kind == kindFileXps) {
+        inspectedKind = GuessFileTypeFromContent(path);
+        if (inspectedKind == kindFileDocx || inspectedKind == kindFileXlsx || inspectedKind == kindFilePptx) {
+            return nullptr;
+        }
+    }
     EngineBase* engine = CreateEngineForKind(kind, path, pwdUI, enableChmEngine);
     if (engine) {
         engine->disableAntiAlias = gGlobalPrefs->disableAntiAlias;
         return engine;
     }
 
-    Kind newKind = GuessFileTypeFromContent(path);
+    Kind newKind = inspectedKind ? inspectedKind : GuessFileTypeFromContent(path);
     if (kind != newKind) {
         engine = CreateEngineForKind(newKind, path, pwdUI, enableChmEngine);
     }
