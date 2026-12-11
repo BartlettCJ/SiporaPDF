@@ -76,13 +76,16 @@ struct AboutLayoutInfoEl {
     Rect rightPos;
 };
 
+constexpr const char* kAboutManualPage = "index.html";
+constexpr const char* kAboutSupportPage = "How-to-submit-bug-reports.html";
+
 static AboutLayoutInfoEl gAboutLayoutInfo[] = {
     {"based on", SIPORA_UPSTREAM, SIPORA_UPSTREAM_URL},
     {"original authors", "Krzysztof J. Kowalczyk, Simon Bünzli and contributors", SIPORA_UPSTREAM_AUTHORS_URL},
     {"SiporaPDF by", "Chris Bartlett", nullptr},
     {"publisher", SIPORA_PUBLISHER, nullptr},
-    {"manual", "SiporaPDF manual", "index.html"},
-    {"support", "Reporting a problem", "How-to-submit-bug-reports.html"},
+    {"manual", "SiporaPDF manual", kAboutManualPage},
+    {"support", "Reporting a problem", kAboutSupportPage},
     {"project", "SiporaPDF repository", SIPORA_REPOSITORY_URL},
     {"issues", "SiporaPDF issue tracker", SIPORA_ISSUES_URL},
     {"downloads", "SiporaPDF releases", SIPORA_RELEASES_URL},
@@ -453,6 +456,18 @@ static void OpenShippedNotices() {
     }
 }
 
+bool OpenLocalAboutLink(const char* url) {
+    if (str::Eq(url, SIPORA_NOTICES_FILE)) {
+        OpenShippedNotices();
+        return true;
+    }
+    if (str::Eq(url, kAboutManualPage) || str::Eq(url, kAboutSupportPage)) {
+        OpenManualAtFile(url);
+        return true;
+    }
+    return false;
+}
+
 static void CopyAboutInfoToClipboard() {
     str::Str info(512);
     info.Append(GetBuildInfoTemp());
@@ -561,14 +576,8 @@ LRESULT CALLBACK WndProcAbout(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
 
         case WM_LBUTTONUP:
             url = GetStaticLinkAtTemp(gStaticLinks, x, y, nullptr);
-            if (url && str::Eq(url, gClickedURL)) {
-                if (str::Eq(url, SIPORA_NOTICES_FILE)) {
-                    OpenShippedNotices();
-                } else if (str::StartsWith(url, "https://")) {
-                    SumatraLaunchBrowser(url);
-                } else {
-                    OpenManualAtFile(url);
-                }
+            if (url && str::Eq(url, gClickedURL) && !OpenLocalAboutLink(url)) {
+                SumatraLaunchBrowser(url);
             }
             break;
 

@@ -78,6 +78,9 @@ static void OnMouseLeftButtonUpAbout(MainWindow* win, int x, int y, WPARAM) {
     if (!clickedURL) {
         return;
     }
+    if (OpenLocalAboutLink(url)) {
+        return;
+    }
     if (str::Eq(url, kLinkOpenFile)) {
         HwndSendCommand(win->hwndFrame, CmdOpenFile);
     } else if (str::Eq(url, kLinkHideList)) {
