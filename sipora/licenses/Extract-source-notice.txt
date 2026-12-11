@@ -3,7 +3,7 @@ Artifex Extract
 The vendored Extract library carries GNU AGPL version 3 in ext/extract/COPYING.
 See AGPL-3.0.txt for the full text.
 
-ext/extract/src/memento.c
+Memento in the upstream Extract source
 =========================
 /* Copyright (C) 2009-2020 Artifex Software, Inc.
    All Rights Reserved.
