@@ -4,6 +4,7 @@
 
 - `premake5.lua` and both Visual Studio versions of `SumatraPDF.vcxproj`, `SumatraPDF-dll.vcxproj` and `libmupdf.vcxproj` record only the PDB basename in Release binaries.
 - `ext/libdjvu/GException.h`, `ext/libdjvu/ddjvuapi.cpp` and `ext/libdjvu/miniexp.cpp` use filename-only diagnostics in Release builds. `src/EnginePs.cpp` logs the source filename directly.
+- `ext/unarr/common/unarr-imp.h` and `ext/unarr/common/unarr.c` report function names and line numbers in diagnostics.
 
 ## Kindle Print Replica
 

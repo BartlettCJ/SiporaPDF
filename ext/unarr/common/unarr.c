@@ -92,17 +92,13 @@ size_t ar_get_global_comment(ar_archive *ar, void *buffer, size_t count)
     return ar->get_comment(ar, buffer, count);
 }
 
-void ar_log(const char *prefix, const char *file, int line, const char *msg, ...)
+void ar_log(const char *prefix, const char *function, int line, const char *msg, ...)
 {
     va_list args;
     va_start(args, msg);
     if (prefix)
         fprintf(stderr, "%s ", prefix);
-    if (strrchr(file, '/'))
-        file = strrchr(file, '/') + 1;
-    if (strrchr(file, '\\'))
-        file = strrchr(file, '\\') + 1;
-    fprintf(stderr, "%s:%d: ", file, line);
+    fprintf(stderr, "%s:%d: ", function, line);
     vfprintf(stderr, msg, args);
     fprintf(stderr, "\n");
     va_end(args);
