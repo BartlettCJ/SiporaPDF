@@ -2110,11 +2110,6 @@ bool EngineMupdf::LoadFromStream(fz_stream* stm, const char* nameHint, PasswordU
         if (eBookUI->layoutDy > 100) {
             ldy = eBookUI->layoutDy;
         }
-        if (eBookUI->customCSS) {
-            fz_set_user_css(ctx, eBookUI->customCSS);
-        }
-        bool useDocCss = !eBookUI->ignoreDocumentCSS;
-        fz_set_use_document_css(ctx, useDocCss);
     }
 
     float dx, dy, fontDy;
@@ -2124,6 +2119,9 @@ bool EngineMupdf::LoadFromStream(fz_stream* stm, const char* nameHint, PasswordU
     fz_var(fontDy);
     fz_try(ctx) {
         _doc = fz_open_document_with_stream(ctx, nameHint, stm);
+        if (eBookUI) {
+            fz_style_document(ctx, _doc, !eBookUI->ignoreDocumentCSS, eBookUI->customCSS);
+        }
         pdfdoc = pdf_specifics(ctx, _doc);
         dx = DpiScale(ldx, displayDPI);
         dy = DpiScale(ldy, displayDPI);
@@ -2135,7 +2133,9 @@ bool EngineMupdf::LoadFromStream(fz_stream* stm, const char* nameHint, PasswordU
     }
     fz_catch(ctx) {
         fz_report_error(ctx);
+        fz_drop_document(ctx, _doc);
         _doc = nullptr;
+        pdfdoc = nullptr;
     }
     if (!_doc) {
         return false;

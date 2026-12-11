@@ -40,6 +40,8 @@ FZ_DATA extern const char *fz_glyph_name_from_koi8u[256];
 FZ_DATA extern const char *fz_glyph_name_from_mac_expert[256];
 FZ_DATA extern const char *fz_glyph_name_from_mac_roman[256];
 FZ_DATA extern const char *fz_glyph_name_from_win_ansi[256];
+/* SumatraPDF: expose for the CP-1250 form-field appearance path (#5404) */
+FZ_DATA extern const char *fz_glyph_name_from_windows_1250[256];
 FZ_DATA extern const char *fz_glyph_name_from_windows_1252[256];
 
 FZ_DATA extern const unsigned short fz_unicode_from_iso8859_1[256];
@@ -160,6 +162,8 @@ typedef struct
 
 	unsigned int embed : 1;
 	unsigned int never_embed : 1;
+
+	unsigned int html_generic : 1; /* SumatraPDF: html default for a generic family (serif, sans-serif, monospace) */
 } fz_font_flags_t;
 
 /**
@@ -770,7 +774,7 @@ typedef enum
 } fz_ascdesc_source;
 
 #define FZ_MAX_TRUSTWORTHY_ASCENT 8
-#define FZ_MAX_TRUSTWORTHY_DESCENT -2
+#define FZ_MAX_TRUSTWORTHY_DESCENT -3
 
 struct fz_font
 {
@@ -793,6 +797,7 @@ struct fz_font
 	void *t3doc; /* a pdf_document for the callback */
 	void (*t3run)(fz_context *ctx, void *doc, void *resources, fz_buffer *contents, struct fz_device *dev, fz_matrix ctm, void *gstate, fz_default_colorspaces *default_cs, void *fill_gstate, void *stroke_gstate);
 	void (*t3freeres)(fz_context *ctx, void *doc, void *resources);
+	int t3loading; /* to detect recursive type3 fonts */
 
 	fz_rect bbox;	/* font bbox is used only for t3 fonts */
 

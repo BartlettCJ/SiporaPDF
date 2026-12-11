@@ -5,6 +5,7 @@ EXPORTS
 	minilisp_gc
 	fz_set_user_css
 	fz_set_use_document_css
+	fz_style_document
 	fz_urldecode
 	fz_open_document_with_stream
 	fz_authenticate_password

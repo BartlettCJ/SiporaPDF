@@ -435,6 +435,7 @@
     <ClInclude Include="..\ext\unarr\tar\tar.h" />
     <ClInclude Include="..\ext\unarr\zip\inflate.h" />
     <ClInclude Include="..\ext\unarr\zip\zip.h" />
+    <ClInclude Include="..\ext\zlib\zlib.h" />
     <ClInclude Include="..\src\utils\BaseUtil.h" />
     <ClInclude Include="..\src\utils\ByteOrderDecoder.h" />
     <ClInclude Include="..\src\utils\ByteWriter.h" />
@@ -493,23 +494,7 @@
     <ClCompile Include="..\ext\unarr\zip\parse-zip.c" />
     <ClCompile Include="..\ext\unarr\zip\uncompress-zip.c" />
     <ClCompile Include="..\ext\unarr\zip\zip.c" />
-    <ClCompile Include="..\ext\zlib\adler32.c" />
-    <ClCompile Include="..\ext\zlib\compress.c" />
-    <ClCompile Include="..\ext\zlib\crc32.c">
-      <ObjectFileName>$(IntDir)\crc321.obj</ObjectFileName>
-    </ClCompile>
-    <ClCompile Include="..\ext\zlib\deflate.c" />
-    <ClCompile Include="..\ext\zlib\gzclose.c" />
-    <ClCompile Include="..\ext\zlib\gzlib.c" />
-    <ClCompile Include="..\ext\zlib\gzread.c" />
-    <ClCompile Include="..\ext\zlib\gzwrite.c" />
-    <ClCompile Include="..\ext\zlib\inffast.c" />
-    <ClCompile Include="..\ext\zlib\inflate.c">
-      <ObjectFileName>$(IntDir)\inflate1.obj</ObjectFileName>
-    </ClCompile>
-    <ClCompile Include="..\ext\zlib\inftrees.c" />
-    <ClCompile Include="..\ext\zlib\trees.c" />
-    <ClCompile Include="..\ext\zlib\zutil.c" />
+    <ClCompile Include="..\ext\zlib\zlib.c" />
     <ClCompile Include="..\src\tools\MakeLzSA.cpp" />
     <ClCompile Include="..\src\utils\BaseUtil.cpp" />
     <ClCompile Include="..\src\utils\ByteOrderDecoder.cpp" />

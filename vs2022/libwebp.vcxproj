@@ -842,60 +842,16 @@
     </ProjectReference>
   </ItemDefinitionGroup>
   <ItemGroup>
-    <ClCompile Include="..\ext\libwebp\src\dec\alpha_dec.c" />
-    <ClCompile Include="..\ext\libwebp\src\dec\buffer_dec.c" />
-    <ClCompile Include="..\ext\libwebp\src\dec\frame_dec.c" />
-    <ClCompile Include="..\ext\libwebp\src\dec\idec_dec.c" />
-    <ClCompile Include="..\ext\libwebp\src\dec\io_dec.c" />
-    <ClCompile Include="..\ext\libwebp\src\dec\quant_dec.c" />
-    <ClCompile Include="..\ext\libwebp\src\dec\tree_dec.c" />
-    <ClCompile Include="..\ext\libwebp\src\dec\vp8_dec.c" />
-    <ClCompile Include="..\ext\libwebp\src\dec\vp8l_dec.c" />
-    <ClCompile Include="..\ext\libwebp\src\dec\webp_dec.c" />
-    <ClCompile Include="..\ext\libwebp\src\dsp\alpha_processing.c" />
-    <ClCompile Include="..\ext\libwebp\src\dsp\alpha_processing_neon.c" />
-    <ClCompile Include="..\ext\libwebp\src\dsp\alpha_processing_sse2.c" />
-    <ClCompile Include="..\ext\libwebp\src\dsp\alpha_processing_sse41.c" />
-    <ClCompile Include="..\ext\libwebp\src\dsp\cost.c" />
-    <ClCompile Include="..\ext\libwebp\src\dsp\cpu.c" />
-    <ClCompile Include="..\ext\libwebp\src\dsp\dec.c" />
-    <ClCompile Include="..\ext\libwebp\src\dsp\dec_clip_tables.c" />
-    <ClCompile Include="..\ext\libwebp\src\dsp\dec_neon.c" />
-    <ClCompile Include="..\ext\libwebp\src\dsp\dec_sse2.c" />
-    <ClCompile Include="..\ext\libwebp\src\dsp\dec_sse41.c" />
-    <ClCompile Include="..\ext\libwebp\src\dsp\filters.c" />
-    <ClCompile Include="..\ext\libwebp\src\dsp\filters_neon.c" />
-    <ClCompile Include="..\ext\libwebp\src\dsp\filters_sse2.c" />
-    <ClCompile Include="..\ext\libwebp\src\dsp\lossless.c" />
-    <ClCompile Include="..\ext\libwebp\src\dsp\lossless_neon.c" />
-    <ClCompile Include="..\ext\libwebp\src\dsp\lossless_sse2.c" />
-    <ClCompile Include="..\ext\libwebp\src\dsp\lossless_sse41.c" />
-    <ClCompile Include="..\ext\libwebp\src\dsp\rescaler.c" />
-    <ClCompile Include="..\ext\libwebp\src\dsp\rescaler_neon.c" />
-    <ClCompile Include="..\ext\libwebp\src\dsp\rescaler_sse2.c" />
-    <ClCompile Include="..\ext\libwebp\src\dsp\ssim.c" />
-    <ClCompile Include="..\ext\libwebp\src\dsp\ssim_sse2.c" />
-    <ClCompile Include="..\ext\libwebp\src\dsp\upsampling.c" />
-    <ClCompile Include="..\ext\libwebp\src\dsp\upsampling_neon.c" />
-    <ClCompile Include="..\ext\libwebp\src\dsp\upsampling_sse2.c" />
-    <ClCompile Include="..\ext\libwebp\src\dsp\upsampling_sse41.c" />
-    <ClCompile Include="..\ext\libwebp\src\dsp\yuv.c" />
-    <ClCompile Include="..\ext\libwebp\src\dsp\yuv_neon.c" />
-    <ClCompile Include="..\ext\libwebp\src\dsp\yuv_sse2.c" />
-    <ClCompile Include="..\ext\libwebp\src\dsp\yuv_sse41.c" />
-    <ClCompile Include="..\ext\libwebp\src\utils\bit_reader_utils.c" />
-    <ClCompile Include="..\ext\libwebp\src\utils\bit_writer_utils.c" />
-    <ClCompile Include="..\ext\libwebp\src\utils\color_cache_utils.c" />
-    <ClCompile Include="..\ext\libwebp\src\utils\filters_utils.c" />
-    <ClCompile Include="..\ext\libwebp\src\utils\huffman_encode_utils.c" />
-    <ClCompile Include="..\ext\libwebp\src\utils\huffman_utils.c" />
-    <ClCompile Include="..\ext\libwebp\src\utils\palette.c" />
-    <ClCompile Include="..\ext\libwebp\src\utils\quant_levels_dec_utils.c" />
-    <ClCompile Include="..\ext\libwebp\src\utils\quant_levels_utils.c" />
-    <ClCompile Include="..\ext\libwebp\src\utils\random_utils.c" />
-    <ClCompile Include="..\ext\libwebp\src\utils\rescaler_utils.c" />
-    <ClCompile Include="..\ext\libwebp\src\utils\thread_utils.c" />
-    <ClCompile Include="..\ext\libwebp\src\utils\utils.c" />
+    <ClInclude Include="..\ext\libwebp\webp\decode.h" />
+    <ClInclude Include="..\ext\libwebp\webp\demux.h" />
+    <ClInclude Include="..\ext\libwebp\webp\encode.h" />
+    <ClInclude Include="..\ext\libwebp\webp\format_constants.h" />
+    <ClInclude Include="..\ext\libwebp\webp\mux.h" />
+    <ClInclude Include="..\ext\libwebp\webp\mux_types.h" />
+    <ClInclude Include="..\ext\libwebp\webp\types.h" />
+  </ItemGroup>
+  <ItemGroup>
+    <ClCompile Include="..\ext\libwebp\libwebp.c" />
   </ItemGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
   <ImportGroup Label="ExtensionTargets">

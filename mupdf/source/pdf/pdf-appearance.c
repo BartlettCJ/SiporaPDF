@@ -1,4 +1,4 @@
-// Copyright (C) 2004-2025 Artifex Software, Inc.
+// Copyright (C) 2004-2026 Artifex Software, Inc.
 //
 // This file is part of MuPDF.
 //
@@ -21,6 +21,7 @@
 // CA 94129, USA, for further information.
 
 #include "mupdf/fitz.h"
+#include "../fitz/context-imp.h"
 #include "pdf-annot-imp.h"
 #include "mupdf/ucdn.h"
 
@@ -721,6 +722,11 @@ pdf_write_square_appearance(fz_context *ctx, pdf_annot *annot, fz_buffer *buf, f
 	lw = pdf_write_border_appearance(ctx, annot, buf);
 	sc = pdf_write_stroke_color_appearance(ctx, annot, buf);
 	ic = pdf_write_interior_fill_color_appearance(ctx, annot, buf);
+	/* Width 0 and no fill is a hairline in some rasterizers (pdf.js issue14164). */
+	if (lw <= 0)
+		sc = 0;
+	if (!sc && !ic)
+		return;
 	orect = pdf_dict_get_rect(ctx, annot->obj, PDF_NAME(Rect));
 	rd = pdf_annot_rect_diff(ctx, annot);
 
@@ -804,6 +810,11 @@ pdf_write_circle_appearance(fz_context *ctx, pdf_annot *annot, fz_buffer *buf, f
 	lw = pdf_write_border_appearance(ctx, annot, buf);
 	sc = pdf_write_stroke_color_appearance(ctx, annot, buf);
 	ic = pdf_write_interior_fill_color_appearance(ctx, annot, buf);
+	/* Width 0 and no fill is a hairline in some rasterizers (pdf.js issue14164). */
+	if (lw <= 0)
+		sc = 0;
+	if (!sc && !ic)
+		return;
 	orect = pdf_dict_get_rect(ctx, annot->obj, PDF_NAME(Rect));
 	rd = pdf_annot_rect_diff(ctx, annot);
 
@@ -1111,6 +1122,41 @@ extract_quad(fz_context *ctx, fz_point *quad, pdf_obj *obj, int i)
 	return sqrtf(dx * dx + dy * dy);
 }
 
+/* Acrobat order: ul, ur, ll, lr. Used when QuadPoints is missing. */
+static float
+extract_quad_from_rect(fz_point *quad, fz_rect r)
+{
+	quad[UL].x = r.x0; quad[UL].y = r.y1;
+	quad[UR].x = r.x1; quad[UR].y = r.y1;
+	quad[LL].x = r.x0; quad[LL].y = r.y0;
+	quad[LR].x = r.x1; quad[LR].y = r.y0;
+	return r.y1 - r.y0;
+}
+
+/* n is the QuadPoints array length, or 8 when falling back to a single /Rect. */
+static int
+markup_quad_len(fz_context *ctx, pdf_annot *annot, fz_rect annot_rect, int *from_rect)
+{
+	int n = pdf_array_len(ctx, pdf_dict_get(ctx, annot->obj, PDF_NAME(QuadPoints)));
+	*from_rect = 0;
+	if (n >= 8)
+		return n;
+	if (annot_rect.x1 > annot_rect.x0 && annot_rect.y1 > annot_rect.y0)
+	{
+		*from_rect = 1;
+		return 8;
+	}
+	return 0;
+}
+
+static float
+load_markup_quad(fz_context *ctx, fz_point *quad, pdf_obj *qp, int i, int from_rect, fz_rect annot_rect)
+{
+	if (from_rect)
+		return extract_quad_from_rect(quad, annot_rect);
+	return extract_quad(ctx, quad, qp, i);
+}
+
 static void
 union_quad(fz_rect *rect, const fz_point quad[4], float lw)
 {
@@ -1132,52 +1178,52 @@ static void
 pdf_write_highlight_appearance(fz_context *ctx, pdf_annot *annot, fz_buffer *buf, fz_rect *rect, pdf_obj **res)
 {
 	pdf_obj *qp;
+	fz_rect annot_rect = *rect;
 	fz_point quad[4], mquad[4], v;
 	float h, m, dx, dy, vn;
-	int i, n;
-
-	*rect = fz_empty_rect;
+	int i, n, from_rect;
 
 	pdf_write_opacity_blend_mode(ctx, annot, buf, res, FZ_BLEND_MULTIPLY);
-	pdf_write_fill_color_appearance(ctx, annot, buf);
+	if (!pdf_write_fill_color_appearance(ctx, annot, buf))
+		fz_append_string(ctx, buf, "1 1 0 rg\n"); /* Acrobat default yellow */
 
 	qp = pdf_dict_get(ctx, annot->obj, PDF_NAME(QuadPoints));
-	n = pdf_array_len(ctx, qp);
-	if (n > 0)
+	n = markup_quad_len(ctx, annot, annot_rect, &from_rect);
+	*rect = fz_empty_rect;
+	for (i = 0; i < n; i += 8)
 	{
-		for (i = 0; i < n; i += 8)
-		{
-			h = extract_quad(ctx, quad, qp, i);
-			m = h / 4.2425f; /* magic number that matches adobe's appearance */
-			dx = quad[LR].x - quad[LL].x;
-			dy = quad[LR].y - quad[LL].y;
-			vn = sqrtf(dx * dx + dy * dy);
-			v = fz_make_point(dx * m / vn, dy * m / vn);
+		h = load_markup_quad(ctx, quad, qp, i, from_rect, annot_rect);
+		m = h / 4.2425f; /* magic number that matches adobe's appearance */
+		dx = quad[LR].x - quad[LL].x;
+		dy = quad[LR].y - quad[LL].y;
+		vn = sqrtf(dx * dx + dy * dy);
+		if (vn == 0)
+			continue;
+		v = fz_make_point(dx * m / vn, dy * m / vn);
 
-			mquad[LL].x = quad[LL].x - v.x - v.y;
-			mquad[LL].y = quad[LL].y - v.y + v.x;
-			mquad[UL].x = quad[UL].x - v.x + v.y;
-			mquad[UL].y = quad[UL].y - v.y - v.x;
-			mquad[LR].x = quad[LR].x + v.x - v.y;
-			mquad[LR].y = quad[LR].y + v.y + v.x;
-			mquad[UR].x = quad[UR].x + v.x + v.y;
-			mquad[UR].y = quad[UR].y + v.y - v.x;
+		mquad[LL].x = quad[LL].x - v.x - v.y;
+		mquad[LL].y = quad[LL].y - v.y + v.x;
+		mquad[UL].x = quad[UL].x - v.x + v.y;
+		mquad[UL].y = quad[UL].y - v.y - v.x;
+		mquad[LR].x = quad[LR].x + v.x - v.y;
+		mquad[LR].y = quad[LR].y + v.y + v.x;
+		mquad[UR].x = quad[UR].x + v.x + v.y;
+		mquad[UR].y = quad[UR].y + v.y - v.x;
 
-			fz_append_printf(ctx, buf, "%g %g m\n", quad[LL].x, quad[LL].y);
-			fz_append_printf(ctx, buf, "%g %g %g %g %g %g c\n",
-				mquad[LL].x, mquad[LL].y,
-				mquad[UL].x, mquad[UL].y,
-				quad[UL].x, quad[UL].y);
-			fz_append_printf(ctx, buf, "%g %g l\n", quad[UR].x, quad[UR].y);
-			fz_append_printf(ctx, buf, "%g %g %g %g %g %g c\n",
-				mquad[UR].x, mquad[UR].y,
-				mquad[LR].x, mquad[LR].y,
-				quad[LR].x, quad[LR].y);
-			fz_append_printf(ctx, buf, "f\n");
+		fz_append_printf(ctx, buf, "%g %g m\n", quad[LL].x, quad[LL].y);
+		fz_append_printf(ctx, buf, "%g %g %g %g %g %g c\n",
+			mquad[LL].x, mquad[LL].y,
+			mquad[UL].x, mquad[UL].y,
+			quad[UL].x, quad[UL].y);
+		fz_append_printf(ctx, buf, "%g %g l\n", quad[UR].x, quad[UR].y);
+		fz_append_printf(ctx, buf, "%g %g %g %g %g %g c\n",
+			mquad[UR].x, mquad[UR].y,
+			mquad[LR].x, mquad[LR].y,
+			quad[LR].x, quad[LR].y);
+		fz_append_printf(ctx, buf, "f\n");
 
-			union_quad(rect, quad, h/16);
-			union_quad(rect, mquad, 0);
-		}
+		union_quad(rect, quad, h/16);
+		union_quad(rect, mquad, 0);
 	}
 }
 
@@ -1185,35 +1231,32 @@ static void
 pdf_write_underline_appearance(fz_context *ctx, pdf_annot *annot, fz_buffer *buf, fz_rect *rect, pdf_obj **res)
 {
 	fz_point quad[4], a, b;
+	fz_rect annot_rect = *rect;
 	float h;
 	pdf_obj *qp;
-	int i, n;
-
-	*rect = fz_empty_rect;
+	int i, n, from_rect;
 
 	pdf_write_opacity(ctx, annot, buf, res);
 	pdf_write_stroke_color_appearance(ctx, annot, buf);
 
 	qp = pdf_dict_get(ctx, annot->obj, PDF_NAME(QuadPoints));
-	n = pdf_array_len(ctx, qp);
-	if (n > 0)
+	n = markup_quad_len(ctx, annot, annot_rect, &from_rect);
+	*rect = fz_empty_rect;
+	for (i = 0; i < n; i += 8)
 	{
-		for (i = 0; i < n; i += 8)
-		{
-			/* Acrobat draws the line at 1/7 of the box width from the bottom
-			 * of the box and 1/16 thick of the box width. */
+		/* Acrobat draws the line at 1/7 of the box width from the bottom
+		 * of the box and 1/16 thick of the box width. */
 
-			h = extract_quad(ctx, quad, qp, i);
-			a = lerp_point(quad[LL], quad[UL], 1/7.0f);
-			b = lerp_point(quad[LR], quad[UR], 1/7.0f);
+		h = load_markup_quad(ctx, quad, qp, i, from_rect, annot_rect);
+		a = lerp_point(quad[LL], quad[UL], 1/7.0f);
+		b = lerp_point(quad[LR], quad[UR], 1/7.0f);
 
-			fz_append_printf(ctx, buf, "%g w\n", h/16);
-			fz_append_printf(ctx, buf, "%g %g m\n", a.x, a.y);
-			fz_append_printf(ctx, buf, "%g %g l\n", b.x, b.y);
-			fz_append_printf(ctx, buf, "S\n");
+		fz_append_printf(ctx, buf, "%g w\n", h/16);
+		fz_append_printf(ctx, buf, "%g %g m\n", a.x, a.y);
+		fz_append_printf(ctx, buf, "%g %g l\n", b.x, b.y);
+		fz_append_printf(ctx, buf, "S\n");
 
-			union_quad(rect, quad, h/16);
-		}
+		union_quad(rect, quad, h/16);
 	}
 }
 
@@ -1221,34 +1264,32 @@ static void
 pdf_write_strike_out_appearance(fz_context *ctx, pdf_annot *annot, fz_buffer *buf, fz_rect *rect, pdf_obj **res)
 {
 	fz_point quad[4], a, b;
+	fz_rect annot_rect = *rect;
 	float h;
 	pdf_obj *qp;
-	int i, n;
+	int i, n, from_rect;
 
 	pdf_write_opacity(ctx, annot, buf, res);
 	pdf_write_stroke_color_appearance(ctx, annot, buf);
 
 	qp = pdf_dict_get(ctx, annot->obj, PDF_NAME(QuadPoints));
-	n = pdf_array_len(ctx, qp);
-	if (n > 0)
+	n = markup_quad_len(ctx, annot, annot_rect, &from_rect);
+	*rect = fz_empty_rect;
+	for (i = 0; i < n; i += 8)
 	{
-		*rect = fz_empty_rect;
-		for (i = 0; i < n; i += 8)
-		{
-			/* Acrobat draws the line at 3/7 of the box width from the bottom
-			 * of the box and 1/16 thick of the box width. */
+		/* Acrobat draws the line at 3/7 of the box width from the bottom
+		 * of the box and 1/16 thick of the box width. */
 
-			h = extract_quad(ctx, quad, qp, i);
-			a = lerp_point(quad[LL], quad[UL], 3/7.0f);
-			b = lerp_point(quad[LR], quad[UR], 3/7.0f);
+		h = load_markup_quad(ctx, quad, qp, i, from_rect, annot_rect);
+		a = lerp_point(quad[LL], quad[UL], 3/7.0f);
+		b = lerp_point(quad[LR], quad[UR], 3/7.0f);
 
-			fz_append_printf(ctx, buf, "%g w\n", h/16);
-			fz_append_printf(ctx, buf, "%g %g m\n", a.x, a.y);
-			fz_append_printf(ctx, buf, "%g %g l\n", b.x, b.y);
-			fz_append_printf(ctx, buf, "S\n");
+		fz_append_printf(ctx, buf, "%g w\n", h/16);
+		fz_append_printf(ctx, buf, "%g %g m\n", a.x, a.y);
+		fz_append_printf(ctx, buf, "%g %g l\n", b.x, b.y);
+		fz_append_printf(ctx, buf, "S\n");
 
-			union_quad(rect, quad, h/16);
-		}
+		union_quad(rect, quad, h/16);
 	}
 }
 
@@ -1256,47 +1297,48 @@ static void
 pdf_write_squiggly_appearance(fz_context *ctx, pdf_annot *annot, fz_buffer *buf, fz_rect *rect, pdf_obj **res)
 {
 	fz_point quad[4], a, b, c, v;
+	fz_rect annot_rect = *rect;
 	float h, x, w;
 	pdf_obj *qp;
-	int i, n;
-
-	*rect = fz_empty_rect;
+	int i, n, from_rect;
 
 	pdf_write_opacity(ctx, annot, buf, res);
 	pdf_write_stroke_color_appearance(ctx, annot, buf);
 
 	qp = pdf_dict_get(ctx, annot->obj, PDF_NAME(QuadPoints));
-	n = pdf_array_len(ctx, qp);
-	if (n > 0)
+	n = markup_quad_len(ctx, annot, annot_rect, &from_rect);
+	*rect = fz_empty_rect;
+	for (i = 0; i < n; i += 8)
 	{
-		for (i = 0; i < n; i += 8)
+		int up = 1;
+		h = load_markup_quad(ctx, quad, qp, i, from_rect, annot_rect);
+		v = fz_make_point(quad[LR].x - quad[LL].x, quad[LR].y - quad[LL].y);
+		w = sqrtf(v.x * v.x + v.y * v.y);
+		if (w == 0)
+			continue;
+		x = 0;
+
+		fz_append_printf(ctx, buf, "%g w\n", h/16);
+		fz_append_printf(ctx, buf, "%g %g m\n", quad[LL].x, quad[LL].y);
+		while (x < w)
 		{
-			int up = 1;
-			h = extract_quad(ctx, quad, qp, i);
-			v = fz_make_point(quad[LR].x - quad[LL].x, quad[LR].y - quad[LL].y);
-			w = sqrtf(v.x * v.x + v.y * v.y);
-			x = 0;
-
-			fz_append_printf(ctx, buf, "%g w\n", h/16);
-			fz_append_printf(ctx, buf, "%g %g m\n", quad[LL].x, quad[LL].y);
-			while (x < w)
+			x += h/7;
+			if (h == 0)
+				break;
+			a = lerp_point(quad[LL], quad[LR], x/w);
+			if (up)
 			{
-				x += h/7;
-				a = lerp_point(quad[LL], quad[LR], x/w);
-				if (up)
-				{
-					b = lerp_point(quad[UL], quad[UR], x/w);
-					c = lerp_point(a, b, 1/7.0f);
-					fz_append_printf(ctx, buf, "%g %g l\n", c.x, c.y);
-				}
-				else
-					fz_append_printf(ctx, buf, "%g %g l\n", a.x, a.y);
-				up = !up;
+				b = lerp_point(quad[UL], quad[UR], x/w);
+				c = lerp_point(a, b, 1/7.0f);
+				fz_append_printf(ctx, buf, "%g %g l\n", c.x, c.y);
 			}
-			fz_append_printf(ctx, buf, "S\n");
-
-			union_quad(rect, quad, h/16);
+			else
+				fz_append_printf(ctx, buf, "%g %g l\n", a.x, a.y);
+			up = !up;
 		}
+		fz_append_printf(ctx, buf, "S\n");
+
+		union_quad(rect, quad, h/16);
 	}
 }
 
@@ -1592,6 +1634,7 @@ add_required_fonts(fz_context *ctx, pdf_document *doc, pdf_obj *res_font,
 	char buf[40];
 
 	int add_latin = 0;
+	int add_latin2 = 0; /* SumatraPDF: CP-1250 fallback font, #5404 */
 	int add_greek = 0;
 	int add_cyrillic = 0;
 	int add_korean = 0;
@@ -1610,7 +1653,13 @@ add_required_fonts(fz_context *ctx, pdf_document *doc, pdf_obj *res_font,
 		default: add_latin = 1; /* for fallback bullet character */ break;
 		case UCDN_SCRIPT_COMMON: break;
 		case UCDN_SCRIPT_INHERITED: break;
-		case UCDN_SCRIPT_LATIN: add_latin = 1; break;
+		case UCDN_SCRIPT_LATIN:
+			/* SumatraPDF: route CP-1250-only letters to the LATIN2 font (#5404) */
+			if (fz_windows_1252_from_unicode(c) < 0 && fz_windows_1250_from_unicode(c) >= 0)
+				add_latin2 = 1;
+			else
+				add_latin = 1;
+			break;
 		case UCDN_SCRIPT_GREEK: add_greek = 1; break;
 		case UCDN_SCRIPT_CYRILLIC: add_cyrillic = 1; break;
 		case UCDN_SCRIPT_HANGUL: add_korean = 1; break;
@@ -1619,6 +1668,14 @@ add_required_fonts(fz_context *ctx, pdf_document *doc, pdf_obj *res_font,
 		case UCDN_SCRIPT_BOPOMOFO: add_bopomofo = 1; break;
 		case UCDN_SCRIPT_HAN: add_han = 1; break;
 		}
+
+		// halfwidth and fullwidth forms
+		if (c >= 0xff01 && c <= 0xffee)
+			add_han = 1;
+
+		// cjk symbols and punctuation
+		if (c >= 0x3000 && c <= 0x303f)
+			add_han = 1;
 	}
 
 	if (add_han)
@@ -1650,6 +1707,14 @@ add_required_fonts(fz_context *ctx, pdf_document *doc, pdf_obj *res_font,
 		if (!pdf_dict_gets(ctx, res_font, fontname))
 			pdf_dict_puts_drop(ctx, res_font, fontname,
 				pdf_add_simple_font(ctx, doc, font, PDF_SIMPLE_ENCODING_LATIN));
+	}
+	/* SumatraPDF: "<font>CE" is the CP-1250 sibling of the Latin font (#5404) */
+	if (add_latin2)
+	{
+		fz_snprintf(buf, sizeof buf, "%sCE", fontname);
+		if (!pdf_dict_gets(ctx, res_font, buf))
+			pdf_dict_puts_drop(ctx, res_font, buf,
+				pdf_add_simple_font(ctx, doc, font, PDF_SIMPLE_ENCODING_LATIN2));
 	}
 	if (add_greek)
 	{
@@ -1711,7 +1776,8 @@ static int find_initial_script(const char *text)
 	return script;
 }
 
-enum { ENC_LATIN = 1, ENC_GREEK, ENC_CYRILLIC, ENC_KOREAN, ENC_JAPANESE, ENC_HANT, ENC_HANS };
+/* SumatraPDF: ENC_LATIN2 (CP-1250 Central European Latin) added for #5404 */
+enum { ENC_LATIN = 1, ENC_LATIN2, ENC_GREEK, ENC_CYRILLIC, ENC_KOREAN, ENC_JAPANESE, ENC_HANT, ENC_HANS };
 
 struct text_walk_state
 {
@@ -1745,6 +1811,15 @@ static int next_text_walk(fz_context *ctx, struct text_walk_state *state)
 
 	state->n = fz_chartorune(&state->u, state->text);
 	script = ucdn_get_script(state->u);
+
+	// halfwidth and fullwidth forms
+	if (state->u >= 0xff01 && state->u <= 0xffee)
+		script = UCDN_SCRIPT_HAN;
+
+	// cjk symbols and punctuation
+	if (state->u >= 0x3000 && state->u <= 0x303f)
+		script = UCDN_SCRIPT_HAN;
+
 	if (script == UCDN_SCRIPT_COMMON || script == UCDN_SCRIPT_INHERITED)
 		script = state->last_script;
 	state->last_script = script;
@@ -1756,8 +1831,21 @@ static int next_text_walk(fz_context *ctx, struct text_walk_state *state)
 		state->c = REPLACEMENT;
 		break;
 	case UCDN_SCRIPT_LATIN:
-		state->enc = ENC_LATIN;
 		state->c = fz_windows_1252_from_unicode(state->u);
+		/* SumatraPDF: Central European Latin letters (Č, Ň, Ď, Ľ, ...) are not
+		 * in WinAnsi; fall back to a CP-1250 encoded font instead of dropping
+		 * the character (REPLACEMENT) (#5404) */
+		if (state->c < 0)
+		{
+			int c2 = fz_windows_1250_from_unicode(state->u);
+			if (c2 >= 0)
+			{
+				state->enc = ENC_LATIN2;
+				state->c = c2;
+				break;
+			}
+		}
+		state->enc = ENC_LATIN;
 		break;
 	case UCDN_SCRIPT_GREEK:
 		state->enc = ENC_GREEK;
@@ -1875,6 +1963,7 @@ write_string(fz_context *ctx, fz_buffer *buf,
 			switch (state.enc)
 			{
 			case ENC_LATIN: fz_append_printf(ctx, buf, "/%s %g Tf\n", fontname, size); break;
+			case ENC_LATIN2: fz_append_printf(ctx, buf, "/%sCE %g Tf\n", fontname, size); break; /* SumatraPDF: #5404 */
 			case ENC_GREEK: fz_append_printf(ctx, buf, "/%sGRK %g Tf\n", fontname, size); break;
 			case ENC_CYRILLIC: fz_append_printf(ctx, buf, "/%sCYR %g Tf\n", fontname, size); break;
 			case ENC_KOREAN: fz_append_printf(ctx, buf, "/Batang %g Tf\n", size); break;
@@ -1937,6 +2026,8 @@ write_string_with_quadding(fz_context *ctx, fz_buffer *buf,
 				write_string(ctx, buf, lang, font, fontname, size, a, b-1);
 			else
 				write_string(ctx, buf, lang, font, fontname, size, a, b);
+			if (b[-1] == '\r' && b[0] == '\n')
+				++b;
 			a = b;
 			px = x;
 		}
@@ -1964,6 +2055,7 @@ write_comb_string(fz_context *ctx, fz_buffer *buf,
 			switch (state.enc)
 			{
 			case ENC_LATIN: fz_append_printf(ctx, buf, "/%s %g Tf\n", fontname, size); break;
+			case ENC_LATIN2: fz_append_printf(ctx, buf, "/%sCE %g Tf\n", fontname, size); break; /* SumatraPDF: #5404 */
 			case ENC_GREEK: fz_append_printf(ctx, buf, "/%sGRK %g Tf\n", fontname, size); break;
 			case ENC_CYRILLIC: fz_append_printf(ctx, buf, "/%sCYR %g Tf\n", fontname, size); break;
 			case ENC_KOREAN: fz_append_printf(ctx, buf, "/Batang %g Tf\n", size); break;
@@ -2074,6 +2166,8 @@ layout_string_with_quadding(fz_context *ctx, fz_layout_block *out,
 				layout_string(ctx, out, lang, font, size, xorig+x, y, a, b);
 				add_line_at_end = 0;
 			}
+			if (b[-1] == '\r' && b[0] == '\n')
+				++b;
 			a = b;
 			y -= lineheight;
 		}
@@ -2119,7 +2213,8 @@ write_variable_text(fz_context *ctx, pdf_annot *annot, fz_buffer *buf, pdf_obj *
 				size = 12;
 			else
 			{
-				size = w / measure_string(ctx, lang, font, text);
+				float ms = measure_string(ctx, lang, font, text);
+				size = ms ? w / ms : 12;
 				if (size > h)
 					size = h;
 			}
@@ -2190,7 +2285,8 @@ layout_variable_text(fz_context *ctx, fz_layout_block *out,
 				size = 12;
 			else
 			{
-				size = w / measure_string(ctx, lang, font, text);
+				float ms = measure_string(ctx, lang, font, text);
+				size = ms ? w / ms : 12;
 				if (size > h)
 					size = h;
 			}
@@ -2242,6 +2338,30 @@ layout_variable_text(fz_context *ctx, fz_layout_block *out,
 }
 
 #if FZ_ENABLE_HTML_ENGINE
+/* SumatraPDF: how far down to draw the text so it sits in the middle or at the
+ * bottom of the box: the vertical-align of /DS, which SumatraPDF writes for a
+ * text box's Vertical Alignment (the HTML layout doesn't apply it to a block).
+ * `filled` is the story's used area, `bottom` the box's bottom edge */
+static float
+rich_valign_offset(const char *ds, fz_rect filled, float bottom)
+{
+	const char *v = ds ? strstr(ds, "vertical-align") : NULL;
+	float room;
+	if (!v || fz_is_empty_rect(filled))
+		return 0;
+	v += strlen("vertical-align");
+	while (*v == ' ' || *v == ':')
+		v++;
+	room = bottom - filled.y1;
+	if (room <= 0)
+		return 0;
+	if (!strncmp(v, "middle", 6))
+		return room / 2;
+	if (!strncmp(v, "bottom", 6))
+		return room;
+	return 0;
+}
+
 static void
 write_rich_content(fz_context *ctx, pdf_annot *annot, fz_buffer *buf, pdf_obj **res, const char *rc, const char *ds, float size, float w, float h, float b, int multiline)
 {
@@ -2253,12 +2373,13 @@ write_rich_content(fz_context *ctx, pdf_annot *annot, fz_buffer *buf, pdf_obj **
 	 * We know a clipping rectangle will have been set to the proper rectangle
 	 * so we can allow text to flow out the bottom of the rectangle rather than
 	 * just missing it out. This matches adobe. */
-	fz_rect content_box = fz_make_rect(b, b, w - b*2, h + size * 2);
+	fz_rect content_box = fz_make_rect(b, b, w - b, h + size * 2);
 
 	fz_buffer *inbuf = fz_new_buffer_from_copied_data(ctx, (const unsigned char *)rc, strlen(rc)+1);
 	fz_story *story = NULL;
 	fz_device *dev = NULL;
 	fz_buffer *buf2 = NULL;
+	fz_rect filled = fz_empty_rect;
 	const char *default_css = "@page{margin:0} body{margin:0;line-height:1.2;white-space:pre-wrap;} p{margin:0}";
 	char *css = NULL;
 
@@ -2272,9 +2393,8 @@ write_rich_content(fz_context *ctx, pdf_annot *annot, fz_buffer *buf, pdf_obj **
 	// this matches the math in write_variable_text.
 	if (!multiline)
 	{
-		float ty = ((h - b * 2) - size) / 2;
-		content_box.y0 = h - b - 0.8f * size + ty;
-		content_box.y1 = content_box.y0 + size * 2;
+		float gap = (h - b*2 - size) / 2;
+		content_box = fz_make_rect(b, b + gap, w - b, h + gap + size * 2);
 	}
 
 	fz_try(ctx)
@@ -2283,8 +2403,8 @@ write_rich_content(fz_context *ctx, pdf_annot *annot, fz_buffer *buf, pdf_obj **
 			css = fz_asprintf(ctx, "%s body{%s}", default_css, ds);
 		story = fz_new_story(ctx, inbuf, css ? css : default_css, size, NULL);
 		dev = pdf_page_write(ctx, annot->page->doc, border_box, res, &buf2);
-		fz_place_story(ctx, story, content_box, NULL);
-		fz_draw_story(ctx, story, dev, fz_identity);
+		fz_place_story(ctx, story, content_box, &filled);
+		fz_draw_story(ctx, story, dev, fz_translate(0, rich_valign_offset(ds, filled, h - b)));
 		fz_close_device(ctx, dev);
 
 		fz_append_buffer(ctx, buf, buf2);
@@ -2304,85 +2424,188 @@ write_rich_content(fz_context *ctx, pdf_annot *annot, fz_buffer *buf, pdf_obj **
 
 #if FZ_ENABLE_HTML_ENGINE
 
+/* SumatraPDF: each line of plain text becomes its own <p dir="auto">, so a
+ * Persian or Hebrew line gets a right-to-left base direction (and its
+ * text-align:left becomes the start of the line, i.e. right) while a Latin
+ * line stays left-to-right. As one left-to-right block, a Persian sentence
+ * with a Latin word in it came out in the wrong order and left-aligned. An
+ * empty line keeps its height with a no-break space. */
 static char *
 escape_text(fz_context *ctx, const char *s)
 {
-	size_t len = 1;
-	char c;
+	static const char p_open[] = "<p dir=\"auto\">";
+	static const char p_close[] = "</p>";
+	static const char nbsp[] = "&#160;";
+	size_t len = 1 + sizeof p_open + sizeof p_close + sizeof nbsp;
 	const char *s2;
 	char *d, *d2;
+	char c;
+	int empty = 1;
 
 	for (s2 = s; (c = *s2++) != 0; len++)
 	{
-		if (c == '<')
-			len += 3; /* &lt; */
-		else if (c == '>')
-			len += 3; /* &gt; */
+		if (c == '<' || c == '>')
+			len += 3; /* &lt; &gt; */
 		else if (c == '&')
 			len += 4; /* &amp; */
+		else if (c == '\n' || c == '\r')
+			len += sizeof p_close + sizeof p_open + sizeof nbsp;
 	}
 
 	d = d2 = fz_malloc(ctx, len);
 
+#define APPEND(str) (memcpy(d, str, sizeof str - 1), d += sizeof str - 1)
+	APPEND(p_open);
 	for (s2 = s; (c = *s2++) != 0; )
 	{
+		if (c == '\r' || c == '\n')
+		{
+			if (c == '\r' && *s2 == '\n')
+				s2++;
+			if (empty)
+				APPEND(nbsp);
+			APPEND(p_close);
+			APPEND(p_open);
+			empty = 1;
+			continue;
+		}
+		empty = 0;
 		if (c == '<')
-		{
-			*d++ = '&';
-			*d++ = 'l';
-			*d++ = 't';
-			*d++ = ';';
-		}
+			APPEND("&lt;");
 		else if (c == '>')
-		{
-			*d++ = '&';
-			*d++ = 'g';
-			*d++ = 't';
-			*d++ = ';';
-		}
+			APPEND("&gt;");
 		else if (c == '&')
-		{
-			*d++ = '&';
-			*d++ = 'a';
-			*d++ = 'm';
-			*d++ = 'p';
-			*d++ = ';';
-		}
+			APPEND("&amp;");
 		else
 			*d++ = c;
 	}
+	if (empty)
+		APPEND(nbsp);
+	APPEND(p_close);
+#undef APPEND
 	*d++ = 0;
 
 	return d2;
 }
 
-int text_needs_rich_layout(fz_context *ctx, const char *s)
+/* SumatraPDF: the width of rich text laid out on one line, by advance widths,
+ * so an auto-size single-line field can shrink it to fit */
+static float
+measure_rich_line(fz_context *ctx, const char *rc, const char *ds, float size)
 {
-	int c, script;
-	while (*s)
+	fz_rect frame = { 0, 0, 100000, 1000 };
+	fz_buffer *inbuf = fz_new_buffer_from_copied_data(ctx, (const unsigned char *)rc, strlen(rc)+1);
+	fz_story *story = NULL;
+	fz_display_list *list = NULL;
+	fz_device *dev = NULL;
+	fz_stext_page *stext = NULL;
+	char *css = NULL;
+	float x0 = 1e9f, x1 = -1e9f;
+	fz_stext_options opts = { 0 };
+	fz_stext_block *blk;
+	fz_stext_line *line;
+	fz_stext_char *ch;
+
+	fz_var(story);
+	fz_var(list);
+	fz_var(dev);
+	fz_var(stext);
+	fz_var(css);
+
+	fz_try(ctx)
 	{
-		s += fz_chartorune(&c, s);
+		css = fz_asprintf(ctx, "@page{margin:0} body{margin:0} p{margin:0} body{%s} body{white-space:pre}", ds);
+		story = fz_new_story(ctx, inbuf, css, size, NULL);
+		fz_place_story(ctx, story, frame, NULL);
+		list = fz_new_display_list(ctx, frame);
+		dev = fz_new_list_device(ctx, list);
+		fz_draw_story(ctx, story, dev, fz_identity);
+		fz_close_device(ctx, dev);
+		stext = fz_new_stext_page_from_display_list(ctx, list, &opts);
+		for (blk = stext->first_block; blk; blk = blk->next)
+		{
+			if (blk->type != FZ_STEXT_BLOCK_TEXT)
+				continue;
+			for (line = blk->u.t.first_line; line; line = line->next)
+				for (ch = line->first_char; ch; ch = ch->next)
+				{
+					x0 = fz_min(x0, fz_min(ch->quad.ll.x, ch->quad.ul.x));
+					x1 = fz_max(x1, fz_max(ch->quad.lr.x, ch->quad.ur.x));
+				}
+		}
+	}
+	fz_always(ctx)
+	{
+		fz_drop_stext_page(ctx, stext);
+		fz_drop_device(ctx, dev);
+		fz_drop_display_list(ctx, list);
+		fz_drop_story(ctx, story);
+		fz_drop_buffer(ctx, inbuf);
+		fz_free(ctx, css);
+	}
+	fz_catch(ctx)
+		fz_rethrow(ctx);
+	return x1 > x0 ? x1 - x0 : 0;
+}
 
-		// base 14 fonts
-		if (fz_windows_1252_from_unicode(c) > 0)
-			continue;
-		if (fz_iso8859_7_from_unicode(c) > 0)
-			continue;
-		if (fz_koi8u_from_unicode(c) > 0)
-			continue;
+/* SumatraPDF: whether the simple writer can't draw text, so it needs the rich
+ * (HTML) layout. It accepted a character any 8-bit encoding had, but the
+ * writer picks the encoding by script, and a neutral character takes the
+ * script before it: "x ≈ 5" ('≈' only in KOI8) and "Привет ™" ('™' only in
+ * cp1252) came out with replacement characters. Now each character is checked
+ * against the encoding next_text_walk() picks for it. (Idea from Vira
+ * Reader's mupdf-appearance-cjk.patch.) */
+static int text_needs_rich_layout(fz_context *ctx, const char *s, fz_text_language lang)
+{
+	struct text_walk_state state;
+	init_text_walk(ctx, &state, lang, NULL, s, NULL);
+	while (next_text_walk(ctx, &state))
+	{
+		int c = state.u, encoded;
+		const char *cmap_name;
 
-		// cjk fonts
-		script = ucdn_get_script(c);
-		if (
-			script == UCDN_SCRIPT_HANGUL ||
-			script == UCDN_SCRIPT_HIRAGANA ||
-			script == UCDN_SCRIPT_KATAKANA ||
-			script == UCDN_SCRIPT_BOPOMOFO ||
-			script == UCDN_SCRIPT_HAN
-		)
-			continue;
+		/* the simple writer writes BMP code points, not surrogate pairs */
+		if (c > 0xffff)
+			return 1;
 
-		return 1;
+		if (state.enc < ENC_KOREAN)
+		{
+			switch (state.enc)
+			{
+			case ENC_LATIN: encoded = fz_windows_1252_from_unicode(c); break;
+			/* Central European Latin (Č, Ň, ...) (#5404) */
+			case ENC_LATIN2: encoded = fz_windows_1250_from_unicode(c); break;
+			case ENC_GREEK: encoded = fz_iso8859_7_from_unicode(c); break;
+			case ENC_CYRILLIC: encoded = fz_koi8u_from_unicode(c); break;
+			default: return 1;
+			}
+			/* next_text_walk() swaps an unencodable character for REPLACEMENT */
+			if (encoded < 0 || state.c != encoded)
+				return 1;
+			continue;
+		}
+
+		/* a neutral character after CJK text takes the CJK font: one that
+		 * isn't CJK punctuation or in any 8-bit encoding needs the rich path */
+		if (ucdn_get_script(c) == UCDN_SCRIPT_COMMON || ucdn_get_script(c) == UCDN_SCRIPT_INHERITED)
+		{
+			if (!(c >= 0xff01 && c <= 0xffee) && !(c >= 0x3000 && c <= 0x303f) &&
+				fz_windows_1252_from_unicode(c) < 0 && fz_iso8859_7_from_unicode(c) < 0 &&
+				fz_koi8u_from_unicode(c) < 0)
+				return 1;
+		}
+
+		/* the CJK font of the writer's encoding must have the character */
+		switch (state.enc)
+		{
+		case ENC_KOREAN: cmap_name = "UniKS-UTF16-H"; break;
+		case ENC_JAPANESE: cmap_name = "UniJIS-UTF16-H"; break;
+		case ENC_HANT: cmap_name = "UniCNS-UTF16-H"; break;
+		case ENC_HANS: cmap_name = "UniGB-UTF16-H"; break;
+		default: return 1;
+		}
+		if (pdf_lookup_cmap(pdf_load_system_cmap(ctx, cmap_name), c) < 0)
+			return 1;
 	}
 	return 0;
 }
@@ -2540,6 +2763,10 @@ pdf_write_free_text_appearance(fz_context *ctx, pdf_annot *annot, fz_buffer *buf
 	lang = pdf_annot_language(ctx, annot);
 	rd = pdf_annot_rect_diff(ctx, annot);
 
+	/* FreeText is always multi-line so default size to 12pts if it is zero. */
+	if (size <= 0)
+		size = 12;
+
 	/* /Rotate is an undocumented annotation property supported by Adobe.
 	 * When Rotate is used, neither the box, nor the arrow move at all.
 	 * Only the position of the text moves within the box. Thus we don't
@@ -2635,7 +2862,7 @@ pdf_write_free_text_appearance(fz_context *ctx, pdf_annot *annot, fz_buffer *buf
 #if FZ_ENABLE_HTML_ENGINE
 	ds = pdf_dict_get_text_string_opt(ctx, annot->obj, PDF_NAME(DS));
 	rc = pdf_dict_get_text_string_opt(ctx, annot->obj, PDF_NAME(RC));
-	if (!rc && (ds || text_needs_rich_layout(ctx, text)))
+	if (!rc && (ds || text_needs_rich_layout(ctx, text, lang)))
 	{
 		rc = free_rc = escape_text(ctx, text);
 		if (!ds)
@@ -2722,11 +2949,16 @@ pdf_write_tx_widget_appearance(fz_context *ctx, pdf_annot *annot, fz_buffer *buf
 #if FZ_ENABLE_HTML_ENGINE
 	ds = pdf_dict_get_text_string_opt(ctx, annot->obj, PDF_NAME(DS));
 	rc = pdf_dict_get_text_string_opt(ctx, annot->obj, PDF_NAME(RV));
-	if (!rc && (ds || text_needs_rich_layout(ctx, text)))
+	if (!rc && (ds || text_needs_rich_layout(ctx, text, lang)))
 	{
 		rc = free_rc = escape_text(ctx, text);
 		if (!ds)
 		{
+			/* SumatraPDF: an auto-size single-line field shrinks the text to fit,
+			 * as write_variable_text does; it wrapped and the rest was cut off */
+			int fit = size <= 0 && !(ff & PDF_TX_FIELD_IS_MULTILINE);
+			if (size <= 0)
+				size = (ff & PDF_TX_FIELD_IS_MULTILINE) ? 12 : h - b*2;
 			fz_snprintf(ds_buf, sizeof ds_buf,
 				"font-family:%s;font-size:%gpt;color:#%06x;text-align:%s",
 				full_font_name(&font),
@@ -2734,6 +2966,24 @@ pdf_write_tx_widget_appearance(fz_context *ctx, pdf_annot *annot, fz_buffer *buf
 				hex_from_color(ctx, n, color),
 				(q == 0 ? "left" : q == 1 ? "center" : "right")
 			);
+			if (fit)
+			{
+				/* write_rich_content pads by b*2 on each side; a little to
+				 * spare, or the layout's own sums can wrap a line that fits */
+				float room = (w - b * 4) * 0.98f;
+				float tw = measure_rich_line(ctx, rc, ds_buf, size);
+				if (tw > room && room > 0)
+				{
+					size = size * room / tw;
+					fz_snprintf(ds_buf, sizeof ds_buf,
+						"font-family:%s;font-size:%gpt;color:#%06x;text-align:%s",
+						full_font_name(&font),
+						size,
+						hex_from_color(ctx, n, color),
+						(q == 0 ? "left" : q == 1 ? "center" : "right")
+					);
+				}
+			}
 			ds = ds_buf;
 		}
 	}
@@ -2848,9 +3098,23 @@ pdf_write_ch_widget_appearance(fz_context *ctx, pdf_annot *annot, fz_buffer *buf
 	int ff = pdf_field_flags(ctx, annot->obj);
 	if (ff & PDF_CH_FIELD_IS_COMBO)
 	{
+		/* SumatraPDF: /V is the export value; show its option's display text
+		 * (an [export, display] pair), or /V itself for a typed-in value
+		 * (idea from Vira Reader). */
+		const char *value = pdf_field_value(ctx, annot->obj);
+		const char *display = value;
+		int i, n = pdf_choice_field_option_count(ctx, annot->obj);
+		for (i = 0; value && i < n; ++i)
+		{
+			const char *exportval = pdf_choice_field_option(ctx, annot->obj, 1, i);
+			if (exportval && !strcmp(value, exportval))
+			{
+				display = pdf_choice_field_option(ctx, annot->obj, 0, i);
+				break;
+			}
+		}
 		/* TODO: Pop-down arrow */
-		pdf_write_tx_widget_appearance(ctx, annot, buf, rect, bbox, matrix, res,
-			pdf_field_value(ctx, annot->obj), 0);
+		pdf_write_tx_widget_appearance(ctx, annot, buf, rect, bbox, matrix, res, display, 0);
 	}
 	else
 	{
@@ -2925,7 +3189,26 @@ pdf_write_widget_appearance(fz_context *ctx, pdf_annot *annot, fz_buffer *buf,
 			text = pdf_field_value(ctx, annot->obj);
 		}
 		fz_try(ctx)
+		{
+			/* SumatraPDF: a password field's appearance stream is saved in
+			 * the file; write one '*' per character, never the text (idea
+			 * from Vira Reader). */
+			if ((ff & PDF_TX_FIELD_IS_PASSWORD) && text)
+			{
+				char *mask = fz_malloc(ctx, strlen(text) + 1);
+				const char *p = text;
+				int n = 0, c;
+				while (*p)
+				{
+					p += fz_chartorune(&c, p);
+					mask[n++] = '*';
+				}
+				mask[n] = 0;
+				fz_free(ctx, format);
+				text = format = mask;
+			}
 			pdf_write_tx_widget_appearance(ctx, annot, buf, rect, bbox, matrix, res, text, ff);
+		}
 		fz_always(ctx)
 			fz_free(ctx, format);
 		fz_catch(ctx)
@@ -2945,6 +3228,104 @@ pdf_write_widget_appearance(fz_context *ctx, pdf_annot *annot, fz_buffer *buf,
 	}
 }
 
+/* ISO 32000-1 12.5.6.17: /Poster is a boolean or an image stream.
+ * true means extract a frame from the movie, which we cannot do. */
+static int
+pdf_write_movie_poster_appearance(fz_context *ctx, pdf_annot *annot, fz_buffer *buf,
+	fz_rect *rect, fz_rect *bbox, fz_matrix *matrix, pdf_obj **res)
+{
+	pdf_obj *poster = pdf_dict_gets(ctx, annot->obj, "Poster");
+	pdf_obj *subtype;
+
+	if (!pdf_is_stream(ctx, poster) || !pdf_is_image_stream(ctx, poster))
+		return 0;
+
+	subtype = pdf_dict_get(ctx, poster, PDF_NAME(Subtype));
+	if (subtype && !pdf_name_eq(ctx, subtype, PDF_NAME(Image)))
+		return 0;
+	if (!subtype)
+		pdf_dict_put(ctx, poster, PDF_NAME(Subtype), PDF_NAME(Image));
+
+	pdf_write_stamp_appearance_image(ctx, annot, buf, rect, bbox, matrix, res, poster);
+	return 1;
+}
+
+/* Movie, Screen, 3D, RichMedia, Watermark, PrinterMark, TrapNet, Projection
+ * (and unknown subtypes) have no synthesised AP in stock MuPDF. Draw a
+ * placeholder box, labelled with /Contents when present, so they display
+ * instead of throwing FZ_ERROR_UNSUPPORTED. */
+static void
+pdf_write_unrendered_appearance(fz_context *ctx, pdf_annot *annot, fz_buffer *buf,
+	fz_rect *rect, fz_rect *bbox, fz_matrix *matrix, pdf_obj **res)
+{
+	fz_font *font = NULL;
+	pdf_obj *res_font;
+	const char *text;
+	float x, y, w, h, fs, tw, tx, ty;
+	int sc;
+
+	x = rect->x0;
+	y = rect->y0;
+	w = rect->x1 - rect->x0;
+	h = rect->y1 - rect->y0;
+	if (w < 1)
+		w = 1;
+	if (h < 1)
+		h = 1;
+
+	pdf_write_opacity(ctx, annot, buf, res);
+	/* IC is only legal on Square/Circle/Line/Poly*; do not call
+	 * pdf_annot_interior_color here (it throws for Movie etc.). */
+	sc = pdf_write_stroke_color_appearance(ctx, annot, buf);
+	if (!sc)
+		fz_append_string(ctx, buf, "0.25 G\n");
+	fz_append_string(ctx, buf, "0.92 g\n");
+	fz_append_string(ctx, buf, "0.75 w\n");
+	fz_append_printf(ctx, buf, "%g %g %g %g re\nb\n", x, y, w, h);
+
+	text = pdf_annot_contents(ctx, annot);
+	if (text && text[0])
+	{
+		font = fz_new_base14_font(ctx, "Helvetica");
+		fz_try(ctx)
+		{
+			if (!*res)
+				*res = pdf_new_dict(ctx, annot->page->doc, 1);
+			res_font = pdf_dict_put_dict(ctx, *res, PDF_NAME(Font), 1);
+			pdf_dict_put_drop(ctx, res_font, PDF_NAME(Helv), pdf_add_simple_font(ctx, annot->page->doc, font, 0));
+
+			fs = h - 2;
+			if (fs > 10)
+				fs = 10;
+			if (fs < 4)
+				fs = 4;
+			tw = measure_stamp_string(ctx, font, text) * fs;
+			if (tw > w - 2 && tw > 0)
+			{
+				fs *= (w - 2) / tw;
+				if (fs < 3)
+					fs = 3;
+			}
+			tx = x + 1;
+			ty = y + (h - fs) * 0.35f;
+			if (ty < y)
+				ty = y;
+			fz_append_string(ctx, buf, "0 g\nBT\n");
+			fz_append_printf(ctx, buf, "/Helv %g Tf\n", fs);
+			fz_append_printf(ctx, buf, "%g %g Td\n", tx, ty);
+			write_stamp_string(ctx, buf, font, text);
+			fz_append_string(ctx, buf, " Tj\nET\n");
+		}
+		fz_always(ctx)
+			fz_drop_font(ctx, font);
+		fz_catch(ctx)
+			fz_rethrow(ctx);
+	}
+
+	*bbox = *rect;
+	*matrix = fz_identity;
+}
+
 static void
 pdf_write_appearance(fz_context *ctx, pdf_annot *annot, fz_buffer *buf,
 	fz_rect *rect, fz_rect *bbox, fz_matrix *matrix, pdf_obj **res)
@@ -2952,8 +3333,12 @@ pdf_write_appearance(fz_context *ctx, pdf_annot *annot, fz_buffer *buf,
 	switch (pdf_annot_type(ctx, annot))
 	{
 	default:
-		fz_throw(ctx, FZ_ERROR_UNSUPPORTED, "cannot create appearance stream for %s annotations",
-			pdf_dict_get_name(ctx, annot->obj, PDF_NAME(Subtype)));
+		pdf_write_unrendered_appearance(ctx, annot, buf, rect, bbox, matrix, res);
+		break;
+	case PDF_ANNOT_MOVIE:
+		if (!pdf_write_movie_poster_appearance(ctx, annot, buf, rect, bbox, matrix, res))
+			pdf_write_unrendered_appearance(ctx, annot, buf, rect, bbox, matrix, res);
+		break;
 	case PDF_ANNOT_WIDGET:
 		pdf_write_widget_appearance(ctx, annot, buf, rect, bbox, matrix, res);
 		break;
@@ -3349,7 +3734,7 @@ static void draw_logo(fz_context *ctx, fz_path *path)
 	fz_lineto(ctx, path, 95.25f, 117.749f);
 	fz_curveto(ctx, path, 105.75f, 108.749f, 114.0f, 105.749f, 125.25f, 105.749f);
 	fz_closepath(ctx, path);
-};
+}
 
 static float logo_color[3] = { (float)0xa4 / (float)0xFF, (float)0xca / (float)0xFF, (float)0xf5 / (float)0xFF };
 
@@ -3653,14 +4038,17 @@ static void pdf_update_appearance(fz_context *ctx, pdf_annot *annot)
 	pdf_obj *subtype;
 	pdf_obj *ft = NULL;
 	pdf_obj *ap_n;
-	int pop_local_xref = 1;
+	int pop_local_xref;
+	int repaired = 0;
+	int xref_base;
 
 retry_after_repair:
+	pop_local_xref = 1;
 	/* Must have any local xref in place in order to check if it's dirty. */
 	pdf_annot_push_local_xref(ctx, annot);
 
 	pdf_begin_implicit_operation(ctx, annot->page->doc);
-	fz_start_throw_on_repair(ctx);
+	pdf_start_throw_on_repair(ctx, annot->page->doc, &xref_base);
 
 	fz_var(pop_local_xref);
 
@@ -3837,7 +4225,7 @@ retry_after_repair:
 	{
 		if (pop_local_xref)
 			pdf_annot_pop_local_xref(ctx, annot);
-		fz_end_throw_on_repair(ctx);
+		pdf_end_throw_on_repair(ctx, annot->page->doc, xref_base);
 	}
 	fz_catch(ctx)
 	{
@@ -3851,10 +4239,14 @@ retry_after_repair:
 		if (fz_caught(ctx) == FZ_ERROR_REPAIRED)
 		{
 			fz_report_error(ctx);
+			repaired = 1;
 			goto retry_after_repair;
 		}
 		fz_rethrow(ctx);
 	}
+
+	if (repaired)
+		pdf_maybe_throw_after_repair(ctx, annot->page->doc);
 }
 
 static void *

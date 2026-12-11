@@ -44,6 +44,8 @@ import re
 import subprocess
 import time
 
+import pipcl
+
 
 def log(text=''):
     for line in text.split('\n'):
@@ -101,9 +103,6 @@ def build_dir():
 @cache
 def in_sdist():
     return os.path.exists(f'{root_dir()}/PKG-INFO')
-
-sys.path.append(f'{root_dir()}/scripts')
-import pipcl
 
 
 @cache
@@ -478,7 +477,7 @@ Here is some example code that shows all available information about document's 
 More information
 ----------------
 
-https://mupdf.com/r/C-and-Python-APIs
+https://mupdf.readthedocs.io/en/latest/reference/cxx-and-derived-bindings.html
 
 """
 
@@ -501,8 +500,8 @@ mupdf_package = pipcl.Package(
         author_email = 'support@artifex.com',
         home_page = 'https://mupdf.com/',
         project_url = [
-            ('Documentation, https://mupdf.com/r/C-and-Python-APIs/'),
-            ('Source, https://git.ghostscript.com/?p=mupdf.git'),
+            ('Documentation, https://mupdf.readthedocs.io/en/latest/reference/cxx-and-derived-bindings.html'),
+            ('Source, http://cgit.ghostscript.com/cgi-bin/cgit.cgi/mupdf.git/'),
             ('Tracker, https://bugs.ghostscript.com/'),
             ],
         keywords = 'PDF',
@@ -535,7 +534,7 @@ def get_requires_for_build_wheel(config_settings=None):
     control over what packages we require.
     '''
     ret = list()
-    ret.append('setuptools')
+    ret.append('pipcl')
     if openbsd():
         #print(f'OpenBSD: libclang not available via pip; assuming `pkg_add py3-llvm`.')
         pass

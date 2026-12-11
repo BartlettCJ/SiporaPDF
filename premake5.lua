@@ -301,7 +301,7 @@ workspace "SumatraPDF"
     exceptionhandling "On"
     disablewarnings { "4100", "4189", "4244", "4267", "4302", "4311", "4312", "4505"}
     disablewarnings { "4456", "4457", "4459", "4701", "4702", "4703", "4706" }
-    includedirs { "ext/libjpeg-turbo" }
+    includedirs { "ext/libjpeg-turbo/src" }
     libdjvu_files()
 
   project "chm"
@@ -391,11 +391,7 @@ workspace "SumatraPDF"
     filter{}
     disablewarnings { "4057", "4090", "4100", "4152", "4201", "4244", "4245", "4456", "4457", "4701", "4703", "4706", "4819", "4996", "5287" }
     includedirs { "ext/dav1d/include/compat/msvc", "ext/dav1d", "ext/dav1d/include" }
-     -- nasm.exe -I .\ext\libjpeg-turbo\simd\
-    -- -I .\ext\libjpeg-turbo\win\ -f win32
-    -- -o .\obj-rel\jpegturbo\jsimdcpu.obj
-    -- .\ext\libjpeg-turbo\simd\jsimdcpu.asm
-    filter {'files:**.asm', 'platforms:x86'}
+     filter {'files:**.asm', 'platforms:x86'}
        buildmessage '%{file.relpath}'
        buildoutputs { '%{cfg.objdir}/%{file.basename}_asm.obj' }
        buildcommands {
@@ -438,23 +434,19 @@ workspace "SumatraPDF"
     -- libjpeg-turbo
     defines { "_CRT_SECURE_NO_WARNINGS" }
     disablewarnings { "4013", "4018", "4100", "4244", "4245", "4819" }
-    includedirs { "ext/libjpeg-turbo", "ext/libjpeg-turbo/simd" }
-    -- nasm.exe -I .\ext\libjpeg-turbo\simd\
-    -- -I .\ext\libjpeg-turbo\win\ -f win32
-    -- -o .\obj-rel\jpegturbo\jsimdcpu.obj
-    -- .\ext\libjpeg-turbo\simd\jsimdcpu.asm
+    includedirs { "ext/libjpeg-turbo/src" }
     filter {'files:**.asm', 'platforms:x86'}
        buildmessage '%{file.relpath}'
        buildoutputs { '%{cfg.objdir}/%{file.basename}.obj' }
        buildcommands {
-          '..\\bin\\nasm.exe -f win32 -I ../ext/libjpeg-turbo/simd/ -I ../ext/libjpeg-turbo/win/ -o "%{cfg.objdir}/%{file.basename}.obj" "%{file.relpath}"'
+          '..\\bin\\nasm.exe -f win32 -DWIN32 -I ../ext/libjpeg-turbo/simd/nasm/ -I ../ext/libjpeg-turbo/simd/i386/ -o "%{cfg.objdir}/%{file.basename}.obj" "%{file.relpath}"'
        }
     filter {}
     filter {'files:**.asm', 'platforms:x64 or x64_asan'}
       buildmessage '%{file.relpath}'
       buildoutputs { '%{cfg.objdir}/%{file.basename}.obj' }
       buildcommands {
-        '..\\bin\\nasm.exe -f win64 -D__x86_64__ -DWIN64 -DMSVC -I ../ext/libjpeg-turbo/simd/ -I ../ext/libjpeg-turbo/win/ -o "%{cfg.objdir}/%{file.basename}.obj" "%{file.relpath}"'
+        '..\\bin\\nasm.exe -f win64 -DWIN64 -D__x86_64__ -I ../ext/libjpeg-turbo/simd/nasm/ -I ../ext/libjpeg-turbo/simd/x86_64/ -o "%{cfg.objdir}/%{file.basename}.obj" "%{file.relpath}"'
       }
     filter {}
     libjpeg_turbo_files()
@@ -467,11 +459,7 @@ workspace "SumatraPDF"
 
     -- openjpeg
     disablewarnings { "4100", "4244", "4310", "4389", "4456" }
-    -- openjpeg has opj_config_private.h for such over-rides
-    -- but we can't change it because we bring openjpeg as submodule
-    -- and we can't provide our own in a different directory because
-    -- msvc will include the one in ext/openjpeg/src/lib/openjp2 first
-    -- because #include "opj_config_private.h" searches current directory first
+    includedirs { "ext/openjpeg" }
     defines { "_CRT_SECURE_NO_WARNINGS", "USE_JPIP", "OPJ_STATIC", "OPJ_EXPORTS" }
     openjpeg_files()
 
@@ -480,7 +468,6 @@ workspace "SumatraPDF"
       "FT2_BUILD_LIBRARY",
       "FT_CONFIG_MODULES_H=\"slimftmodules.h\"",
       "FT_CONFIG_OPTIONS_H=\"slimftoptions.h\"",
-      "FT_CONFIG_OPTION_USE_BROTLI",
     }
     disablewarnings { "4018", "4100", "4101", "4244", "4267", "4312", "4701", "4706", "4996" }
     includedirs { "mupdf/scripts/freetype", "ext/freetype/include" }
@@ -488,56 +475,48 @@ workspace "SumatraPDF"
 
     -- lcms2
     disablewarnings { "4100" }
-    includedirs { "ext/lcms2/include" }
+    includedirs { "ext/lcms2" }
     lcms2_files()
 
-    -- harfbuzz
-    includedirs { "ext/harfbuzz/src/hb-ucdn", "mupdf/scripts/freetype", "ext/freetype/include" }
-    defines {
-      --"_CRT_SECURE_NO_WARNINGS",
-      "HAVE_FALLBACK=1",
-      "HAVE_OT",
-      "HAVE_UCDN",
-      "HAVE_FREETYPE",
-    }
-    filter "configurations:Debug or DebugFull"
+    -- HarfBuzz singletons can allocate outside MuPDF's thread-local context.
+    includedirs { "ext/harfbuzz" }
+    cppdialect "C++latest"
+    filter "files:ext/harfbuzz/harfbuzz.cc"
+      compileas "C++"
+      buildoptions { "/bigobj" }
       defines {
-        "HAVE_ATEXIT",
+        "HAVE_FALLBACK=1", "HAVE_OT", "HAVE_FREETYPE",
         "hb_malloc_impl=sumatra_hb_malloc",
         "hb_calloc_impl=sumatra_hb_calloc",
         "hb_realloc_impl=sumatra_hb_realloc",
-        "hb_free_impl=sumatra_hb_free"
+        "hb_free_impl=sumatra_hb_free",
       }
-    filter "configurations:Release or ReleaseAnalyze"
-      defines {
-        "hb_malloc_impl=fz_hb_malloc",
-        "hb_calloc_impl=fz_hb_calloc",
-        "hb_realloc_impl=fz_hb_realloc",
-        "hb_free_impl=fz_hb_free"
-      }
+    filter { "files:ext/harfbuzz/harfbuzz.cc", "configurations:Debug or DebugFull" }
+      defines { "HAVE_ATEXIT" }
     filter {}
-    disablewarnings { "4805", "4100", "4146", "4244", "4245", "4267", "4456", "4457", "4459", "4701", "4702", "4706" }
+    disablewarnings { "4805", "4100", "4146", "4244", "4245", "4267", "4310", "4456", "4457", "4459", "4505", "4701", "4702", "4706", "4996" }
     harfbuzz_files()
 
     -- mujs
     includedirs { "ext/mujs" }
     disablewarnings { "4090", "4100", "4310", "4702", "4706" }
-    files { "ext/mujs/one.c", "ext/mujs/mujs.h" }
+    files { "ext/mujs/mujs.c", "ext/mujs/mujs.h" }
 
     -- gumbo
-    disablewarnings { "4018", "4100", "4132", "4204", "4244", "4245", "4267",
+    disablewarnings { "4018", "4100", "4132", "4189", "4204", "4244", "4245", "4267", "4702",
     "4305", "4306", "4389", "4456", "4701" }
-    includedirs { "ext/gumbo-parser/include", "ext/gumbo-parser/visualc/include" }
+    includedirs { "ext/gumbo-parser" }
     gumbo_files()
 
     -- extract
-    disablewarnings { "4005", "4201", "4130" }
-    includedirs { "ext/extract/include" }
+    disablewarnings { "4005", "4127", "4201", "4130", "4389", "4819" }
+    includedirs { "ext/extract" }
     uses_zlib()
+    defines { "EXTRACT_NO_OWN_MEMENTO" }
     extract_files()
 
     -- brotli
-    includedirs { "ext/brotli/c/include" }
+    includedirs { "ext/brotli" }
     brotli_files()
 
     -- libheif
@@ -642,45 +621,43 @@ workspace "SumatraPDF"
     mixed_dbg_rel_conf()
     -- for openjpeg, OPJ_STATIC is alrady defined in load-jpx.c
     -- so we can't double-define it
-    defines { "USE_JPIP", "OPJ_EXPORTS", "HAVE_LCMS2MT=1" }
+    defines { "USE_JPIP", "OPJ_EXPORTS", "HAVE_LCMS2MT=1", "HAVE_WEBP=1" }
     defines { "OPJ_STATIC", "SHARE_JPEG" }
     -- this defines which fonts are to be excluded from being included directly
     -- we exclude the very big cjk fonts
     defines { "TOFU_NOTO", "TOFU_CJK_LANG", "TOFU_NOTO_SUMATRA" }
-    defines { "FZ_ENABLE_SVG=1", "FZ_ENABLE_BROTLI=1", "FZ_ENABLE_BARCODE=0", "FZ_ENABLE_JS=0", "FZ_ENABLE_HYPHEN=0" }
+    defines { "FZ_ENABLE_SVG=1", "FZ_ENABLE_BROTLI=1", "FZ_ENABLE_BARCODE=0", "FZ_ENABLE_JS=0", "FZ_ENABLE_HYPHEN=0", "FZ_ENABLE_MD=0" }
 
     filter { "platforms:arm64" }
         defines { "ARCH_HAS_NEON=1" }
     filter {}
 
     disablewarnings {
-      "4005", "4013", "4018", "4057", "4100", "4115", "4130", "4132", "4200", "4204", "4206", "4210",
+      "4005", "4013", "4018", "4057", "4100", "4115", "4130", "4132", "4146", "4200", "4204", "4206", "4210",
       "4245", "4267", "4295", "4305", "4389", "4456", "4457", "4703", "4706", "4819", "5286"
     }
-    -- force including mupdf/scripts/openjpeg/opj_config_private.h
-    -- with our build over-rides
-
     uses_zlib()
     includedirs {
       "mupdf/include",
       "mupdf/generated",
       "ext/jbig2dec",
-      "ext/libjpeg-turbo",
-      "ext/openjpeg/src/lib/openjp2",
+      "ext/libjpeg-turbo/src",
+      "ext/openjpeg",
       "mupdf/scripts/freetype",
       "ext/freetype/include",
       "ext/mujs",
-      "ext/brotli/c/include",
-      "ext/harfbuzz/src",
-      "ext/lcms2/include",
-      "ext/gumbo-parser/src",
-      "ext/extract/include",
+      "ext/brotli",
+      "ext/harfbuzz",
+      "ext/lcms2",
+      "ext/gumbo-parser",
+      "ext/extract",
+      "ext/libwebp",
     }
     fonts()
 
 
     mupdf_files()
-    links { "mupdf-libs" }
+    links { "mupdf-libs", "libwebp" }
     -- links { "mupdf-libs", "zlib", "freetype", "openjpeg", "libjpeg-turbo", "jbig2dec", "lcms2", "harfbuzz", "mujs", "gumbo" }
 
     -- mupdf
@@ -693,7 +670,7 @@ workspace "SumatraPDF"
     language "C"
     optimized_conf()
     disablewarnings { "4206", "4702" }
-    defines { "FZ_ENABLE_SVG=1", "FZ_ENABLE_BROTLI=1", "FZ_ENABLE_BARCODE=0", "FZ_ENABLE_JS=0", "FZ_ENABLE_HYPHEN=0" }
+    defines { "FZ_ENABLE_SVG=1", "FZ_ENABLE_BROTLI=1", "FZ_ENABLE_BARCODE=0", "FZ_ENABLE_JS=0", "FZ_ENABLE_HYPHEN=0", "FZ_ENABLE_MD=0" }
 
     filter { "platforms:arm64" }
         defines { "ARCH_HAS_NEON=1" }
@@ -733,7 +710,7 @@ workspace "SumatraPDF"
     uses_zlib()
     defines { "LIBHEIF_STATIC_BUILD" }
     includedirs { "src", "ext/lzma/C" }
-    includedirs { "ext/libheif/libheif/api", "ext/libwebp/src", "ext/dav1d/include", "ext/unarr", "mupdf/include" }
+    includedirs { "ext/libheif/libheif/api", "ext/libwebp", "ext/dav1d/include", "ext/unarr", "mupdf/include" }
     utils_files()
     files { "src/SiporaJxlReader.*" }
     links { "jxldec" }

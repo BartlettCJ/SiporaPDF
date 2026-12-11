@@ -305,7 +305,7 @@ struct fz_font_context
 	/* Cached fallback fonts */
 	fz_font *base14[14];
 	fz_font *cjk[4];
-	struct { fz_font *serif, *sans; } fallback[256];
+	struct { fz_font *serif, *sans, *serif_bold, *sans_bold; } fallback[256];
 	fz_font *symbol1, *symbol2, *math, *music, *boxes;
 	fz_font *emoji;
 };
@@ -412,6 +412,8 @@ void fz_drop_font_context(fz_context *ctx)
 		{
 			fz_drop_font(ctx, ctx->font->fallback[i].serif);
 			fz_drop_font(ctx, ctx->font->fallback[i].sans);
+			fz_drop_font(ctx, ctx->font->fallback[i].serif_bold);
+			fz_drop_font(ctx, ctx->font->fallback[i].sans_bold);
 		}
 		fz_drop_font(ctx, ctx->font->symbol1);
 		fz_drop_font(ctx, ctx->font->symbol2);
@@ -498,6 +500,7 @@ fz_font *fz_load_system_fallback_font(fz_context *ctx, int script, int language,
 fz_font *fz_load_fallback_font(fz_context *ctx, int script, int language, int serif, int bold, int italic)
 {
 	fz_font **fontp;
+	fz_font **boldp = NULL;
 	const unsigned char *data;
 	int ordering = FZ_ADOBE_JAPAN;
 	int index;
@@ -507,7 +510,7 @@ fz_font *fz_load_fallback_font(fz_context *ctx, int script, int language, int se
 	if (script < 0 || script >= (int)nelem(ctx->font->fallback))
 		return NULL;
 
-	/* TODO: bold and italic */
+	/* TODO: italic */
 
 	index = script;
 	if (script == UCDN_SCRIPT_HAN)
@@ -531,9 +534,21 @@ fz_font *fz_load_fallback_font(fz_context *ctx, int script, int language, int se
 	else
 		fontp = &ctx->font->fallback[index].sans;
 
+	/* SumatraPDF: cache bold apart, or the first bold heading makes all later
+	   regular text in that script bold (#6420). Without a bold system font it
+	   shares the regular one. */
+	if (bold)
+	{
+		boldp = serif ? &ctx->font->fallback[index].serif_bold : &ctx->font->fallback[index].sans_bold;
+		if (!*boldp)
+			*boldp = fz_load_system_fallback_font(ctx, script, language, serif, bold, italic);
+		if (*boldp)
+			fontp = boldp;
+	}
+
 	if (!*fontp)
 	{
-		*fontp = fz_load_system_fallback_font(ctx, script, language, serif, bold, italic);
+		*fontp = fz_load_system_fallback_font(ctx, script, language, serif, 0, italic);
 		if (!*fontp)
 		{
 			data = fz_lookup_noto_font(ctx, script, language, &size, &subfont);
@@ -545,6 +560,8 @@ fz_font *fz_load_fallback_font(fz_context *ctx, int script, int language, int se
 			}
 		}
 	}
+	if (boldp && !*boldp)
+		*boldp = fz_keep_font(ctx, *fontp);
 
 	switch (script)
 	{
@@ -723,6 +740,9 @@ fz_new_font_from_buffer(fz_context *ctx, const char *name, fz_buffer *buffer, in
 	FT_UShort flags;
 	char namebuf[sizeof(font->name)];
 	fz_ascdesc_source ascdesc_src = FZ_ASCDESC_FROM_FONT;
+
+	if (index < 0)
+		fz_throw(ctx, FZ_ERROR_ARGUMENT, "Font index must be non-negative");
 
 	fz_keep_freetype(ctx);
 
@@ -1544,7 +1564,7 @@ fz_outline_ft_glyph(fz_context *ctx, fz_font *font, int gid, fz_matrix trm)
 		cc.f = cc.trm.f;
 		FT_Outline_Decompose(&face->glyph->outline, &outline_funcs, &cc);
 		if (cc.pending_move == 0)
-		fz_closepath(ctx, cc.path);
+			fz_closepath(ctx, cc.path);
 	}
 	fz_always(ctx)
 	{
@@ -1802,6 +1822,9 @@ fz_render_t3_glyph_direct(fz_context *ctx, fz_device *dev, fz_font *font, int gi
 	if (gid < 0 || gid > 255)
 		return;
 
+	if (font->t3loading)
+		fz_throw(ctx, FZ_ERROR_SYNTAX, "recursive type3 font");
+
 	if (font->t3flags[gid] & FZ_DEVFLAG_MASK)
 	{
 		if (font->t3flags[gid] & FZ_DEVFLAG_COLOR)
@@ -1813,7 +1836,14 @@ fz_render_t3_glyph_direct(fz_context *ctx, fz_device *dev, fz_font *font, int gi
 	}
 
 	ctm = fz_concat(font->t3matrix, trm);
-	font->t3run(ctx, font->t3doc, font->t3resources, font->t3procs[gid], dev, ctm, gstate, def_cs, fill_gstate, stroke_gstate);
+
+	font->t3loading = 1;
+	fz_try(ctx)
+		font->t3run(ctx, font->t3doc, font->t3resources, font->t3procs[gid], dev, ctm, gstate, def_cs, fill_gstate, stroke_gstate);
+	fz_always(ctx)
+		font->t3loading = 0;
+	fz_catch(ctx)
+		fz_rethrow(ctx);
 }
 
 fz_rect
@@ -2353,9 +2383,14 @@ fz_extract_ttf_from_ttc(fz_context *ctx, fz_font *font)
 			fz_write_uint32_be(ctx, out, fz_read_uint32(ctx, stream)); /* checksum */
 			bd[i].offset = fz_read_uint32(ctx, stream);
 			fz_write_uint32_be(ctx, out, start_pos);
+			bd[i].length = fz_read_uint32(ctx, stream);
 			if (tag == CHR('h','e','a','d'))
+			{
+				if (bd[i].length < 12)
+					fz_throw(ctx, FZ_ERROR_FORMAT, "head block of font is illegally short");
 				csumpos = start_pos + 8;
-			fz_write_uint32_be(ctx, out, bd[i].length = fz_read_uint32(ctx, stream));
+			}
+			fz_write_uint32_be(ctx, out, bd[i].length);
 			start_pos += (bd[i].length + 3) & ~3;
 		}
 
@@ -2403,16 +2438,12 @@ fz_extract_ttf_from_ttc(fz_context *ctx, fz_font *font)
 		/* Calculate the new sum. */
 		for (j = 0; j < len; j += 4)
 		{
-			uint32_t v = (data[j]<<24) | (data[j+1]<<16) | (data[j+2]<<8) | (data[j+3]);
-			sum += v;
+			sum += fz_unpack_uint32(data + j);
 		}
 		sum = 0xb1b0afba-sum;
 
 		/* Insert it. */
-		data[csumpos] = sum>>24;
-		data[csumpos+1] = sum>>16;
-		data[csumpos+2] = sum>>8;
-		data[csumpos+3] = sum;
+		fz_pack_uint32(data + csumpos, sum);
 	}
 
 	return buf;

@@ -1,4 +1,4 @@
-// Copyright (C) 2004-2024 Artifex Software, Inc.
+// Copyright (C) 2004-2026 Artifex Software, Inc.
 //
 // This file is part of MuPDF.
 //
@@ -316,21 +316,6 @@ static const struct {
 	{"yellowgreen", {154,205,50,255}},
 };
 
-static inline int fz_tolower_ascii(int c)
-{
-	if ((unsigned int)c - 'A' < 26)
-		return c | 32;
-	return c;
-}
-
-static int fz_strcasecmp_ascii(const char *a, const char *b)
-{
-	const unsigned char *l = (void *)a, *r = (void *)b;
-	while (*l && *r && (*l == *r || fz_tolower_ascii(*l) == fz_tolower_ascii(*r)))
-		l++, r++;
-	return fz_tolower_ascii(*l) - fz_tolower_ascii(*r);
-}
-
 static const fz_css_color *
 lookup_named_color(const char *name)
 {
@@ -435,12 +420,20 @@ count_selector_names(fz_css_selector *sel)
 
 #define INLINE_SPECIFICITY 10000
 
+/* SumatraPDF: a user (settings) stylesheet's !important declarations must beat
+ * the publisher's rules *and* inline style attributes, as they do in a browser
+ * (in the CSS cascade user-origin !important wins over author-origin).
+ * Above INLINE_SPECIFICITY but well inside the short of fz_css_match.spec */
+#define USER_IMPORTANT_SPECIFICITY 20000
+
 static int
-selector_specificity(fz_css_selector *sel, int important)
+selector_specificity(fz_css_selector *sel, int important, int user)
 {
 	int b = count_selector_ids(sel);
 	int c = count_selector_atts(sel);
 	int d = count_selector_names(sel);
+	if (important && user)
+		return USER_IMPORTANT_SPECIFICITY + b * 100 + c * 10 + d;
 	return important * 1000 + b * 100 + c * 10 + d;
 }
 
@@ -515,7 +508,7 @@ static int
 count_siblings_after(fz_xml *node)
 {
 	int count = 0;
-	for (; node; node = fz_xml_next(node))
+	for (node = fz_xml_next(node); node; node = fz_xml_next(node))
 		if (fz_xml_tag(node) != NULL)
 			++count;
 	return count;
@@ -538,7 +531,7 @@ count_siblings_of_type_after(fz_xml *node)
 {
 	const char *tag = fz_xml_tag(node);
 	int count = 0;
-	for (; node; node = fz_xml_next(node))
+	for (node = fz_xml_next(node); node; node = fz_xml_next(node))
 		if (fz_xml_is_tag(node, tag))
 			++count;
 	return count;
@@ -576,8 +569,8 @@ match_an_plus_b_microsyntax(fz_xml *node, const char *val, int (*callback)(fz_xm
 	// - A is 1 for nth-child(n+B) -- same as nth-child(1n+B)
 	// - A is -1 for nth-child(-n+B) -- same as nth-child(-1n+B)
 
-	int a, b, n;
-	int m = strlen(val);
+	int a, b, n = -1;
+	int m = (int)strlen(val);
 
 	if (sscanf(val, " even %n", &n) == 0 && n == m)
 		return callback(node, 2, 0);
@@ -610,7 +603,7 @@ match_an_plus_b_microsyntax(fz_xml *node, const char *val, int (*callback)(fz_xm
 }
 
 static int
-match_pseudo_condition(fz_xml *node, const char *key, const char *val)
+match_pseudo_condition(fz_xml *node, const char *key, const char *val, int pseudo)
 {
 	if (!strcmp(key, "link"))
 		return fz_xml_att(node, "href") != NULL;
@@ -642,18 +635,23 @@ match_pseudo_condition(fz_xml *node, const char *key, const char *val)
 	if (!strcmp(key, "nth-last-of-type") && val != NULL)
 		return match_an_plus_b_microsyntax(node, val, match_nth_last_of_type);
 
+	if (pseudo == FZ_CSS_PSEUDO_BEFORE && !strcmp(key, "before"))
+		return 1;
+	if (pseudo == FZ_CSS_PSEUDO_AFTER && !strcmp(key, "after"))
+		return 1;
+
 	return 0;
 }
 
 static int
-match_condition(fz_css_condition *cond, fz_xml *node)
+match_condition(fz_css_condition *cond, fz_xml *node, int pseudo)
 {
 	if (!cond)
 		return 1;
 
 	switch (cond->type) {
 	default: return 0;
-	case ':': if (!match_pseudo_condition(node, cond->key, cond->val)) return 0; break;
+	case ':': if (!match_pseudo_condition(node, cond->key, cond->val, pseudo)) return 0; break;
 	case '#': if (!match_att_is_condition(node, "id", cond->val)) return 0; break;
 	case '.': if (!match_att_has_condition(node, "class", cond->val)) return 0; break;
 	case '[': if (!match_att_exists_condition(node, cond->key)) return 0; break;
@@ -662,11 +660,11 @@ match_condition(fz_css_condition *cond, fz_xml *node)
 	case '|': if (!match_att_is_condition(node, cond->key, cond->val)) return 0; break;
 	}
 
-	return match_condition(cond->next, node);
+	return match_condition(cond->next, node, pseudo);
 }
 
 static int
-match_selector(fz_css_selector *sel, fz_xml *node)
+match_selector(fz_css_selector *sel, fz_xml *node, int pseudo)
 {
 	if (!node)
 		return 0;
@@ -677,12 +675,12 @@ match_selector(fz_css_selector *sel, fz_xml *node)
 		if (sel->combine == ' ')
 		{
 			fz_xml *parent = fz_xml_up(node);
-			if (!parent || !match_selector(sel->right, node))
+			if (!parent || !match_selector(sel->right, node, pseudo))
 				return 0;
 
 			while (parent)
 			{
-				if (match_selector(sel->left, parent))
+				if (match_selector(sel->left, parent, FZ_CSS_PSEUDO_NONE))
 					return 1;
 				parent = fz_xml_up(parent);
 			}
@@ -695,9 +693,9 @@ match_selector(fz_css_selector *sel, fz_xml *node)
 			fz_xml *parent = fz_xml_up(node);
 			if (!parent)
 				return 0;
-			if (!match_selector(sel->left, parent))
+			if (!match_selector(sel->left, parent, FZ_CSS_PSEUDO_NONE))
 				return 0;
-			if (!match_selector(sel->right, node))
+			if (!match_selector(sel->right, node, pseudo))
 				return 0;
 		}
 
@@ -711,9 +709,9 @@ match_selector(fz_css_selector *sel, fz_xml *node)
 				return 0;
 			if (!fz_xml_tag(prev))
 				return 0;
-			if (!match_selector(sel->left, prev))
+			if (!match_selector(sel->left, prev, FZ_CSS_PSEUDO_NONE))
 				return 0;
-			if (!match_selector(sel->right, node))
+			if (!match_selector(sel->right, node, pseudo))
 				return 0;
 		}
 	}
@@ -726,7 +724,7 @@ match_selector(fz_css_selector *sel, fz_xml *node)
 
 	if (sel->cond)
 	{
-		if (!match_condition(sel->cond, node))
+		if (!match_condition(sel->cond, node, pseudo))
 			return 0;
 	}
 
@@ -995,11 +993,71 @@ add_shorthand_font(fz_css_match *match, fz_css_value *value, int spec)
 		add_property(match, PRO_FONT_WEIGHT, &static_value_normal, spec);
 }
 
+static fz_css_value static_value_none = { CSS_KEYWORD, "none", NULL, NULL };
+static fz_css_value static_value_transparent = { CSS_KEYWORD, "transparent", NULL, NULL };
+static fz_css_value static_value_auto = { CSS_KEYWORD, "auto", NULL, NULL };
+static fz_css_value static_value_repeat = { CSS_KEYWORD, "repeat", NULL, NULL };
+
+/* sorted for keyword_in_list */
+static const char *background_position_kw[] = { "bottom", "center", "left", "right", "top" };
+static const char *background_repeat_kw[] = { "no-repeat", "repeat", "repeat-x", "repeat-y" };
+static const char *background_size_kw[] = { "auto", "contain", "cover" };
+
+static int
+is_background_position_value(fz_css_value *value)
+{
+	if (value->type == CSS_LENGTH || value->type == CSS_PERCENT || value->type == CSS_NUMBER)
+		return 1;
+	return value->type == CSS_KEYWORD && keyword_in_list(value->data, background_position_kw, nelem(background_position_kw));
+}
+
+static int
+is_background_size_value(fz_css_value *value)
+{
+	if (value->type == CSS_LENGTH || value->type == CSS_PERCENT || value->type == CSS_NUMBER)
+		return 1;
+	return value->type == CSS_KEYWORD && keyword_in_list(value->data, background_size_kw, nelem(background_size_kw));
+}
+
+/* background: [color] [image] [position [/ size]] [repeat], any order.
+ * Longhands not mentioned reset to their initial value. */
 static void
 add_shorthand_background(fz_css_match *match, fz_css_value *value, int spec)
 {
-	/* TODO: background-image, -origin, -size, -repeat */
-	add_property(match, PRO_BACKGROUND_COLOR, value, spec);
+	fz_css_value *color = &static_value_transparent;
+	fz_css_value *image = &static_value_none;
+	fz_css_value *position = NULL;
+	fz_css_value *size = &static_value_auto;
+	fz_css_value *repeat = &static_value_repeat;
+
+	for (; value; value = value->next)
+	{
+		if (value->type == CSS_URI)
+			image = value;
+		else if (value->type == '/')
+		{
+			size = value->next;
+			while (value->next && is_background_size_value(value->next))
+				value = value->next;
+		}
+		else if (value->type == CSS_KEYWORD && !strcmp(value->data, "none"))
+			image = value;
+		else if (value->type == CSS_KEYWORD && keyword_in_list(value->data, background_repeat_kw, nelem(background_repeat_kw)))
+			repeat = value;
+		else if (is_background_position_value(value))
+		{
+			if (!position)
+				position = value;
+		}
+		else
+			color = value;
+	}
+
+	add_property(match, PRO_BACKGROUND_COLOR, color, spec);
+	add_property(match, PRO_BACKGROUND_IMAGE, image, spec);
+	add_property(match, PRO_BACKGROUND_POSITION, position, spec);
+	add_property(match, PRO_BACKGROUND_SIZE, size, spec);
+	add_property(match, PRO_BACKGROUND_REPEAT, repeat, spec);
 }
 
 static void
@@ -1060,7 +1118,7 @@ add_property(fz_css_match *match, int name, fz_css_value *value, int spec)
 }
 
 void
-fz_match_css(fz_context *ctx, fz_css_match *match, fz_css_match *up, fz_css *css, fz_xml *node)
+fz_match_css(fz_context *ctx, fz_css_match *match, fz_css_match *up, fz_css *css, fz_xml *node, int pseudo, int publisher_css)
 {
 	fz_css_rule *rule;
 	fz_css_selector *sel;
@@ -1080,17 +1138,17 @@ fz_match_css(fz_context *ctx, fz_css_match *match, fz_css_match *up, fz_css *css
 		sel = rule->selector;
 		while (sel)
 		{
-			if (match_selector(sel, node))
+			if (match_selector(sel, node, pseudo))
 			{
 				for (prop = rule->declaration; prop; prop = prop->next)
-					add_property(match, prop->name, prop->value, selector_specificity(sel, prop->important));
+					add_property(match, prop->name, prop->value, selector_specificity(sel, prop->important, rule->user));
 				break;
 			}
 			sel = sel->next;
 		}
 	}
 
-	if (fz_use_document_css(ctx))
+	if (publisher_css)
 	{
 		s = fz_xml_att(node, "style");
 		if (s)
@@ -1138,7 +1196,7 @@ fz_match_css_at_page(fz_context *ctx, fz_css_match *match, fz_css *css)
 			if (sel->name && !strcmp(sel->name, "@page"))
 			{
 				for (prop = rule->declaration; prop; prop = prop->next)
-					add_property(match, prop->name, prop->value, selector_specificity(sel, prop->important));
+					add_property(match, prop->name, prop->value, selector_specificity(sel, prop->important, rule->user));
 				break;
 			}
 			sel = sel->next;
@@ -1147,7 +1205,7 @@ fz_match_css_at_page(fz_context *ctx, fz_css_match *match, fz_css *css)
 }
 
 void
-fz_add_css_font_face(fz_context *ctx, fz_html_font_set *set, fz_archive *zip, const char *base_uri, fz_css_property *declaration)
+fz_add_css_font_face(fz_context *ctx, fz_html_font_set *set, fz_archive *zip, const char *base_uri, fz_css_property *declaration, int tainted)
 {
 	fz_html_font_face *custom;
 	fz_css_property *prop;
@@ -1198,13 +1256,19 @@ fz_add_css_font_face(fz_context *ctx, fz_html_font_set *set, fz_archive *zip, co
 	fz_try(ctx)
 	{
 		if (fz_has_archive_entry(ctx, zip, path))
+		{
 			buf = fz_read_archive_entry(ctx, zip, path);
-		else
+		}
+		else if (!tainted)
 		{
 			stm = fz_try_open_file(ctx, src);
 			if (stm == NULL)
 				fz_throw(ctx, FZ_ERROR_FORMAT, "cannot locate font '%s' specified by css", src);
 			buf = fz_read_all(ctx, stm, 0);
+		}
+		else
+		{
+			fz_throw(ctx, FZ_ERROR_FORMAT, "cannot locate font '%s' specified by css", src);
 		}
 		font = fz_new_font_from_buffer(ctx, NULL, buf, 0, 0);
 		fz_add_html_font_face(ctx, set, family, is_bold, is_italic, is_small_caps, path, font);
@@ -1225,7 +1289,7 @@ fz_add_css_font_face(fz_context *ctx, fz_html_font_set *set, fz_archive *zip, co
 }
 
 void
-fz_add_css_font_faces(fz_context *ctx, fz_html_font_set *set, fz_archive *zip, const char *base_uri, fz_css *css)
+fz_add_css_font_faces(fz_context *ctx, fz_html_font_set *set, fz_archive *zip, const char *base_uri, fz_css *css, int tainted)
 {
 	fz_css_rule *rule;
 	fz_css_selector *sel;
@@ -1240,7 +1304,7 @@ fz_add_css_font_faces(fz_context *ctx, fz_html_font_set *set, fz_archive *zip, c
 			{
 				if (sel->name && !strcmp(sel->name, "@font-face"))
 				{
-					fz_add_css_font_face(ctx, set, zip, base_uri, rule->declaration);
+					fz_add_css_font_face(ctx, set, zip, base_uri, rule->declaration, tainted);
 					break;
 				}
 				sel = sel->next;
@@ -1287,7 +1351,7 @@ value_from_inheritable_property(fz_css_match *match, int name)
 {
 	while (match)
 	{
-	fz_css_value *value = match->value[name];
+		fz_css_value *value = match->value[name];
 		if (value && strcmp(value->data, "inherit") != 0)
 			return value;
 		match = match->up;
@@ -1461,7 +1525,7 @@ has_border_width_from_property(fz_css_match *match, int property, fz_css_number 
 		*num = make_number(2, N_LENGTH); /* initial: 'medium' */
 		return 0;
 	}
-		if (!strcmp(value->data, "thin"))
+	if (!strcmp(value->data, "thin"))
 		*num = make_number(1, N_LENGTH);
 	else if (!strcmp(value->data, "medium"))
 		*num = make_number(2, N_LENGTH);
@@ -1471,7 +1535,7 @@ has_border_width_from_property(fz_css_match *match, int property, fz_css_number 
 		*num = number_from_value(value, 0, N_LENGTH);
 
 	return 1;
-	}
+}
 
 static fz_css_number
 border_width_from_property(fz_css_match *match, int property)
@@ -1567,7 +1631,7 @@ hexlen(const char *data)
 	while ((*data >= '0' && *data <= '9') ||
 		(*data >= 'a' && *data <= 'f') ||
 		(*data >= 'A' && *data <= 'F'))
-{
+	{
 		data++, n++;
 	}
 
@@ -1575,46 +1639,45 @@ hexlen(const char *data)
 }
 
 static fz_css_color
-hash_color(const char *data)
-	{
-		int r, g, b, a;
+hash_color(const char *data, fz_css_color initial)
+{
+	int r, g, b, a;
 	size_t n = hexlen(data);
 
-		if (n == 3)
-		{
+	if (n == 3)
+	{
 		r = tohex(data[0]) * 17;
 		g = tohex(data[1]) * 17;
 		b = tohex(data[2]) * 17;
-			a = 255;
-		}
-		else if (n == 4)
-		{
+		a = 255;
+	}
+	else if (n == 4)
+	{
 		r = tohex(data[0]) * 17;
 		g = tohex(data[1]) * 17;
 		b = tohex(data[2]) * 17;
 		a = tohex(data[3]) * 17;
-		}
-		else if (n == 6)
-		{
+	}
+	else if (n == 6)
+	{
 		r = tohex(data[0]) * 16 + tohex(data[1]);
 		g = tohex(data[2]) * 16 + tohex(data[3]);
 		b = tohex(data[4]) * 16 + tohex(data[5]);
-			a = 255;
-		}
-		else if (n == 8)
-		{
+		a = 255;
+	}
+	else if (n == 8)
+	{
 		r = tohex(data[0]) * 16 + tohex(data[1]);
 		g = tohex(data[2]) * 16 + tohex(data[3]);
 		b = tohex(data[4]) * 16 + tohex(data[5]);
 		a = tohex(data[6]) * 16 + tohex(data[7]);
-		}
-		else
-		{
-			r = g = b = 0;
-			a = 255;
-		}
-		return make_color(r, g, b, a);
 	}
+	else
+	{
+		return initial;
+	}
+	return make_color(r, g, b, a);
+}
 
 static fz_css_color
 color_from_value(fz_css_value *value, fz_css_color initial)
@@ -1625,7 +1688,7 @@ color_from_value(fz_css_value *value, fz_css_color initial)
 	if (value->type == CSS_HASH)
 	{
 hex_color:
-		return hash_color(value->data);
+		return hash_color(value->data, initial);
 	}
 
 	if (value->type == '(' && !strcmp(value->data, "rgb"))
@@ -1668,16 +1731,15 @@ hex_color:
 }
 
 fz_css_color
-fz_css_color_from_string(const char *str)
+fz_css_color_from_string(const char *str, fz_css_color initial)
 {
 	const fz_css_color *named;
-
 	if (*str == '#')
-		return hash_color(str+1);
+		return hash_color(str+1, initial);
 	named = lookup_named_color(str);
 	if (named)
 		return *named;
-	return hash_color(str);
+	return hash_color(str, initial);
 }
 
 static fz_css_color
@@ -1819,6 +1881,214 @@ page_break_from_property(fz_css_match *match, int prop)
 	return PB_AUTO;
 }
 
+static const char *
+background_image_from_property(fz_css_match *match)
+{
+	fz_css_value *value = value_from_property(match, PRO_BACKGROUND_IMAGE);
+	if (value && value->type == CSS_URI && value->data[0])
+		return value->data;
+	return NULL;
+}
+
+static int
+background_repeat_from_property(fz_css_match *match)
+{
+	fz_css_value *value = value_from_property(match, PRO_BACKGROUND_REPEAT);
+	if (value)
+	{
+		if (!strcmp(value->data, "no-repeat")) return BGR_NO_REPEAT;
+		if (!strcmp(value->data, "repeat-x")) return BGR_REPEAT_X;
+		if (!strcmp(value->data, "repeat-y")) return BGR_REPEAT_Y;
+	}
+	return BGR_REPEAT;
+}
+
+/* background-size: auto | cover | contain | <w> [<h>]; a missing <h> is auto. */
+static void
+background_size_from_property(fz_css_match *match, fz_css_style *style)
+{
+	fz_css_value *value = value_from_property(match, PRO_BACKGROUND_SIZE);
+	int i;
+
+	style->background_size_mode = BGS_LENGTH;
+	style->background_size[0] = make_number(0, N_AUTO);
+	style->background_size[1] = make_number(0, N_AUTO);
+
+	if (value && value->type == CSS_KEYWORD)
+	{
+		if (!strcmp(value->data, "cover")) { style->background_size_mode = BGS_COVER; return; }
+		if (!strcmp(value->data, "contain")) { style->background_size_mode = BGS_CONTAIN; return; }
+	}
+
+	for (i = 0; i < 2 && value && is_background_size_value(value); i++, value = value->next)
+		if (value->type != CSS_KEYWORD)
+			style->background_size[i] = number_from_value(value, 0, N_AUTO);
+}
+
+static fz_css_number
+background_position_edge(fz_css_value *value)
+{
+	if (value->type != CSS_KEYWORD)
+		return number_from_value(value, 0, N_PERCENT);
+	if (!strcmp(value->data, "center"))
+		return make_number(50, N_PERCENT);
+	if (!strcmp(value->data, "right") || !strcmp(value->data, "bottom"))
+		return make_number(100, N_PERCENT);
+	return make_number(0, N_PERCENT);
+}
+
+/* background-position: <x> [<y>]; a lone value centers the other axis.
+ * Two keywords may come in either order ("top left"). */
+static void
+background_position_from_property(fz_css_match *match, fz_css_style *style)
+{
+	fz_css_value *x = value_from_property(match, PRO_BACKGROUND_POSITION);
+	fz_css_value *y = NULL;
+
+	style->background_position[0] = make_number(0, N_PERCENT);
+	style->background_position[1] = make_number(0, N_PERCENT);
+
+	if (!x || !is_background_position_value(x))
+		return;
+	if (x->next && is_background_position_value(x->next))
+		y = x->next;
+
+	if (y && x->type == CSS_KEYWORD && y->type == CSS_KEYWORD)
+	{
+		int x_is_vertical = !strcmp(x->data, "top") || !strcmp(x->data, "bottom");
+		int y_is_horizontal = !strcmp(y->data, "left") || !strcmp(y->data, "right");
+		if (x_is_vertical || y_is_horizontal)
+		{
+			fz_css_value *t = x;
+			x = y;
+			y = t;
+		}
+	}
+
+	style->background_position[0] = background_position_edge(x);
+	style->background_position[1] = y ? background_position_edge(y) : make_number(50, N_PERCENT);
+}
+
+/* SumatraPDF: the n-th argument of a transform function, skipping commas. */
+static fz_css_value *
+transform_arg(fz_css_value *fn, int n)
+{
+	fz_css_value *v;
+	for (v = fn->args; v; v = v->next)
+	{
+		if (v->type == ',')
+			continue;
+		if (n-- == 0)
+			return v;
+	}
+	return NULL;
+}
+
+/* A length in layout units; percentages need the box size, so they count as 0. */
+static float
+transform_length(fz_css_value *v)
+{
+	fz_css_number n;
+	if (!v)
+		return 0;
+	n = number_from_value(v, 0, N_LENGTH);
+	return n.unit == N_LENGTH || n.unit == N_NUMBER ? n.value : 0;
+}
+
+static float
+transform_angle(fz_css_value *v)
+{
+	char *end;
+	float a;
+	if (!v)
+		return 0;
+	a = fz_css_strtof(v->data, &end);
+	if (!strcmp(end, "rad"))
+		return a;
+	if (!strcmp(end, "grad"))
+		return a * (float)M_PI / 200;
+	if (!strcmp(end, "turn"))
+		return a * 2 * (float)M_PI;
+	return a * (float)M_PI / 180;
+}
+
+/* transform: a list of 2D functions applied right to left, e.g.
+ * "rotate(0deg) scale(0.05)" (#1293). 3D functions make it fall back to none. */
+static void
+transform_from_property(fz_css_match *match, fz_css_style *style)
+{
+	fz_css_value *fn = value_from_property(match, PRO_TRANSFORM);
+	fz_matrix m = fz_identity;
+
+	style->has_transform = 0;
+	style->transform_origin[0] = make_number(50, N_PERCENT);
+	style->transform_origin[1] = make_number(50, N_PERCENT);
+
+	for (; fn; fn = fn->next)
+	{
+		const char *name = fn->data;
+		fz_css_value *a0 = transform_arg(fn, 0);
+		fz_css_value *a1 = transform_arg(fn, 1);
+		fz_matrix t;
+
+		if (fn->type != '(')
+			return;
+
+		if (!strcmp(name, "scale"))
+		{
+			float sx = a0 ? fz_css_strtof(a0->data, NULL) : 1;
+			t = fz_scale(sx, a1 ? fz_css_strtof(a1->data, NULL) : sx);
+		}
+		else if (!strcmp(name, "scaleX"))
+			t = fz_scale(a0 ? fz_css_strtof(a0->data, NULL) : 1, 1);
+		else if (!strcmp(name, "scaleY"))
+			t = fz_scale(1, a0 ? fz_css_strtof(a0->data, NULL) : 1);
+		else if (!strcmp(name, "translate"))
+			t = fz_translate(transform_length(a0), transform_length(a1));
+		else if (!strcmp(name, "translateX"))
+			t = fz_translate(transform_length(a0), 0);
+		else if (!strcmp(name, "translateY"))
+			t = fz_translate(0, transform_length(a0));
+		else if (!strcmp(name, "rotate"))
+			t = fz_rotate(transform_angle(a0) * 180 / (float)M_PI);
+		else if (!strcmp(name, "matrix"))
+		{
+			float v[6];
+			int i;
+			for (i = 0; i < 6; i++)
+			{
+				fz_css_value *a = transform_arg(fn, i);
+				v[i] = a ? fz_css_strtof(a->data, NULL) : 0;
+			}
+			t = fz_make_matrix(v[0], v[1], v[2], v[3], v[4], v[5]);
+		}
+		else
+			return;
+
+		/* the last function applies to the box first */
+		m = fz_concat(t, m);
+	}
+
+	if (m.a == 1 && m.b == 0 && m.c == 0 && m.d == 1 && m.e == 0 && m.f == 0)
+		return;
+
+	style->has_transform = 1;
+	style->transform[0] = m.a;
+	style->transform[1] = m.b;
+	style->transform[2] = m.c;
+	style->transform[3] = m.d;
+	style->transform[4] = m.e;
+	style->transform[5] = m.f;
+
+	fn = value_from_property(match, PRO_TRANSFORM_ORIGIN);
+	if (fn && is_background_position_value(fn))
+	{
+		style->transform_origin[0] = background_position_edge(fn);
+		if (fn->next && is_background_position_value(fn->next))
+			style->transform_origin[1] = background_position_edge(fn->next);
+	}
+}
+
 void
 fz_default_css_style(fz_context *ctx, fz_css_style *style)
 {
@@ -1880,6 +2150,17 @@ fz_apply_css_style(fz_context *ctx, fz_html_font_set *set, fz_css_style *style, 
 		else if (!strcmp(value->data, "bottom")) style->vertical_align = VA_BOTTOM;
 		else if (!strcmp(value->data, "text-top")) style->vertical_align = VA_TEXT_TOP;
 		else if (!strcmp(value->data, "text-bottom")) style->vertical_align = VA_TEXT_BOTTOM;
+		else if (!strcmp(value->data, "middle")) style->vertical_align = VA_MIDDLE;
+		else if (value->type == CSS_PERCENT)
+		{
+			style->vertical_align = VA_PERCENT;
+			style->vertical_align_number = number_from_value(value, 0, N_PERCENT);
+		}
+		else if (value->type == CSS_LENGTH)
+		{
+			style->vertical_align = VA_LENGTH;
+			style->vertical_align_number = number_from_value(value, 0, N_LENGTH);
+		}
 	}
 
 	value = value_from_property(match, PRO_FONT_SIZE);
@@ -1985,6 +2266,11 @@ fz_apply_css_style(fz_context *ctx, fz_html_font_set *set, fz_css_style *style, 
 	style->text_fill_color = color_from_properties(match, PRO_TEXT_FILL_COLOR, PRO_COLOR, black);
 	style->text_stroke_color = color_from_property(match, PRO_TEXT_STROKE_COLOR, transparent);
 	style->background_color = color_from_property(match, PRO_BACKGROUND_COLOR, transparent);
+	style->background_image = background_image_from_property(match);
+	style->background_repeat = background_repeat_from_property(match);
+	background_size_from_property(match, style);
+	background_position_from_property(match, style);
+	transform_from_property(match, style);
 
 	style->border_spacing = number_from_property(match, PRO_BORDER_SPACING, 0, N_LENGTH);
 
@@ -2024,6 +2310,16 @@ fz_apply_css_style(fz_context *ctx, fz_html_font_set *set, fz_css_style *style, 
 		if (!style->font)
 			style->font = fz_load_html_font(ctx, set, "serif", is_bold, is_italic, style->small_caps);
 	}
+}
+
+const char *
+fz_get_css_match_content(fz_css_match *match)
+{
+	/* only a string: counter() and the like are unsupported, keywords mean no content */
+	fz_css_value *value = value_from_property(match, PRO_CONTENT);
+	if (!value || value->type != CSS_STRING)
+		return NULL;
+	return value->data;
 }
 
 void
@@ -2302,7 +2598,7 @@ static void print_rule(fz_css_rule *rule)
 	for (sel = rule->selector; sel; sel = sel->next)
 	{
 		print_selector(sel);
-		printf(" /* %d */", selector_specificity(sel, 0));
+		printf(" /* %d */", selector_specificity(sel, 0, 0));
 		if (sel->next)
 			printf(", ");
 	}

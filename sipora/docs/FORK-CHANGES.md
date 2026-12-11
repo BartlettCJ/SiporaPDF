@@ -185,9 +185,8 @@
 
 ## Vendored decoder security backports
 
-- `ext/brotli/c/dec/decode.c` and `ext/brotli/c/include/brotli/decode.h` carry Google's Brotli 1.1.1 fix for CVE-2026-111497 on the existing split sources. `ext/versions.txt` and `sipora/THIRD-PARTY-NOTICES.md` record the backport.
-- `ext/jbig2dec/jbig2_image.c` checks the requested height before resizing a bitmap at the same width, following SumatraPDF `ed3163be8f`. `ext/versions.txt` records the guard and matches the version declared by the bundled header.
-- `mupdf/source/xps/xps-doc.c` caps nesting in the metadata walker at 256 levels, following SumatraPDF `3d1747e7c4`. `ext/versions.txt` records the backport to MuPDF 1.27.0.
+- `ext/brotli/brotli.c` includes the decoder fix previously backported to Brotli 1.1.0. `ext/jbig2dec/jbig2dec.c` includes the height guard previously backported to the split jbig2dec source.
+- `mupdf/source/xps/xps-doc.c` applies the MuPDF 1.28.7 metadata recursion limit of 100, replacing the local limit of 256 from the 1.27.0 integration.
 - `ext/libdjvu/DataPool.cpp` documents the scoped lock that protects the file-stream reference during copying. The bundled snapshot already carries this change from SumatraPDF `ff546be24e`, equivalent to the protection restored by `29644e330c`. `ext/versions.txt` records the existing fix.
 
 ## Ebook parser hardening
@@ -195,7 +194,7 @@
 - `src/MobiDoc.cpp` validates MOBI headers, EXTH bounds and record indices, and limits PalmDOC and HUFF/CDIC decompression. Initial text allocation is proportional to the available records.
 - `src/PalmDbReader.cpp` rejects an incomplete PDB record table before reading entries.
 - `src/utils/BitReader.cpp` validates reads and advances without overflowing the bit position.
-- `ext/gumbo-parser/src/parser.c` destroys parse subtrees iteratively without extra allocation. `mupdf/source/fitz/xml.c` bounds Gumbo-to-XML conversion depth and releases the pooled Gumbo tree in bulk.
+- `ext/gumbo-parser/gumbo.c` destroys parse subtrees iteratively without extra allocation, including parser-internal teardown. `mupdf/source/fitz/xml.c` bounds Gumbo-to-XML conversion depth and releases the pooled Gumbo tree in bulk.
 - `mupdf/source/html/mobi.c` checks the record table and rejects PalmDOC commands that overrun their text block in MuPDF's registered MOBI handler.
 
 ## Ebook layout and rendering
@@ -207,3 +206,14 @@
 - `mupdf/source/html/{html-layout.c,html-imp.h,html-doc.c,epub-doc.c}` count pages by drawn content, excluding trailing margins.
 - `mupdf/source/html/epub-doc.c` puts explicitly non-linear spine items after the reading order and keeps their destinations available.
 - `src/MobiDoc.cpp`, `src/MobiDoc.h` and `src/EbookFormatter.cpp` resolve KF8 image resources and display standalone fixed-layout image books using the legacy MOBI paginator.
+
+## MuPDF 1.28.7
+
+`mupdf/` uses Artifex tag `1.28.7` (`7f219ad862f17bb33eb1f4f716a8c03c1b588d9e`) and the applicable patches from the SumatraPDF `550c2989fe1cfa3fbefc2c1cacaa39781a4b68e1` vendor tree. `ext/versions.txt` records the accompanying local library versions and revisions. The exact imported file list is available with `git diff-tree --no-commit-id --name-status -r 74a6c662da -- mupdf ext`.
+
+- `mupdf/source/html/css-apply.c`, `mupdf/source/html/html-parse.c`, `mupdf/source/html/html-layout.c`, and `mupdf/source/svg/svg-run.c` reconcile the Artifex 1.28.7 CSS, table, image and SVG edits with the Windows viewer's existing SumatraPDF patches. `mupdf/source/fitz/output-pdfocr.c` also retains the grayscale source-row advance from SumatraPDF.
+- `mupdf/include/mupdf/fitz/context.h`, `mupdf/include/mupdf/fitz/display-list.h`, `mupdf/include/mupdf/pdf/crypt.h`, `mupdf/source/fitz/error.c`, `mupdf/source/fitz/image.c`, `mupdf/source/pdf/pdf-crypt.c` and `mupdf/source/tools/pdfinfo.c` omit hooks whose callers are specific to the newer SumatraPDF app.
+- `mupdf/source/fitz/font-table.h` restores the embedded Noto fallback selection for the 3.6 Windows build. `mupdf/source/fitz/xml.c`, `mupdf/source/html/mobi.c` and `ext/gumbo-parser/gumbo.c` retain local depth, record and teardown bounds.
+- `src/EngineMupdf.cpp` sets publisher and user CSS per document before layout. `src/libmupdf.def` exports the used MuPDF entry points for the installer variant.
+- `premake5.lua` and `premake5.files.lua` describe the updated engine sources and dependency inputs. Under both `vs2022/` and `vs2026/` the matching files are `MakeLZSA.vcxproj`, `MakeLZSA.vcxproj.filters`, `libdjvu.vcxproj`, `libmupdf.vcxproj`, `libwebp.vcxproj`, `libwebp.vcxproj.filters`, `mupdf-libs.vcxproj`, `mupdf-libs.vcxproj.filters`, `mupdf.vcxproj`, `mupdf.vcxproj.filters`, `utils.vcxproj` and `zlib.vcxproj`.
+- `ext/zlib/zlib.c` clears the deflate section's `GZIP` feature macro before the gz-file section reuses the name for a mode value. `src/SiporaNotices.inc` points to the refreshed embedded notices.

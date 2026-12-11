@@ -1,4 +1,4 @@
-// Copyright (C) 2004-2024 Artifex Software, Inc.
+// Copyright (C) 2004-2026 Artifex Software, Inc.
 //
 // This file is part of MuPDF.
 //
@@ -24,6 +24,7 @@
 #include "html-imp.h"
 
 #include <string.h>
+#include <stdlib.h>
 
 enum { T, R, B, L };
 
@@ -103,6 +104,8 @@ static fz_link *load_link_flow(fz_context *ctx, fz_html_flow *flow, fz_link *hea
 				}
 
 				link = fz_new_derived_link(ctx, fz_link, bbox, dest);
+				if (flow->box->is_noteref)
+					link->flags |= FZ_LINK_FLAG_NOTEREF;
 				link->next = head;
 				head = link;
 			}
@@ -114,8 +117,20 @@ static fz_link *load_link_flow(fz_context *ctx, fz_html_flow *flow, fz_link *hea
 
 static fz_link *load_link_box(fz_context *ctx, fz_html_box *box, fz_link *head, int page, float page_h, const char *dir, const char *file)
 {
+	float page_y0 = page * page_h;
+	float page_y1 = (page + 1) * page_h;
+
 	while (box)
 	{
+		/* SumatraPDF: a laid out block or flow box encloses its lines, so one
+		 * entirely above or below the page has no link on it. Without this
+		 * every page walked the whole document. */
+		if ((box->type == BOX_FLOW || fz_html_box_has_boxes(box)) &&
+			(box->s.layout.b < page_y0 || box->s.layout.y > page_y1))
+		{
+			box = box->next;
+			continue;
+		}
 		if (box->type == BOX_FLOW)
 			head = load_link_flow(ctx, box->u.flow.head, head, page, page_h, dir, file);
 		if (box->down)
@@ -159,12 +174,25 @@ find_first_content(fz_html_box *box)
 }
 
 static float
+find_flow_top(fz_html_flow *node)
+{
+	// try to find next "real" element
+	while (node->type == FLOW_ANCHOR && node->next)
+		node = node->next;
+	// an image flow node's coordinates are the top left corner
+	if (node->type == FLOW_IMAGE)
+		return node->y;
+	// and everything else is the baseline
+	return node->y - node->h * 0.8f;
+}
+
+static float
 find_flow_target(fz_html_flow *flow, const char *id)
 {
 	while (flow)
 	{
 		if (flow->box->id && !strcmp(id, flow->box->id))
-			return flow->y;
+			return find_flow_top(flow);
 		flow = flow->next;
 	}
 	return -1;
@@ -180,7 +208,7 @@ find_box_target(fz_html_box *box, const char *id)
 		{
 			fz_html_flow *flow = find_first_content(box);
 			if (flow)
-				return flow->y;
+				return find_flow_top(flow);
 			return box->s.layout.y;
 		}
 		if (box->type == BOX_FLOW)
@@ -204,6 +232,97 @@ float
 fz_find_html_target(fz_context *ctx, fz_html *html, const char *id)
 {
 	return find_box_target(html->tree.root, id);
+}
+
+/* SumatraPDF: fz_find_html_targets() resolves many ids in one walk of the
+ * tree; calling fz_find_html_target() per outline entry walked it once per
+ * entry, and that ran on every layout. */
+typedef struct
+{
+	const char *id;
+	int idx;
+} html_target_query;
+
+typedef struct
+{
+	html_target_query *queries;
+	int n;
+	float *ys;
+} html_target_search;
+
+static int
+cmp_target_query(const void *a, const void *b)
+{
+	return strcmp(((const html_target_query *)a)->id, ((const html_target_query *)b)->id);
+}
+
+/* Sets the result of every query for id that has none yet. Like
+ * fz_find_html_target(), the first match in tree order wins. */
+static void
+record_target(html_target_search *s, const char *id, float y)
+{
+	int lo = 0, hi = s->n;
+	if (!id || y < 0)
+		return;
+	while (lo < hi)
+	{
+		int mid = lo + (hi - lo) / 2;
+		if (strcmp(s->queries[mid].id, id) < 0)
+			lo = mid + 1;
+		else
+			hi = mid;
+	}
+	for (; lo < s->n && !strcmp(s->queries[lo].id, id); lo++)
+	{
+		float *dst = &s->ys[s->queries[lo].idx];
+		if (*dst < 0)
+			*dst = y;
+	}
+}
+
+/* The same order as find_box_target(). */
+static void
+find_box_targets(html_target_search *s, fz_html_box *box)
+{
+	for (; box; box = box->next)
+	{
+		if (box->id)
+		{
+			fz_html_flow *flow = find_first_content(box);
+			record_target(s, box->id, flow ? find_flow_top(flow) : box->s.layout.y);
+		}
+		if (box->type == BOX_FLOW)
+		{
+			fz_html_flow *flow;
+			for (flow = box->u.flow.head; flow; flow = flow->next)
+				if (flow->box->id)
+					record_target(s, flow->box->id, find_flow_top(flow));
+		}
+		else
+			find_box_targets(s, box->down);
+	}
+}
+
+void
+fz_find_html_targets(fz_context *ctx, fz_html *html, int n, const char **ids, float *ys)
+{
+	html_target_search s = { NULL, 0, ys };
+	int i;
+
+	for (i = 0; i < n; i++)
+		ys[i] = -1;
+	s.queries = fz_malloc_array(ctx, n, html_target_query);
+	for (i = 0; i < n; i++)
+	{
+		if (!ids[i])
+			continue;
+		s.queries[s.n].id = ids[i];
+		s.queries[s.n].idx = i;
+		s.n++;
+	}
+	qsort(s.queries, s.n, sizeof(*s.queries), cmp_target_query);
+	find_box_targets(&s, html->tree.root);
+	fz_free(ctx, s.queries);
 }
 
 static fz_html_flow *
@@ -377,6 +496,8 @@ add_html_outline(fz_context *ctx, struct outline_parser *x, fz_html_box *box)
 	}
 	fz_catch(ctx)
 	{
+		fz_free(ctx, node->uri);
+		fz_free(ctx, node->title);
 		fz_free(ctx, node);
 		fz_rethrow(ctx);
 	}

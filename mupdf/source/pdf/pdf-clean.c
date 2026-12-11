@@ -1,4 +1,4 @@
-// Copyright (C) 2004-2025 Artifex Software, Inc.
+// Copyright (C) 2004-2026 Artifex Software, Inc.
 //
 // This file is part of MuPDF.
 //
@@ -103,6 +103,24 @@ pdf_filter_resources(fz_context *ctx, pdf_document *doc, pdf_obj *in_res, pdf_ob
 	if (obj)
 	{
 		n = pdf_dict_len(ctx, obj);
+		for (i = 0; i < n; i++)
+		{
+			/* Type 3 fonts can have resources in. They can be inherited from the
+			 * page they are in, and when we filter the type3 we insert them
+			 * locally. This can produce a circular reference within the object.
+			 * To avoid this, we ensure here that all Type3 font are themselves
+			 * in the form of a reference.
+			 */
+			pdf_obj *font = pdf_dict_get_val(ctx, obj, i);
+			if (font && !pdf_is_indirect(ctx, font) && pdf_dict_get(ctx, font, PDF_NAME(Subtype)) == PDF_NAME(Type3))
+			{
+				pdf_obj *name = pdf_dict_get_key(ctx, obj, i);
+				int fontobjnum = pdf_create_object(ctx, doc);
+				pdf_update_object(ctx, doc, fontobjnum, font);
+				pdf_dict_put_indirect(ctx, obj, name, fontobjnum);
+				i = 0; /* Restart the loop as pdf_dict_put_drop might have caused the ordering to change. */
+			}
+		}
 		for (i = 0; i < n; i++)
 		{
 			pdf_obj *font = pdf_dict_get_val(ctx, obj, i);
@@ -343,9 +361,9 @@ pdf_filter_xobject_instance(fz_context *ctx, pdf_obj *old_xobj, pdf_obj *page_re
 {
 	pdf_cycle_list cycle;
 	pdf_document *doc = pdf_get_bound_document(ctx, old_xobj);
-	pdf_obj *new_xobj;
-	pdf_obj *new_res, *old_res;
-	fz_buffer *new_buf;
+	pdf_obj *new_xobj = NULL;
+	pdf_obj *new_res = NULL, *old_res;
+	fz_buffer *new_buf = NULL;
 	int struct_parents;
 	fz_matrix matrix;
 
@@ -505,28 +523,28 @@ pdf_redact_end_page(fz_context *ctx, fz_buffer *buf, void *opaque)
 			}
 			else
 			{
-			qp = pdf_dict_get(ctx, annot->obj, PDF_NAME(QuadPoints));
-			n = pdf_array_len(ctx, qp);
-			if (n > 0)
-			{
-				for (i = 0; i < n; i += 8)
+				qp = pdf_dict_get(ctx, annot->obj, PDF_NAME(QuadPoints));
+				n = pdf_array_len(ctx, qp);
+				if (n > 0)
 				{
-					fz_quad q = pdf_to_quad(ctx, qp, i);
-					fz_append_printf(ctx, buf, "%g %g m\n", q.ll.x, q.ll.y);
-					fz_append_printf(ctx, buf, "%g %g l\n", q.lr.x, q.lr.y);
-					fz_append_printf(ctx, buf, "%g %g l\n", q.ur.x, q.ur.y);
-					fz_append_printf(ctx, buf, "%g %g l\n", q.ul.x, q.ul.y);
-					fz_append_string(ctx, buf, "f\n");
+					for (i = 0; i < n; i += 8)
+					{
+						fz_quad q = pdf_to_quad(ctx, qp, i);
+						fz_append_printf(ctx, buf, "%g %g m\n", q.ll.x, q.ll.y);
+						fz_append_printf(ctx, buf, "%g %g l\n", q.lr.x, q.lr.y);
+						fz_append_printf(ctx, buf, "%g %g l\n", q.ur.x, q.ur.y);
+						fz_append_printf(ctx, buf, "%g %g l\n", q.ul.x, q.ul.y);
+						fz_append_string(ctx, buf, "f\n");
+					}
 				}
-			}
-			else
-			{
-				fz_rect r = pdf_dict_get_rect(ctx, annot->obj, PDF_NAME(Rect));
-				fz_append_printf(ctx, buf, "%g %g m\n", r.x0, r.y0);
-				fz_append_printf(ctx, buf, "%g %g l\n", r.x1, r.y0);
-				fz_append_printf(ctx, buf, "%g %g l\n", r.x1, r.y1);
-				fz_append_printf(ctx, buf, "%g %g l\n", r.x0, r.y1);
-				fz_append_string(ctx, buf, "f\n");
+				else
+				{
+					fz_rect r = pdf_dict_get_rect(ctx, annot->obj, PDF_NAME(Rect));
+					fz_append_printf(ctx, buf, "%g %g m\n", r.x0, r.y0);
+					fz_append_printf(ctx, buf, "%g %g l\n", r.x1, r.y0);
+					fz_append_printf(ctx, buf, "%g %g l\n", r.x1, r.y1);
+					fz_append_printf(ctx, buf, "%g %g l\n", r.x0, r.y1);
+					fz_append_string(ctx, buf, "f\n");
 				}
 			}
 		}
@@ -634,7 +652,27 @@ pdf_redact_image_imp(fz_context *ctx, fz_matrix ctm, fz_image *image, fz_pixmap 
 
 		fz_try(ctx)
 		{
-			pixmap = fz_clone_pixmap(ctx, original);
+			enum fz_colorspace_type type = fz_colorspace_type(ctx, original ? original->colorspace : NULL);
+retry_with_base:
+			switch (type)
+			{
+				case FZ_COLORSPACE_NONE:
+				case FZ_COLORSPACE_RGB:
+				case FZ_COLORSPACE_GRAY:
+				case FZ_COLORSPACE_CMYK:
+				case FZ_COLORSPACE_LAB:
+					pixmap = fz_clone_pixmap(ctx, original);
+					break;
+				case FZ_COLORSPACE_INDEXED:
+					type = original->colorspace->u.indexed.base ? original->colorspace->u.indexed.base->type : FZ_COLORSPACE_NONE;
+					goto retry_with_base;
+				case FZ_COLORSPACE_SEPARATION:
+					pixmap = fz_convert_pixmap(ctx, original, fz_device_cmyk(ctx), NULL, NULL, fz_default_color_params, 1);
+					break;
+				default:
+					pixmap = fz_convert_pixmap(ctx, original, fz_device_rgb(ctx), NULL, NULL, fz_default_color_params, 1);
+					break;
+			}
 			if (imagemask)
 				fz_invert_pixmap_alpha(ctx, pixmap);
 		}
@@ -1214,14 +1252,14 @@ static int clip_culler(fz_context *ctx, void *opaque, fz_rect bbox, fz_cull_type
 	case FZ_CULL_GLYPH:
 	case FZ_CULL_IMAGE:
 	case FZ_CULL_SHADING:
-		return (fz_is_empty_rect(fz_intersect_rect(bbox, hc->clip)));
+		return fz_is_empty_rect(fz_intersect_rect(bbox, hc->clip));
 	default:
 		return 0;
 	}
 }
 
 static
-void init_clip_filter(fz_context *ctx, struct clip_filter_state *hc, pdf_page *page, fz_rect *clip)
+void init_clip_filter(fz_context *ctx, struct clip_filter_state *hc, pdf_page *page, fz_rect clip)
 {
 	memset(&hc->filter_opts, 0, sizeof hc->filter_opts);
 	memset(&hc->sanitize_opts, 0, sizeof hc->sanitize_opts);
@@ -1231,7 +1269,7 @@ void init_clip_filter(fz_context *ctx, struct clip_filter_state *hc, pdf_page *p
 	hc->filter_opts.ascii = 0;
 	hc->filter_opts.opaque = hc;
 	hc->filter_opts.filters = hc->filter_list;
-	hc->clip = *clip;
+	hc->clip = clip;
 
 	hc->sanitize_opts.opaque = hc;
 	hc->sanitize_opts.culler = clip_culler;
@@ -1292,15 +1330,20 @@ restart:
 }
 
 void
-pdf_clip_page(fz_context *ctx, pdf_page *page, fz_rect *clip)
+pdf_clip_page(fz_context *ctx, pdf_page *page, fz_rect clip)
 {
 	pdf_document *doc;
 	struct clip_filter_state hc;
+	fz_matrix page_ctm, inv_page_ctm;
 
 	if (page == NULL)
 		return;
 
 	doc = page->doc;
+
+	pdf_page_transform(ctx, page, NULL, &page_ctm);
+	inv_page_ctm = fz_invert_matrix(page_ctm);
+	clip = fz_transform_rect(clip, inv_page_ctm);
 
 	init_clip_filter(ctx, &hc, page, clip);
 

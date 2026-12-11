@@ -1,4 +1,4 @@
-// Copyright (C) 2004-2025 Artifex Software, Inc.
+// Copyright (C) 2004-2026 Artifex Software, Inc.
 //
 // This file is part of MuPDF.
 //
@@ -135,20 +135,9 @@ typedef struct string_walker
 	int graphemes;
 } string_walker;
 
-static int quick_ligature_mov(fz_context *ctx, string_walker *walker, unsigned int i, unsigned int n, int unicode)
+static int quick_ligature(fz_context *ctx, string_walker *walker, unsigned int *in)
 {
-	unsigned int k;
-	for (k = i + n + 1; k < walker->glyph_count; ++k)
-	{
-		walker->glyph_info[k-n] = walker->glyph_info[k];
-		walker->glyph_pos[k-n] = walker->glyph_pos[k];
-	}
-	walker->glyph_count -= n;
-	return unicode;
-}
-
-static int quick_ligature(fz_context *ctx, string_walker *walker, unsigned int i)
-{
+	unsigned int i = *in;
 	if (walker->glyph_info[i].codepoint == 'f' && i + 1 < walker->glyph_count && !fz_font_flags(walker->font)->is_mono)
 	{
 		if (walker->glyph_info[i+1].codepoint == 'f')
@@ -156,32 +145,51 @@ static int quick_ligature(fz_context *ctx, string_walker *walker, unsigned int i
 			if (i + 2 < walker->glyph_count && walker->glyph_info[i+2].codepoint == 'i')
 			{
 				if (fz_encode_character(ctx, walker->font, 0xFB03))
-					return quick_ligature_mov(ctx, walker, i, 2, 0xFB03);
+					return *in += 3, 0xFB03;
 			}
 			if (i + 2 < walker->glyph_count && walker->glyph_info[i+2].codepoint == 'l')
 			{
 				if (fz_encode_character(ctx, walker->font, 0xFB04))
-					return quick_ligature_mov(ctx, walker, i, 2, 0xFB04);
+					return *in += 3, 0xFB04;
 			}
 			if (fz_encode_character(ctx, walker->font, 0xFB00))
-				return quick_ligature_mov(ctx, walker, i, 1, 0xFB00);
+				return *in += 2, 0xFB00;
 		}
 		if (walker->glyph_info[i+1].codepoint == 'i')
 		{
 			if (fz_encode_character(ctx, walker->font, 0xFB01))
-				return quick_ligature_mov(ctx, walker, i, 1, 0xFB01);
+				return *in += 2, 0xFB01;
 		}
 		if (walker->glyph_info[i+1].codepoint == 'l')
 		{
 			if (fz_encode_character(ctx, walker->font, 0xFB02))
-				return quick_ligature_mov(ctx, walker, i, 1, 0xFB02);
+				return *in += 2, 0xFB02;
 		}
 	}
-	return walker->glyph_info[i].codepoint;
+	return *in += 1, walker->glyph_info[i].codepoint;
+}
+
+/* SumatraPDF: CJK text in a generic family (no font-family resolved) gets the
+ * script's system font for the whole run, as browsers do, so punctuation
+ * inside it (“” …… ——) is full width instead of coming from the Latin
+ * default font (#6500) */
+static fz_font *cjk_run_font(fz_context *ctx, fz_font *font, int script, int language)
+{
+	fz_font *cjk;
+	fz_font_flags_t *flags = fz_font_flags(font);
+
+	if (!flags || !flags->html_generic)
+		return font;
+	if (script != UCDN_SCRIPT_HAN && script != UCDN_SCRIPT_HIRAGANA && script != UCDN_SCRIPT_KATAKANA &&
+		script != UCDN_SCRIPT_HANGUL && script != UCDN_SCRIPT_BOPOMOFO)
+		return font;
+	cjk = fz_load_fallback_font(ctx, script, language, flags->is_serif, flags->is_bold, flags->is_italic);
+	return cjk ? cjk : font;
 }
 
 static void init_string_walker(fz_context *ctx, string_walker *walker, hb_buffer_t *hb_buf, int rtl, fz_font *font, int script, int language, int small_caps, const char *text, int cluster_as_graphemes)
 {
+	font = cjk_run_font(ctx, font, script, language);
 	walker->ctx = ctx;
 	walker->hb_buf = hb_buf;
 	walker->rtl = rtl;
@@ -268,7 +276,7 @@ static int walk_string(string_walker *walker)
 		if (walker->graphemes)
 			hb_buffer_set_cluster_level(walker->hb_buf, HB_BUFFER_CLUSTER_LEVEL_MONOTONE_GRAPHEMES);
 		else
-		hb_buffer_set_cluster_level(walker->hb_buf, HB_BUFFER_CLUSTER_LEVEL_CHARACTERS);
+			hb_buffer_set_cluster_level(walker->hb_buf, HB_BUFFER_CLUSTER_LEVEL_CHARACTERS);
 
 		hb_buffer_add_utf8(walker->hb_buf, walker->start, walker->end - walker->start, 0, -1);
 
@@ -305,21 +313,27 @@ static int walk_string(string_walker *walker)
 
 	if (quickshape)
 	{
-		unsigned int i;
-		for (i = 0; i < walker->glyph_count; ++i)
+		unsigned int i, k;
+		for (i = k = 0; i < walker->glyph_count; ++k)
 		{
 			int glyph, unicode;
-			unicode = quick_ligature(ctx, walker, i);
+			if (i != k)
+			{
+				walker->glyph_info[k] = walker->glyph_info[i];
+				walker->glyph_pos[k] = walker->glyph_pos[i];
+			}
+			unicode = quick_ligature(ctx, walker, &i);
 			if (walker->small_caps)
 				glyph = fz_encode_character_sc(ctx, walker->font, unicode);
 			else
 				glyph = fz_encode_character(ctx, walker->font, unicode);
-			walker->glyph_info[i].codepoint = glyph;
-			walker->glyph_pos[i].x_offset = 0;
-			walker->glyph_pos[i].y_offset = 0;
-			walker->glyph_pos[i].x_advance = fz_advance_glyph(ctx, walker->font, glyph, 0) * face->units_per_EM;
-			walker->glyph_pos[i].y_advance = 0;
+			walker->glyph_info[k].codepoint = glyph;
+			walker->glyph_pos[k].x_offset = 0;
+			walker->glyph_pos[k].y_offset = 0;
+			walker->glyph_pos[k].x_advance = fz_advance_glyph(ctx, walker->font, glyph, 0) * face->units_per_EM;
+			walker->glyph_pos[k].y_advance = 0;
 		}
+		walker->glyph_count = k;
 	}
 
 	return 1;
@@ -355,6 +369,56 @@ static void measure_string_w(fz_context *ctx, fz_html_flow *node, hb_buffer_t *h
 	}
 }
 
+/* SumatraPDF: shaping every word of a big book takes seconds and its words repeat
+ * a lot, so remember widths (per em) while measuring. A direct-mapped cache: a
+ * collision overwrites. Lives only for layout_update_widths, while node text
+ * can't change: layout_flow splits words later. */
+#define WIDTH_CACHE_SIZE (1 << 16)
+
+typedef struct
+{
+	const char *text;
+	fz_font *font;
+	float w;
+	int script;
+	int language;
+	int rtl_small_caps;
+} width_cache_entry;
+
+static width_cache_entry *width_cache_find(width_cache_entry *cache, const char *text)
+{
+	unsigned int h = 2166136261u; /* FNV-1a */
+	for (; *text; ++text)
+		h = (h ^ (unsigned char)*text) * 16777619u;
+	return &cache[(h ^ (h >> 16)) & (WIDTH_CACHE_SIZE - 1)];
+}
+
+static void measure_string_w_cached(fz_context *ctx, fz_html_flow *node, hb_buffer_t *hb_buf, width_cache_entry *cache)
+{
+	float em = node->box->s.layout.em;
+	const char *text = get_node_text(ctx, node);
+	width_cache_entry *e = width_cache_find(cache, text);
+	fz_font *font = node->box->style->font;
+	int rtl_small_caps = (node->bidi_level & 1) | (node->box->style->small_caps << 1);
+
+	if (e->text && e->font == font && e->script == node->script && e->language == node->markup_lang &&
+		e->rtl_small_caps == rtl_small_caps && !strcmp(e->text, text))
+	{
+		node->w = e->w * em;
+		return;
+	}
+
+	measure_string_w(ctx, node, hb_buf);
+	if (em <= 0)
+		return;
+	e->text = text;
+	e->font = font;
+	e->w = node->w / em;
+	e->script = node->script;
+	e->language = node->markup_lang;
+	e->rtl_small_caps = rtl_small_caps;
+}
+
 static void measure_string_h(fz_context *ctx, fz_html_flow *node)
 {
 	float em = node->box->s.layout.em;
@@ -365,15 +429,54 @@ static void measure_string_h(fz_context *ctx, fz_html_flow *node)
 }
 
 
+/* SumatraPDF: how far an image reaches above and below the baseline, matching
+ * where layout_line puts it for its vertical-align. top / bottom are placed
+ * against the line box, not the baseline, so they only add their height. */
+static void image_ascent_descent(fz_html_flow *node, float *a, float *d)
+{
+	float em = node->box->s.layout.em;
+	float h = node->h;
+	float r;
+	switch (node->box->style->vertical_align)
+	{
+	default:
+	case VA_BASELINE: *a = h; *d = 0; break;
+	case VA_SUB: *a = h - em / 5; *d = em / 5; break;
+	case VA_SUPER: *a = h + em / 3; *d = 0; break;
+	case VA_MIDDLE: *a = h * 0.5f + em * 0.25f; *d = h * 0.5f - em * 0.25f; break;
+	case VA_TEXT_TOP: *a = em * 0.8f; *d = h - em * 0.8f; break;
+	case VA_TEXT_BOTTOM: *a = h - em * 0.2f; *d = em * 0.2f; break;
+	case VA_TOP:
+	case VA_BOTTOM: *a = 0; *d = 0; break;
+	case VA_PERCENT:
+	case VA_LENGTH:
+		r = fz_from_css_number(node->box->style->vertical_align_number, em,
+			fz_from_css_number_scale(node->box->style->line_height, em), 0);
+		*a = h + r;
+		*d = -r;
+		break;
+	}
+}
+
 static float measure_line(fz_html_flow *node, fz_html_flow *end, float *baseline)
 {
 	float max_a = 0, max_d = 0, h = node->h;
+	int shifted_image = 0;
 	while (node != end)
 	{
 		if (node->type == FLOW_IMAGE)
 		{
-			if (node->h > max_a)
-				max_a = node->h;
+			/* SumatraPDF: an image off the baseline (e.g. vertical-align: middle)
+			 * hangs below it; measuring it as all ascent made the line too short
+			 * and the image overflowed it, down the page (#6677) */
+			float a, d;
+			image_ascent_descent(node, &a, &d);
+			if (node->box->style->vertical_align != VA_BASELINE)
+				shifted_image = 1;
+			if (a > max_a)
+				max_a = a;
+			if (d > max_d)
+				max_d = d;
 		}
 		else if (node->type != FLOW_SBREAK && node->type != FLOW_BREAK && node->type != FLOW_ANCHOR)
 		{
@@ -389,8 +492,24 @@ static float measure_line(fz_html_flow *node, fz_html_flow *end, float *baseline
 			h = node->h;
 		node = node->next;
 	}
+	/* SumatraPDF: room for what reaches above and below the baseline. Only
+	 * with a shifted image, so baseline images keep their line height and a
+	 * page-tall one still fits its page */
+	if (shifted_image && max_a + max_d > h)
+		h = max_a + max_d;
 	*baseline = max_a + (h - max_a - max_d) / 2;
 	return h;
+}
+
+/* SumatraPDF: a break opportunity between CJK chars. CJK text has no spaces,
+ * so justified lines are spread there, as browsers do (#6500). */
+static int is_cjk_gap(fz_html_flow *node, fz_html_flow *end)
+{
+	int s = node->script;
+	if (node->type != FLOW_SBREAK || node->breaks_line || node->next == end)
+		return 0;
+	return s == UCDN_SCRIPT_HAN || s == UCDN_SCRIPT_HIRAGANA || s == UCDN_SCRIPT_KATAKANA ||
+		s == UCDN_SCRIPT_HANGUL || s == UCDN_SCRIPT_BOPOMOFO;
 }
 
 static void layout_line(fz_context *ctx, float indent, float page_w, float line_w, int align, fz_html_flow *start, fz_html_flow *end, fz_html_box *box, float baseline, float line_h)
@@ -410,6 +529,8 @@ static void layout_line(fz_context *ctx, float indent, float page_w, float line_
 	{
 		n++;
 		if (node->type == FLOW_SPACE && node->expand && !node->breaks_line)
+			i++;
+		else if (slop > 0 && is_cjk_gap(node, end))
 			i++;
 	}
 
@@ -485,6 +606,8 @@ static void layout_line(fz_context *ctx, float indent, float page_w, float line_
 			w = 0;
 		else if (node->type == FLOW_SPACE && !node->breaks_line)
 			w += node->expand ? justify : 0;
+		else if (slop > 0 && is_cjk_gap(node, end))
+			w += justify;
 		else if (node->type == FLOW_SHYPHEN && !node->breaks_line)
 			w = 0;
 		else if (node->type == FLOW_SHYPHEN && node->breaks_line)
@@ -493,30 +616,78 @@ static void layout_line(fz_context *ctx, float indent, float page_w, float line_
 		node->x = x;
 		x += w;
 
-		switch (node->box->style->vertical_align)
-		{
-		default:
-		case VA_BASELINE:
-		case VA_SUB:
-		case VA_SUPER:
-		case VA_MIDDLE:
-			va = node->box->s.layout.baseline;
-			break;
-
-		case VA_TOP:
-		case VA_TEXT_TOP:
-			va = -baseline + node->box->s.layout.em * 0.8f;
-			break;
-		case VA_BOTTOM:
-		case VA_TEXT_BOTTOM:
-			va = -baseline + line_h - node->box->s.layout.em * 0.2f;
-			break;
-		}
-
 		if (node->type == FLOW_IMAGE)
-			node->y = y + baseline - node->h;
+		{
+			switch (node->box->style->vertical_align)
+			{
+			default:
+			case VA_BASELINE:
+				node->y = y + baseline - node->h;
+				break;
+			case VA_SUB:
+				node->y = y + baseline - node->h + node->box->s.layout.em / 5;
+				break;
+			case VA_SUPER:
+				node->y = y + baseline - node->h - node->box->s.layout.em / 3;
+				break;
+			case VA_MIDDLE:
+				// middle of the element with the baseline plus half the x-height of the parent
+				node->y = y + baseline - node->box->s.layout.em * 0.25f - node->h * 0.5f;
+				break;
+			case VA_TOP:
+				node->y = y;
+				break;
+			case VA_TEXT_TOP:
+				node->y = y + baseline - node->box->s.layout.em * 0.8f;
+				break;
+			case VA_BOTTOM:
+				node->y = y + line_h - node->h;
+				break;
+			case VA_TEXT_BOTTOM:
+				node->y = y + baseline + node->box->s.layout.em * 0.2f - node->h;
+				break;
+			case VA_PERCENT:
+			case VA_LENGTH:
+				node->y = y + baseline - node->h -
+					fz_from_css_number(
+						node->box->style->vertical_align_number,
+						node->box->s.layout.em,
+						fz_from_css_number_scale(node->box->style->line_height, node->box->s.layout.em),
+						0
+					);
+				break;
+			}
+		}
 		else
 		{
+			switch (node->box->style->vertical_align)
+			{
+			default:
+			case VA_BASELINE:
+			case VA_SUB:
+			case VA_SUPER:
+			case VA_MIDDLE:
+				va = node->box->s.layout.baseline;
+				break;
+
+			case VA_TOP:
+			case VA_TEXT_TOP:
+				va = -baseline + node->box->s.layout.em * 0.8f;
+				break;
+			case VA_BOTTOM:
+			case VA_TEXT_BOTTOM:
+				va = -baseline + line_h - node->box->s.layout.em * 0.2f;
+				break;
+			case VA_PERCENT:
+			case VA_LENGTH:
+				va = -fz_from_css_number(
+					node->box->style->vertical_align_number,
+					node->box->s.layout.em,
+					fz_from_css_number_scale(node->box->style->line_height, node->box->s.layout.em),
+					0
+				);
+				break;
+			}
 			node->y = y + baseline + va;
 			node->h = node->box->s.layout.em;
 		}
@@ -549,6 +720,8 @@ typedef struct
 
 	hb_buffer_t *hb_buf;
 	fz_html_restarter *restart;
+	/* SumatraPDF: 1-based page of the last line laid out, 0 if none */
+	int last_line_page;
 } layout_data;
 
 /* "are we in a restarting context, and still skipping?" */
@@ -560,8 +733,19 @@ typedef struct
 /* "are we in a restarting context, and stopping already?" */
 #define STOPPING_FOR_RESTART(restart) ((restart) && (restart)->end != NULL)
 
+/* SumatraPDF: page height for content laid out without page breaks */
+#define UNPAGINATED_H 1e7f
+
+/* SumatraPDF: least share of the page an image is shrunk to, to stay on an empty page */
+#define MIN_FIT_ON_EMPTY_PAGE 0.75f
+
 #define TRBLCPY(DST,SRC) \
 do { DST[T] = SRC[T] ; DST[R] = SRC[R]; DST[B] = SRC[B]; DST[L] = SRC[L]; } while (0)
+
+static int page_of(layout_data *ld, float y)
+{
+	return 1 + (int)floorf((y - ld->page[T]) / (ld->page[B] - ld->page[T]));
+}
 
 static int flush_line(fz_context *ctx, fz_html_box *box, layout_data *ld, float line_w, int align, float indent, fz_html_flow *a, fz_html_flow *b, fz_html_restarter *restart)
 {
@@ -593,6 +777,7 @@ static int flush_line(fz_context *ctx, fz_html_box *box, layout_data *ld, float 
 			}
 			box->s.layout.b += avail;
 		}
+		ld->last_line_page = page_of(ld, box->s.layout.b);
 	}
 	layout_line(ctx, indent, page_w, line_w, align, a, b, box, baseline, line_h);
 	box->s.layout.b += line_h;
@@ -680,8 +865,8 @@ static void break_word_for_overflow_wrap(fz_context *ctx, fz_html_flow *node, la
 	{
 		/* Left 2 Right */
 		init_string_walker(ctx, &walker, hb_buf, 0 /* L2R */, node->box->style->font, node->script, node->markup_lang, node->box->style->small_caps, text, 1);
-	while (walk_string(&walker))
-	{
+		while (walk_string(&walker))
+		{
 			unsigned int i;
 #ifdef DEBUG_DESPERATE_SPLITTING
 			for (i = 0; i < walker.glyph_count; ++i)
@@ -693,8 +878,8 @@ static void break_word_for_overflow_wrap(fz_context *ctx, fz_html_flow *node, la
 			}
 			printf("\n");
 #endif
-		for (i = 0; i < walker.glyph_count; ++i)
-		{
+			for (i = 0; i < walker.glyph_count; ++i)
+			{
 				uint32_t can_break_here = (hb_glyph_info_get_glyph_flags(&walker.glyph_info[i]) & HB_GLYPH_FLAG_UNSAFE_TO_BREAK) == 0;
 
 				if (can_break_here)
@@ -710,7 +895,7 @@ static void break_word_for_overflow_wrap(fz_context *ctx, fz_html_flow *node, la
 
 				/* Make sure we have the whole cluster */
 				while (i+1 < walker.glyph_count && walker.glyph_info[i].cluster == walker.glyph_info[i+1].cluster)
-			{
+				{
 					i++;
 					w += walker.glyph_pos[i].x_advance * em / walker.scale;
 				}
@@ -720,12 +905,12 @@ static void break_word_for_overflow_wrap(fz_context *ctx, fz_html_flow *node, la
 		{
 			/* node becomes first cluster, node->next becomes the rest */
 			split_flow_at_byte_offset(ctx, ld->pool, node, at);
-				node->next->overflow_wrap = 1;
-				measure_string_w(ctx, node, ld->hb_buf);
-				measure_string_w(ctx, node->next, ld->hb_buf);
-				return;
-			}
+			node->next->overflow_wrap = 1;
+			measure_string_w(ctx, node, ld->hb_buf);
+			measure_string_w(ctx, node->next, ld->hb_buf);
+			return;
 		}
+	}
 	else
 	{
 		/* Right 2 Left */
@@ -740,7 +925,7 @@ static void break_word_for_overflow_wrap(fz_context *ctx, fz_html_flow *node, la
 				printf("%s(%x, %d)",
 					can_break_here ? "|" : " ",
 					walker.glyph_info[i].codepoint, walker.glyph_info[i].cluster);
-	}
+			}
 			printf("\n");
 #endif
 			/* Find the first cluster we can break before. */
@@ -785,7 +970,7 @@ static void break_word_for_overflow_wrap(fz_context *ctx, fz_html_flow *node, la
 
 	/* Unless we've overflowed word is already only one cluster. Don't try breaking here again! */
 	if (w <= max_w)
-	node->atomic = 1;
+		node->atomic = 1;
 }
 
 /*
@@ -796,13 +981,85 @@ static void break_word_for_overflow_wrap(fz_context *ctx, fz_html_flow *node, la
 	box: The BOX_FLOW to layout.
 	top: The enclosing box.
 */
+/* SumatraPDF: the innermost inline box with position: absolute that holds a flow node */
+static fz_html_box *absolute_inline(fz_html_box *box)
+{
+	for (; box && box->type == BOX_INLINE; box = box->up)
+		if (box->style->position == POS_ABSOLUTE)
+			return box;
+	return NULL;
+}
+
+/* SumatraPDF: move the text of an absolutely positioned inline box (InDesign
+ * places every word with <span style="position:absolute;top:..;left:..">) to
+ * its left/top in the containing block. The text is laid out in the line
+ * first, so it still takes up room there (#1293). */
+static void position_absolute_inlines(fz_context *ctx, layout_data *ld, fz_html_box *box)
+{
+	fz_html_flow *node;
+	fz_html_box *abs = NULL;
+	float dx = 0, dy_text = 0, dy_image = 0, top = 0;
+	int has_top = 0, text_done = 0, image_done = 0;
+
+	for (node = box->u.flow.head; node; node = node->next)
+	{
+		const fz_css_style *style;
+		float em;
+		fz_html_box *a = absolute_inline(node->box);
+		if (!a)
+		{
+			abs = NULL;
+			continue;
+		}
+
+		style = a->style;
+		em = a->s.layout.em;
+		if (a != abs)
+		{
+			float cb_w = ld->ancestor[R] - ld->ancestor[L];
+			float cb_h = ld->ancestor[B] - ld->ancestor[T];
+
+			abs = a;
+			dx = 0;
+			if (fz_css_number_defined(style->inset[L]))
+				dx = ld->ancestor[L] + fz_from_css_number(style->inset[L], em, cb_w, 0) - node->x;
+			has_top = fz_css_number_defined(style->inset[T]);
+			if (has_top)
+				top = ld->ancestor[T] + fz_from_css_number(style->inset[T], em, cb_h, 0);
+			text_done = image_done = 0;
+			dy_text = dy_image = 0;
+		}
+
+		/* image y is its top, text y the baseline: top + half-leading + ascent */
+		if (has_top && node->type == FLOW_IMAGE && !image_done)
+		{
+			dy_image = top - node->y;
+			image_done = 1;
+		}
+		else if (has_top && node->type != FLOW_IMAGE && !text_done)
+		{
+			float asc = fz_font_ascender(ctx, style->font);
+			float desc = fz_font_descender(ctx, style->font);
+			float line_h = fz_from_css_number_scale(style->line_height, em);
+			float half_leading = (line_h - (asc - desc) * em) / 2;
+			dy_text = top + half_leading + asc * em - node->y;
+			text_done = 1;
+		}
+
+		node->x += dx;
+		node->y += node->type == FLOW_IMAGE ? dy_image : dy_text;
+	}
+}
+
 static void layout_flow(fz_context *ctx, layout_data *ld, fz_html_box *box, fz_html_box *top)
 {
 	fz_html_flow *node, *line, *candidate, *desperate;
+	fz_html_flow *prev = NULL;
 	fz_html_flow *start_flow = NULL;
 	float line_w, candidate_w, desperate_w, indent, bounds_w;
 	int justify_align;
 	int align;
+	int seen_content = 0;
 	fz_html_restarter *restart = ld->restart;
 
 	float em = box->s.layout.em;
@@ -891,13 +1148,11 @@ static void layout_flow(fz_context *ctx, layout_data *ld, fz_html_box *box, fz_h
 
 		if (node->type == FLOW_IMAGE)
 		{
-			float max_w, max_h;
 			float xs = 1, ys = 1, s;
 			float aspect = 1;
-			float page_h = ld->bounds[B] - ld->bounds[T];
-
-			max_w = ld->bounds[R] - ld->bounds[L];
-			max_h = page_h;
+			float max_w = ld->bounds[R] - ld->bounds[L]; // current block content box width
+			float max_h = ld->page[B] - ld->page[T]; // page height (excluding page margins)
+			float fit_h = max_h;
 
 			/* NOTE: We ignore the image DPI here, since most images in EPUB files have bogus values. */
 			node->w = node->content.image->w * 72.0f / 96.0f;
@@ -905,22 +1160,33 @@ static void layout_flow(fz_context *ctx, layout_data *ld, fz_html_box *box, fz_h
 			aspect = node->h ? node->w / node->h : 0;
 
 			if (node->box->style->width.unit != N_AUTO)
-				node->w = fz_from_css_number(node->box->style->width, top->s.layout.em, ld->bounds[R] - ld->bounds[L], node->w);
+				node->w = fz_from_css_number(node->box->style->width, top->s.layout.em, max_w, node->w);
 			if (node->box->style->height.unit != N_AUTO)
-				node->h = fz_from_css_number(node->box->style->height, top->s.layout.em, page_h, node->h);
+				node->h = fz_from_css_number(node->box->style->height, top->s.layout.em, max_h, node->h);
 			if (node->box->style->width.unit == N_AUTO && node->box->style->height.unit != N_AUTO)
 				node->w = node->h * aspect;
 			if (node->box->style->width.unit != N_AUTO && node->box->style->height.unit == N_AUTO)
 				node->h = (aspect == 0) ? 0 : (node->w / aspect);
 
+			/* SumatraPDF: with only margins above it, moving on would leave a blank page */
+			if (max_h > 0 && !seen_content && ld->last_line_page < page_of(ld, box->s.layout.b))
+			{
+				float avail = max_h - fmodf(box->s.layout.b - ld->page[T], max_h);
+				if (avail >= max_h * MIN_FIT_ON_EMPTY_PAGE)
+					fit_h = avail;
+			}
+
 			/* Shrink image to fit on one page if needed */
 			if (max_w > 0 && node->w > max_w)
 				xs = max_w / node->w;
-			if (max_h > 0 && node->h > max_h)
-				ys = max_h / node->h;
+			if (max_h > 0 && node->h > fit_h)
+				ys = fit_h / node->h;
 			s = fz_min(xs, ys);
 			node->w = node->w * s;
 			node->h = node->h * s;
+			/* SumatraPDF: rounding must not make it too tall for the line to fit */
+			if (max_h > 0 && node->h > fit_h)
+				node->h = fit_h;
 
 		}
 		else if (node->type == FLOW_ANCHOR)
@@ -932,6 +1198,8 @@ static void layout_flow(fz_context *ctx, layout_data *ld, fz_html_box *box, fz_h
 			/* Note: already measured width in layout_update_widths */
 			measure_string_h(ctx, node);
 		}
+		if (node->type != FLOW_ANCHOR && node->type != FLOW_SPACE && node->type != FLOW_SBREAK)
+			seen_content = 1;
 	}
 
 	node = box->u.flow.head;
@@ -975,7 +1243,7 @@ static void layout_flow(fz_context *ctx, layout_data *ld, fz_html_box *box, fz_h
 			/* Remember overflow-wrap word fragments, unless at the beginning of a line. */
 			if (node->overflow_wrap && node != line)
 			{
-				desperate = node;
+				desperate = prev;
 				desperate_w = line_w;
 			}
 			line_w += node->w;
@@ -1021,15 +1289,21 @@ static void layout_flow(fz_context *ctx, layout_data *ld, fz_html_box *box, fz_h
 			}
 			else
 			{
-				break_at = desperate;
+				desperate->breaks_line = 1;
+				break_at = desperate->next;
 				break_w = desperate_w;
 			}
+
+			/* text-indent on right side is already baked into break_w */
+			if (box->markup_dir == FZ_BIDI_RTL)
+				indent = 0;
 
 			if (flush_line(ctx, box, ld, break_w, line_align, indent, line, break_at, restart))
 				return;
 
 			line = break_at;
 			node = break_at;
+			prev = NULL;
 			candidate = NULL;
 			candidate_w = 0;
 			desperate = NULL;
@@ -1050,6 +1324,7 @@ static void layout_flow(fz_context *ctx, layout_data *ld, fz_html_box *box, fz_h
 		}
 		else
 		{
+			prev = node;
 			node = node->next;
 		}
 	}
@@ -1059,6 +1334,8 @@ static void layout_flow(fz_context *ctx, layout_data *ld, fz_html_box *box, fz_h
 		int line_align = (align == TA_JUSTIFY) ? justify_align : align;
 		flush_line(ctx, box, ld, line_w, line_align, indent, line, NULL, restart);
 	}
+
+	position_absolute_inlines(ctx, ld, box);
 
 	ld->used[T] = box->s.layout.y;
 	ld->used[R] = box->s.layout.x + box->s.layout.w;
@@ -1135,16 +1412,16 @@ static int layout_block_page_break(fz_context *ctx, layout_data *ld, float *yp, 
 			*yp += page_h;
 	}
 	if (page_break == PB_RIGHT)
-		{
+	{
 		/* If we're restarting, make sure we only restart on a right page. */
 		if (SHOULD_STOP_FOR_RESTART(restart))
 			restart->end_flags = FZ_HTML_RESTARTER_START_END_FLAGS_SPECIFIC_SIDE;
 		if (side == 1) /* left pages, side == 1 */
-				*yp += page_h;
+			*yp += page_h;
 	}
 
-			return 1;
-		}
+	return 1;
+}
 
 /* === POSITION LOGIC === */
 
@@ -1425,6 +1702,10 @@ pre_position(fz_context *ctx, position_data *pd, layout_data *ld, fz_html_box *b
 	}
 	}
 
+	/* SumatraPDF: absolute descendants are placed against where this box
+	 * ended up, not its static position (#1293) */
+	TRBLCPY(ld->ancestor, ld->bounds);
+
 	box->s.layout.x = ld->bounds[L];
 	box->s.layout.w = 0;
 	box->s.layout.y = ld->bounds[T];
@@ -1594,7 +1875,7 @@ post_position(fz_context *ctx, position_data *pd, layout_data *ld, fz_html_box *
 			{
 				/* Already fine */
 				(void) box;
-	}
+			}
 		}
 		else
 		{
@@ -2278,15 +2559,6 @@ cell_rowspan(fz_html_box *cell)
 	return r;
 }
 
-static inline int
-cell_colspan(fz_html_box *cell)
-{
-	int c = cell->style->colspan;
-	if (c < 1)
-		return 1;
-	return c;
-}
-
 static void
 fixup_collapsed_cell_bottoms_for_row(fz_context *ctx, table_grid *grid, int row, fz_html_box *box)
 {
@@ -2528,8 +2800,8 @@ static int layout_table(fz_context *ctx, layout_data *ld, fz_html_box *box)
 		for (y = 0; y < table->h; y++)
 		{
 			for (x = 0; x < table->w; x++)
-		{
-			fz_html_box *cell, *child;
+			{
+				fz_html_box *cell, *child;
 				float cell_pad;
 				table_cell *tc = cell_at(ctx, table, x, y);
 
@@ -2553,24 +2825,24 @@ static int layout_table(fz_context *ctx, layout_data *ld, fz_html_box *box)
 					tc->maxw = w;
 				}
 				else
-			{
+				{
 					float cellminw = 0;
 					float cellmaxw = 0;
-				for (child = cell->down; child; child = child->next)
-				{
-					float min = largest_min_width(ctx, child) + cell_pad;
-					float max = largest_max_width(ctx, child) + cell_pad;
+					for (child = cell->down; child; child = child->next)
+					{
+						float min = largest_min_width(ctx, child) + cell_pad;
+						float max = largest_max_width(ctx, child) + cell_pad;
 						/* The logic here looks screwy, but isn't! */
 						if (min > cellminw)
 							cellminw = min;
 						if (max > cellmaxw)
 							cellmaxw = max;
-				}
+					}
 					tc->fixed = 0;
 					tc->minw = cellminw;
 					tc->maxw = cellmaxw;
+				}
 			}
-		}
 		}
 
 		/* Now we can calculate the column widths. */
@@ -2591,9 +2863,9 @@ static int layout_table(fz_context *ctx, layout_data *ld, fz_html_box *box)
 
 		if (min_tabw >= avail_w)
 		{
-		/* The minimum table width is equal to or wider than the available space.
+			/* The minimum table width is equal to or wider than the available space.
 			 * Assign the minimum widths and let the lines overflow...
-		 */
+			 */
 			box->s.layout.w = min_tabw;
 			for (col = 0; col < ncol; ++col)
 				colw[col].actual = colw[col].min;
@@ -2608,18 +2880,18 @@ static int layout_table(fz_context *ctx, layout_data *ld, fz_html_box *box)
 		}
 		else
 		{
-		/* The maximum width of the table is greater than the available space, but
-		 * the minimum table width is smaller. In this case, find the difference
-		 * between the available space and the minimum table width, lets call it
-		 * W. Lets also call D the difference between maximum and minimum width of
-		 * the table.
-		 *
-		 * For each column, let d be the difference between maximum and minimum
-		 * width of that column. Now set the column's width to the minimum width
-		 * plus d times W over D. This makes columns with large differences
-		 * between minimum and maximum widths wider than columns with smaller
-		 * differences.
-		 */
+			/* The maximum width of the table is greater than the available space, but
+			 * the minimum table width is smaller. In this case, find the difference
+			 * between the available space and the minimum table width, lets call it
+			 * W. Lets also call D the difference between maximum and minimum width of
+			 * the table.
+			 *
+			 * For each column, let d be the difference between maximum and minimum
+			 * width of that column. Now set the column's width to the minimum width
+			 * plus d times W over D. This makes columns with large differences
+			 * between minimum and maximum widths wider than columns with smaller
+			 * differences.
+			 */
 			float W = (avail_w - min_tabw);
 			float D = (max_tabw - min_tabw);
 			box->s.layout.w = avail_w;
@@ -2628,12 +2900,16 @@ static int layout_table(fz_context *ctx, layout_data *ld, fz_html_box *box)
 				for (col = 0; col < ncol; ++col)
 					colw[col].actual = colw[col].min + W / ncol;
 			}
-		else
-		{
-			for (col = 0; col < ncol; ++col)
-				colw[col].actual = colw[col].min + (colw[col].max - colw[col].min) * W / D;
+			else
+			{
+				for (col = 0; col < ncol; ++col)
+					colw[col].actual = colw[col].min + (colw[col].max - colw[col].min) * W / D;
+			}
 		}
-		}
+
+		/* margin-left and margin-right auto center a table narrower than its container. */
+		if (box->style->margin[L].unit == N_AUTO && box->style->margin[R].unit == N_AUTO && box->s.layout.w < avail_w)
+			box->s.layout.x += (avail_w - box->s.layout.w) / 2;
 
 		/* Layout each row in turn. */
 		for (row = box->down, y = 0; row && y < table->h; row = row->next, y++)
@@ -2724,7 +3000,7 @@ static int layout_table(fz_context *ctx, layout_data *ld, fz_html_box *box)
 			}
 			return 0;
 		}
-		}
+	}
 
 	if (layout_block_page_break(ctx, ld, &ld->used[B], box->style->page_break_after))
 	{
@@ -2758,6 +3034,7 @@ static int layout_block(fz_context *ctx, layout_data *ld, fz_html_box *box)
 	float em = box->s.layout.em;
 	int eop = 0;
 	position_data position;
+	float saved_page[4];
 
 	assert(fz_html_box_has_boxes(box));
 
@@ -2812,6 +3089,14 @@ static int layout_block(fz_context *ctx, layout_data *ld, fz_html_box *box)
 
 	/* At this point, fill is already setup. */
 
+	/* SumatraPDF: a transformed box is drawn as one piece, so its content
+	 * is laid out without page breaks (#1293) */
+	if (style->has_transform)
+	{
+		TRBLCPY(saved_page, ld->page);
+		ld->page[B] = ld->page[T] + UNPAGINATED_H;
+	}
+
 	for (child = box->down; child; child = child->next)
 	{
 		if (SHOULD_STOP_FOR_RESTART(restart))
@@ -2829,7 +3114,7 @@ static int layout_block(fz_context *ctx, layout_data *ld, fz_html_box *box)
 		}
 		ld->used[L] = ld->bounds[L];
 
-			if (child->type == BOX_BLOCK)
+		if (child->type == BOX_BLOCK)
 			eop = layout_block(ctx, ld, child);
 
 		else if (child->type == BOX_TABLE)
@@ -2840,10 +3125,10 @@ static int layout_block(fz_context *ctx, layout_data *ld, fz_html_box *box)
 			layout_flow(ctx, ld, child, box);
 			if (!WE_ARE_SKIPPING(restart))
 			{
-			if (child->s.layout.b > child->s.layout.y)
+				if (child->s.layout.b > child->s.layout.y)
 					box->s.layout.b = ld->used[B];
-				}
 			}
+		}
 
 		if (!WE_ARE_SKIPPING(restart))
 		{
@@ -2863,6 +3148,9 @@ static int layout_block(fz_context *ctx, layout_data *ld, fz_html_box *box)
 
 		ld->bounds[T] = ld->used[B];
 	}
+
+	if (style->has_transform)
+		TRBLCPY(ld->page, saved_page);
 
 	if (post_position(ctx, &position, ld, box, 0))
 	{
@@ -2972,7 +3260,7 @@ static void layout_update_styles(fz_context *ctx, fz_html_box *box, fz_html_box 
 	}
 }
 
-static void layout_update_widths(fz_context *ctx, fz_html_box *box, fz_html_box *top, hb_buffer_t *hb_buf)
+static void layout_update_widths(fz_context *ctx, fz_html_box *box, fz_html_box *top, hb_buffer_t *hb_buf, width_cache_entry *cache)
 {
 	while (box)
 	{
@@ -2989,12 +3277,12 @@ static void layout_update_widths(fz_context *ctx, fz_html_box *box, fz_html_box 
 					node->w = fz_from_css_number(node->box->style->width, top->s.layout.em, node->w, node->w);
 				}
 				else if (node->type == FLOW_WORD || node->type == FLOW_SPACE || node->type == FLOW_SHYPHEN)
-					measure_string_w(ctx, node, hb_buf);
+					measure_string_w_cached(ctx, node, hb_buf, cache);
 			}
 		}
 
 		if (box->down)
-			layout_update_widths(ctx, box->down, box, hb_buf);
+			layout_update_widths(ctx, box->down, box, hb_buf, cache);
 
 		box = box->next;
 	}
@@ -3131,9 +3419,11 @@ fz_restartable_layout_html(fz_context *ctx, fz_html_tree *tree, float start_x, f
 	int unlocked = 0;
 	layout_data ld = { 0 };
 	fz_html_box *box = tree->root;
+	width_cache_entry *cache = NULL;
 
 	fz_var(ld.hb_buf);
 	fz_var(unlocked);
+	fz_var(cache);
 
 	// nothing to layout
 	if (!box->down)
@@ -3177,7 +3467,10 @@ fz_restartable_layout_html(fz_context *ctx, fz_html_tree *tree, float start_x, f
 			box->s.layout.x = start_x;
 			box->s.layout.w = page_w;
 			layout_update_styles(ctx, box->down, box);
-			layout_update_widths(ctx, box->down, box, ld.hb_buf);
+			cache = fz_calloc(ctx, WIDTH_CACHE_SIZE, sizeof(width_cache_entry));
+			layout_update_widths(ctx, box->down, box, ld.hb_buf, cache);
+			fz_free(ctx, cache);
+			cache = NULL;
 			layout_collapse_margins(ctx, box->down, box);
 		}
 
@@ -3190,6 +3483,7 @@ fz_restartable_layout_html(fz_context *ctx, fz_html_tree *tree, float start_x, f
 			fz_hb_lock(ctx);
 		hb_buffer_destroy(ld.hb_buf);
 		fz_hb_unlock(ctx);
+		fz_free(ctx, cache);
 	}
 	fz_catch(ctx)
 	{
@@ -3200,15 +3494,28 @@ fz_restartable_layout_html(fz_context *ctx, fz_html_tree *tree, float start_x, f
 void
 fz_layout_html(fz_context *ctx, fz_html *html, float w, float h, float em)
 {
+	/* SumatraPDF: a viewport with both sizes is a fixed-layout page: exactly
+	 * that size, without the @page margin (#1293) */
+	int fixed = html->meta_w > 0 && html->meta_h > 0;
+
+	/* Override requested page size if the meta viewport defines a width or height */
+	w = fz_max(w, html->meta_w);
+	h = fz_max(h, html->meta_h);
+	if (fixed)
+	{
+		w = html->meta_w;
+		h = html->meta_h;
+	}
+
 	/* If we're already laid out to the specifications we need,
 	 * nothing to do. */
 	if (html->layout_w == w && html->layout_h == h && html->layout_em == em)
 		return;
 
-	html->page_margin[T] = fz_from_css_number(html->tree.root->style->margin[T], em, em, 0);
-	html->page_margin[B] = fz_from_css_number(html->tree.root->style->margin[B], em, em, 0);
-	html->page_margin[L] = fz_from_css_number(html->tree.root->style->margin[L], em, em, 0);
-	html->page_margin[R] = fz_from_css_number(html->tree.root->style->margin[R], em, em, 0);
+	html->page_margin[T] = fixed ? 0 : fz_from_css_number(html->tree.root->style->margin[T], em, em, 0);
+	html->page_margin[B] = fixed ? 0 : fz_from_css_number(html->tree.root->style->margin[B], em, em, 0);
+	html->page_margin[L] = fixed ? 0 : fz_from_css_number(html->tree.root->style->margin[L], em, em, 0);
+	html->page_margin[R] = fixed ? 0 : fz_from_css_number(html->tree.root->style->margin[R], em, em, 0);
 
 	html->page_w = w - html->page_margin[L] - html->page_margin[R];
 	if (html->page_w <= 72)
@@ -3242,363 +3549,46 @@ fz_layout_html(fz_context *ctx, fz_html *html, float w, float h, float em)
 #endif
 }
 
-/* Count drawn content, excluding trailing margins that would add a blank page. */
-static float
-html_content_bottom(fz_html_box *box)
+/* SumatraPDF: the bottom of what a page shows: lines of text and images, and
+ * the padding, border and background of blocks. Not trailing margins: a body
+ * margin after a page-filling image made a blank last page (#6677), and
+ * paged media drops margins at a page end anyway. */
+static float content_bottom(fz_html_box *box)
 {
-	float bottom = 0;
+	float b = 0;
 	for (; box; box = box->next)
 	{
 		if (box->type == BOX_FLOW)
-			bottom = fz_max(bottom, box->s.layout.b);
+			b = fz_max(b, box->s.layout.b);
 		else if (fz_html_box_has_boxes(box))
 		{
-			float padding = box->u.block.padding[B] + box->u.block.border[B];
-			if (padding > 0 || box->style->background_color.a > 0)
-				bottom = fz_max(bottom, box->s.layout.b + padding);
+			float pad = box->u.block.padding[B] + box->u.block.border[B];
+			int visible = pad > 0 || box->style->background_color.a > 0 || box->background_image;
+			if (visible)
+				b = fz_max(b, box->s.layout.b + pad);
 		}
 		if (box->down)
-			bottom = fz_max(bottom, html_content_bottom(box->down));
+			b = fz_max(b, content_bottom(box->down));
 	}
-	return bottom;
+	return b;
 }
 
-int
-fz_html_count_laid_out_pages(fz_context *ctx, fz_html *html)
+int fz_html_count_laid_out_pages(fz_html *html)
 {
-	float pages;
-	if (html->page_h <= 0)
+	float b = content_bottom(html->tree.root);
+	int n;
+	if (html->page_h <= 0 || b <= 0)
 		return 1;
-	/* Absorb roundoff at the page boundary. */
-	pages = ceilf((html_content_bottom(html->tree.root) - 0.01f) / html->page_h);
-	if (pages >= INT_MAX)
-		fz_throw(ctx, FZ_ERROR_LIMIT, "HTML page count is too large");
-	return pages > 1 ? (int)pages : 1;
+	/* a hair over a page boundary is float error, not another page */
+	n = (int)ceilf((b - 0.01f) / html->page_h);
+	return n > 0 ? n : 1;
 }
 
 /* === DRAW === */
 
-typedef struct
-{
-	float rgb[3];
-	float a;
-} unpacked_color;
-
-static inline unpacked_color
-unpack_color(const fz_css_color src)
-{
-	unpacked_color dst;
-	dst.rgb[0] = src.r / 255.0f;
-	dst.rgb[1] = src.g / 255.0f;
-	dst.rgb[2] = src.b / 255.0f;
-	dst.a = src.a / 255.0f;
-	return dst;
-}
-
-static inline int
-color_eq(fz_css_color a, fz_css_color b)
-{
-	return a.r == b.r && a.g == b.g && a.b == b.b && a.a == b.a;
-}
-
-static int draw_flow_box(fz_context *ctx, fz_html_box *box, float page_top, float page_bot, fz_device *dev, fz_matrix ctm, hb_buffer_t *hb_buf, fz_html_restarter *restart)
-{
-	fz_html_flow *node;
-	fz_text *text = NULL;
-	fz_path *line = NULL;
-	fz_matrix trm;
-	fz_css_color prev_color = { 0, 0, 0, 0 };
-	fz_css_color prev_fill_color = { 0, 0, 0, 0 };
-	fz_css_color prev_stroke_color = { 0, 0, 0, 0 };
-	float line_width, prev_line_width = 0;
-	int filling, prev_filling = 0;
-	int stroking, prev_stroking = 0;
-	int restartable_ended = 0;
-	fz_stroke_state *ss = NULL;
-	fz_stroke_state *line_ss = NULL;
-
-	fz_var(text);
-	fz_var(line);
-	fz_var(ss);
-	fz_var(line_ss);
-
-	/* FIXME: HB_DIRECTION_TTB? */
-
-	if (restart && restart->start != NULL && restart->start != box)
-		return 0;
-
-	fz_try(ctx)
-	{
-		for (node = box->u.flow.head; node; node = node->next)
-		{
-			const fz_css_style *style = node->box->style;
-
-			if (restart)
-			{
-				if (restart->start_flow != NULL)
-				{
-					if (restart->start_flow != node)
-						continue;
-					restart->start = NULL;
-					restart->start_flow = NULL;
-				}
-
-				if (restart->end == box && restart->end_flow == node)
-				{
-					restartable_ended = 1;
-					break;
-				}
-			}
-
-			if (node->type == FLOW_IMAGE)
-			{
-				if (node->y >= page_bot || node->y + node->h <= page_top)
-					continue;
-			}
-			else
-			{
-				if (node->y > page_bot || node->y < page_top)
-					continue;
-			}
-
-			if (node->type == FLOW_WORD || node->type == FLOW_SPACE || node->type == FLOW_SHYPHEN)
-			{
-				string_walker walker;
-				const char *s;
-				float x, y;
-				float em;
-
-				if (node->type == FLOW_SPACE && node->breaks_line)
-					continue;
-				if (node->type == FLOW_SHYPHEN && !node->breaks_line)
-					continue;
-				if (style->visibility != V_VISIBLE)
-					continue;
-
-				em = node->box->s.layout.em;
-
-				line_width = fz_from_css_number(style->text_stroke_width, em, em, 0);
-				filling = style->text_fill_color.a != 0;
-				stroking = style->text_stroke_color.a != 0;
-				if (stroking)
-				{
-					if (ss == NULL)
-						ss = fz_new_stroke_state(ctx);
-				}
-				if (line)
-				{
-					if (line_ss == NULL)
-						line_ss = fz_new_stroke_state(ctx);
-				}
-
-				if (	/* If we've changed whether we're filling... */
-					filling != prev_filling ||
-					/* Or we're filling and the color has changed... */
-					(prev_filling && !color_eq(style->text_fill_color, prev_fill_color)) ||
-					/* Or we've changed whether we're stroking... */
-					stroking != prev_stroking ||
-					/* Or we're stroking, and the color or linewidth has changed... */
-					(prev_stroking && (!color_eq(style->text_stroke_color, prev_stroke_color) || line_width != prev_line_width)))
-				{
-					if (text)
-					{
-						if (prev_filling)
-						{
-							unpacked_color color = unpack_color(prev_fill_color);
-							fz_fill_text(ctx, dev, text, ctm, fz_device_rgb(ctx), color.rgb, color.a, fz_default_color_params);
-						}
-						if (prev_stroking)
-						{
-							unpacked_color color = unpack_color(prev_stroke_color);
-							ss->linewidth = prev_line_width;
-							fz_stroke_text(ctx, dev, text, ss, ctm, fz_device_rgb(ctx), color.rgb, color.a, fz_default_color_params);
-						}
-						fz_drop_text(ctx, text);
-						text = NULL;
-					}
-					prev_filling = filling;
-					prev_stroking = stroking;
-				}
-				prev_fill_color = style->text_fill_color;
-				prev_stroke_color = style->text_stroke_color;
-				prev_line_width = line_width;
-
-				if (!color_eq(style->color, prev_color))
-				{
-					if (line)
-					{
-						unpacked_color color = unpack_color(prev_color);
-						fz_stroke_path(ctx, dev, line, line_ss, ctm, fz_device_rgb(ctx), color.rgb, color.a, fz_default_color_params);
-						fz_drop_path(ctx, line);
-						line = NULL;
-					}
-					prev_color = style->color;
-				}
-
-				if (style->text_decoration > 0)
-				{
-					if (!line)
-					{
-						line = fz_new_path(ctx);
-						if (line_ss == NULL)
-							line_ss = fz_new_stroke_state(ctx);
-					}
-					if (style->text_decoration & TD_UNDERLINE)
-					{
-						fz_moveto(ctx, line, node->x, node->y + 1.5f - page_top);
-						fz_lineto(ctx, line, node->x + node->w, node->y + 1.5f - page_top);
-					}
-					if (style->text_decoration & TD_LINE_THROUGH)
-					{
-						fz_moveto(ctx, line, node->x, node->y - em * 0.3f - page_top);
-						fz_lineto(ctx, line, node->x + node->w, node->y - em * 0.3f - page_top);
-					}
-				}
-
-				if (!text)
-					text = fz_new_text(ctx);
-
-				if (node->bidi_level & 1)
-					x = node->x + node->w;
-				else
-					x = node->x;
-				y = node->y;
-
-				trm.a = em;
-				trm.b = 0;
-				trm.c = 0;
-				trm.d = -em;
-				trm.e = x;
-				trm.f = y - page_top;
-
-				s = get_node_text(ctx, node);
-				init_string_walker(ctx, &walker, hb_buf, node->bidi_level & 1, style->font, node->script, node->markup_lang, style->small_caps, s, 0);
-				while (walk_string(&walker))
-				{
-					float node_scale = node->box->s.layout.em / walker.scale;
-					unsigned int i;
-					uint32_t k;
-					int c, n;
-
-					/* Flatten advance and offset into offset array. */
-					int x_advance = 0;
-					int y_advance = 0;
-					for (i = 0; i < walker.glyph_count; ++i)
-					{
-						walker.glyph_pos[i].x_offset += x_advance;
-						walker.glyph_pos[i].y_offset += y_advance;
-						x_advance += walker.glyph_pos[i].x_advance;
-						y_advance += walker.glyph_pos[i].y_advance;
-					}
-
-					if (node->bidi_level & 1)
-						x -= x_advance * node_scale;
-
-					/* Walk characters to find glyph clusters */
-					k = 0;
-					while (walker.start + k < walker.end)
-					{
-						n = fz_chartorune(&c, walker.start + k);
-
-						for (i = 0; i < walker.glyph_count; ++i)
-						{
-							if (walker.glyph_info[i].cluster == k)
-							{
-								trm.e = x + walker.glyph_pos[i].x_offset * node_scale;
-								trm.f = y - walker.glyph_pos[i].y_offset * node_scale - page_top;
-								fz_show_glyph(ctx, text, walker.font, trm,
-										walker.glyph_info[i].codepoint, c,
-										0, node->bidi_level, box->markup_dir, node->markup_lang);
-								c = -1; /* for subsequent glyphs in x-to-many mappings */
-							}
-						}
-
-						/* no glyph found (many-to-many or many-to-one mapping) */
-						if (c != -1)
-						{
-							fz_show_glyph(ctx, text, walker.font, trm,
-									-1, c,
-									0, node->bidi_level, box->markup_dir, node->markup_lang);
-						}
-
-						k += n;
-					}
-
-					if ((node->bidi_level & 1) == 0)
-						x += x_advance * node_scale;
-
-					y += y_advance * node_scale;
-				}
-			}
-			else if (node->type == FLOW_IMAGE)
-			{
-				if (text)
-				{
-					if (filling)
-					{
-						unpacked_color color = unpack_color(prev_fill_color);
-						fz_fill_text(ctx, dev, text, ctm, fz_device_rgb(ctx), color.rgb, color.a, fz_default_color_params);
-					}
-					if (stroking)
-					{
-						unpacked_color color = unpack_color(prev_stroke_color);
-						ss->linewidth = line_width;
-						fz_stroke_text(ctx, dev, text, ss, ctm, fz_device_rgb(ctx), color.rgb, color.a, fz_default_color_params);
-					}
-					fz_drop_text(ctx, text);
-					text = NULL;
-				}
-				if (style->visibility == V_VISIBLE)
-				{
-					float alpha = style->color.a / 255.0f;
-					fz_matrix itm = fz_pre_translate(ctm, node->x, node->y - page_top);
-					itm = fz_pre_scale(itm, node->w, node->h);
-					fz_fill_image(ctx, dev, node->content.image, itm, alpha, fz_default_color_params);
-				}
-			}
-		}
-
-		if (text)
-		{
-			if (filling)
-			{
-				unpacked_color color = unpack_color(prev_fill_color);
-				fz_fill_text(ctx, dev, text, ctm, fz_device_rgb(ctx), color.rgb, color.a, fz_default_color_params);
-			}
-			if (stroking)
-			{
-				unpacked_color color = unpack_color(prev_stroke_color);
-				ss->linewidth = prev_line_width;
-				fz_stroke_text(ctx, dev, text, ss, ctm, fz_device_rgb(ctx), color.rgb, color.a, fz_default_color_params);
-			}
-			fz_drop_text(ctx, text);
-			text = NULL;
-		}
-
-		if (line)
-		{
-			unpacked_color color = unpack_color(prev_color);
-			fz_stroke_path(ctx, dev, line, line_ss, ctm, fz_device_rgb(ctx), color.rgb, color.a, fz_default_color_params);
-			fz_drop_path(ctx, line);
-			line = NULL;
-		}
-	}
-	fz_always(ctx)
-	{
-		fz_drop_text(ctx, text);
-		fz_drop_path(ctx, line);
-		fz_drop_stroke_state(ctx, ss);
-		fz_drop_stroke_state(ctx, line_ss);
-	}
-	fz_catch(ctx)
-		fz_rethrow(ctx);
-
-	return restartable_ended;
-}
-
 static void draw_rect(fz_context *ctx, fz_device *dev, fz_matrix ctm, float page_top, fz_css_color color, float x0, float y0, float x1, float y1)
 {
-		float rgb[3];
+	float rgb[3];
 	fz_path *path;
 
 	if (color.a <= 0)
@@ -3612,37 +3602,6 @@ static void draw_rect(fz_context *ctx, fz_device *dev, fz_matrix ctm, float page
 		fz_lineto(ctx, path, x1, y0 - page_top);
 		fz_lineto(ctx, path, x1, y1 - page_top);
 		fz_lineto(ctx, path, x0, y1 - page_top);
-		fz_closepath(ctx, path);
-
-		rgb[0] = color.r / 255.0f;
-		rgb[1] = color.g / 255.0f;
-		rgb[2] = color.b / 255.0f;
-
-		fz_fill_path(ctx, dev, path, 0, ctm, fz_device_rgb(ctx), rgb, color.a / 255.0f, fz_default_color_params);
-	}
-	fz_always(ctx)
-		fz_drop_path(ctx, path);
-	fz_catch(ctx)
-		fz_rethrow(ctx);
-}
-
-static void draw_quad(fz_context *ctx, fz_device *dev, fz_matrix ctm, fz_css_color color,
-	float x0, float y0, float x1, float y1, float x2, float y2, float x3, float y3)
-{
-	float rgb[3];
-	fz_path *path;
-
-	if (color.a <= 0)
-		return;
-
-	path = fz_new_path(ctx);
-
-	fz_try(ctx)
-	{
-		fz_moveto(ctx, path, x0, y0);
-		fz_lineto(ctx, path, x1, y1);
-		fz_lineto(ctx, path, x2, y2);
-		fz_lineto(ctx, path, x3, y3);
 		fz_closepath(ctx, path);
 
 		rgb[0] = color.r / 255.0f;
@@ -3744,204 +3703,72 @@ static void draw_dotted_line(fz_context *ctx, fz_device *dev, fz_matrix ctm, fz_
 		fz_rethrow(ctx);
 }
 
-static const char *roman_uc[3][10] = {
-	{ "", "I", "II", "III", "IV", "V", "VI", "VII", "VIII", "IX" },
-	{ "", "X", "XX", "XXX", "XL", "L", "LX", "LXX", "LXXX", "XC" },
-	{ "", "C", "CC", "CCC", "CD", "D", "DC", "DCC", "DCCC", "CM" },
-};
-
-static const char *roman_lc[3][10] = {
-	{ "", "i", "ii", "iii", "iv", "v", "vi", "vii", "viii", "ix" },
-	{ "", "x", "xx", "xxx", "xl", "l", "lx", "lxx", "lxxx", "xc" },
-	{ "", "c", "cc", "ccc", "cd", "d", "dc", "dcc", "dccc", "cm" },
-};
-
-static void format_roman_number(fz_context *ctx, char *buf, int size, int n, const char *sym[3][10], const char *sym_m)
+static void draw_quad(fz_context *ctx, fz_device *dev, fz_matrix ctm, fz_css_color color,
+	float x0, float y0, float x1, float y1, float x2, float y2, float x3, float y3)
 {
-	int I = n % 10;
-	int X = (n / 10) % 10;
-	int C = (n / 100) % 10;
-	int M = (n / 1000);
+	float rgb[3];
+	fz_path *path;
 
-	fz_strlcpy(buf, "", size);
-	while (M--)
-		fz_strlcat(buf, sym_m, size);
-	fz_strlcat(buf, sym[2][C], size);
-	fz_strlcat(buf, sym[1][X], size);
-	fz_strlcat(buf, sym[0][I], size);
-	fz_strlcat(buf, ". ", size);
-}
-
-static void format_alpha_number(fz_context *ctx, char *buf, int size, int n, int alpha, int omega)
-{
-	int base = omega - alpha + 1;
-	int tmp[40];
-	int i, c;
-
-	if (alpha > 256) /* to skip final-s for greek */
-		--base;
-
-	/* Bijective base-26 (base-24 for greek) numeration */
-	i = 0;
-	while (n > 0)
-	{
-		--n;
-		c = n % base + alpha;
-		if (alpha > 256 && c > alpha + 16) /* skip final-s for greek */
-			++c;
-		tmp[i++] = c;
-		n /= base;
-	}
-
-	while (i > 0)
-		buf += fz_runetochar(buf, tmp[--i]);
-	*buf++ = '.';
-	*buf++ = ' ';
-	*buf = 0;
-}
-
-static void format_list_number(fz_context *ctx, int type, int x, char *buf, int size)
-{
-	switch (type)
-	{
-	case LST_NONE: fz_strlcpy(buf, "", size); break;
-	case LST_DISC: fz_snprintf(buf, size, "%C  ", 0x2022); break; /* U+2022 BULLET */
-	case LST_CIRCLE: fz_snprintf(buf, size, "%C  ", 0x25CB); break; /* U+25CB WHITE CIRCLE */
-	case LST_SQUARE: fz_snprintf(buf, size, "%C  ", 0x25A0); break; /* U+25A0 BLACK SQUARE */
-	default:
-	case LST_DECIMAL: fz_snprintf(buf, size, "%d. ", x); break;
-	case LST_DECIMAL_ZERO: fz_snprintf(buf, size, "%02d. ", x); break;
-	case LST_LC_ROMAN: format_roman_number(ctx, buf, size, x, roman_lc, "m"); break;
-	case LST_UC_ROMAN: format_roman_number(ctx, buf, size, x, roman_uc, "M"); break;
-	case LST_LC_ALPHA: format_alpha_number(ctx, buf, size, x, 'a', 'z'); break;
-	case LST_UC_ALPHA: format_alpha_number(ctx, buf, size, x, 'A', 'Z'); break;
-	case LST_LC_LATIN: format_alpha_number(ctx, buf, size, x, 'a', 'z'); break;
-	case LST_UC_LATIN: format_alpha_number(ctx, buf, size, x, 'A', 'Z'); break;
-	case LST_LC_GREEK: format_alpha_number(ctx, buf, size, x, 0x03B1, 0x03C9); break;
-	case LST_UC_GREEK: format_alpha_number(ctx, buf, size, x, 0x0391, 0x03A9); break;
-	}
-}
-
-static fz_html_flow *find_list_mark_anchor(fz_context *ctx, fz_html_box *box)
-{
-	/* find first flow node in <li> tag */
-	while (box)
-	{
-		if (box->type == BOX_FLOW)
-			return box->u.flow.head;
-		box = box->down;
-	}
-	return NULL;
-}
-
-static void draw_list_mark(fz_context *ctx, fz_html_box *box, float page_top, float page_bot, fz_device *dev, fz_matrix ctm, int n)
-{
-	fz_font *font;
-	fz_text *text;
-	fz_matrix trm;
-	fz_html_flow *line;
-	float y, w;
-	float color[4];
-	const char *s;
-	char buf[40];
-	int c, g;
-
-	trm = fz_scale(box->s.layout.em, -box->s.layout.em);
-
-	line = find_list_mark_anchor(ctx, box);
-	if (line)
-	{
-		y = line->y;
-	}
-	else
-	{
-		float h = fz_from_css_number_scale(box->style->line_height, box->s.layout.em);
-		float a = box->s.layout.em * 0.8f;
-		float d = box->s.layout.em * 0.2f;
-		if (a + d > h)
-			h = a + d;
-		y = box->s.layout.y + a + (h - a - d) / 2;
-	}
-
-	if (y > page_bot || y < page_top)
+	if (color.a <= 0)
 		return;
 
-	format_list_number(ctx, box->style->list_style_type, n, buf, sizeof buf);
-
-	s = buf;
-	w = 0;
-	while (*s)
-	{
-		s += fz_chartorune(&c, s);
-		g = fz_encode_character_with_fallback(ctx, box->style->font, c, UCDN_SCRIPT_LATIN, FZ_LANG_UNSET, &font);
-		w += fz_advance_glyph(ctx, font, g, 0) * box->s.layout.em;
-	}
-
-	text = fz_new_text(ctx);
+	path = fz_new_path(ctx);
 
 	fz_try(ctx)
 	{
-		s = buf;
-		trm.e = box->s.layout.x - w;
-		trm.f = y - page_top;
-		while (*s)
-		{
-			s += fz_chartorune(&c, s);
-			g = fz_encode_character_with_fallback(ctx, box->style->font, c, UCDN_SCRIPT_LATIN, FZ_LANG_UNSET, &font);
-			fz_show_glyph(ctx, text, font, trm, g, c, 0, 0, FZ_BIDI_NEUTRAL, FZ_LANG_UNSET);
-			trm.e += fz_advance_glyph(ctx, font, g, 0) * box->s.layout.em;
-		}
+		fz_moveto(ctx, path, x0, y0);
+		fz_lineto(ctx, path, x1, y1);
+		fz_lineto(ctx, path, x2, y2);
+		fz_lineto(ctx, path, x3, y3);
+		fz_closepath(ctx, path);
 
-		color[0] = box->style->color.r / 255.0f;
-		color[1] = box->style->color.g / 255.0f;
-		color[2] = box->style->color.b / 255.0f;
-		color[3] = box->style->color.a / 255.0f;
+		rgb[0] = color.r / 255.0f;
+		rgb[1] = color.g / 255.0f;
+		rgb[2] = color.b / 255.0f;
 
-		fz_fill_text(ctx, dev, text, ctm, fz_device_rgb(ctx), color, color[3], fz_default_color_params);
+		fz_fill_path(ctx, dev, path, 0, ctm, fz_device_rgb(ctx), rgb, color.a / 255.0f, fz_default_color_params);
 	}
 	fz_always(ctx)
-		fz_drop_text(ctx, text);
+		fz_drop_path(ctx, path);
 	fz_catch(ctx)
 		fz_rethrow(ctx);
 }
 
-static int draw_block_box(fz_context *ctx, fz_html_box *box, float page_top, float page_bot, fz_device *dev, fz_matrix ctm, hb_buffer_t *hb_buf, fz_html_restarter *restart);
-static int draw_table_row(fz_context *ctx, fz_html_box *box, float page_top, float page_bot, fz_device *dev, fz_matrix ctm, hb_buffer_t *hb_buf, fz_html_restarter *restart);
-
-static int draw_box(fz_context *ctx, fz_html_box *box, float page_top, float page_bot, fz_device *dev, fz_matrix ctm, hb_buffer_t *hb_buf, fz_html_restarter *restart)
+typedef struct
 {
-	int ret = 0;
-	int str = fz_html_tag_to_structure(box->tag);
+	float rgb[3];
+	float a;
+} unpacked_color;
 
-	if (str != FZ_STRUCTURE_INVALID)
-		fz_begin_structure(ctx, dev, str, box->tag, 0);
+static inline unpacked_color
+unpack_color(const fz_css_color src)
+{
+	unpacked_color dst;
+	dst.rgb[0] = src.r / 255.0f;
+	dst.rgb[1] = src.g / 255.0f;
+	dst.rgb[2] = src.b / 255.0f;
+	dst.a = src.a / 255.0f;
+	return dst;
+}
 
-	switch (box->type)
+static inline int
+color_eq(fz_css_color a, fz_css_color b)
+{
+	return a.r == b.r && a.g == b.g && a.b == b.b && a.a == b.a;
+}
+
+static const fz_css_color transparent = { 0, 0, 0, 0 };
+
+static fz_css_color
+find_inline_background_color(fz_context *ctx, fz_html_box *box)
+{
+	while (box && box->type == BOX_INLINE)
 	{
-	case BOX_TABLE_ROW:
-		if (restart && restart->end == box)
-			ret = 1;
-		else if (draw_table_row(ctx, box, page_top, page_bot, dev, ctm, hb_buf, restart))
-			ret = 1;
-		break;
-	case BOX_TABLE:
-	case BOX_TABLE_CELL:
-	case BOX_BLOCK:
-		if (restart && restart->end == box)
-			ret = 1;
-		else if (draw_block_box(ctx, box, page_top, page_bot, dev, ctm, hb_buf, restart))
-			ret = 1;
-		break;
-	case BOX_FLOW:
-		if (draw_flow_box(ctx, box, page_top, page_bot, dev, ctm, hb_buf, restart))
-			ret = 1;
-		break;
+		if (box->style->background_color.a > 0)
+			return box->style->background_color;
+		box = box->up;
 	}
-
-	if (str != FZ_STRUCTURE_INVALID)
-		fz_end_structure(ctx, dev);
-
-	return ret;
+	return (fz_css_color){ 0, 0, 0, 0 };
 }
 
 static fz_css_color
@@ -4368,7 +4195,642 @@ do_borders(fz_context *ctx, fz_device *dev, fz_matrix ctm, float page_top, fz_ht
 		draw_border(ctx, dev, ctm, box, L, x0, y0, x1, y1);
 }
 
-static int draw_block_box(fz_context *ctx, fz_html_box *box, float page_top, float page_bot, fz_device *dev, fz_matrix ctm, hb_buffer_t *hb_buf, fz_html_restarter *restart)
+static const char *roman_uc[3][10] = {
+	{ "", "I", "II", "III", "IV", "V", "VI", "VII", "VIII", "IX" },
+	{ "", "X", "XX", "XXX", "XL", "L", "LX", "LXX", "LXXX", "XC" },
+	{ "", "C", "CC", "CCC", "CD", "D", "DC", "DCC", "DCCC", "CM" },
+};
+
+static const char *roman_lc[3][10] = {
+	{ "", "i", "ii", "iii", "iv", "v", "vi", "vii", "viii", "ix" },
+	{ "", "x", "xx", "xxx", "xl", "l", "lx", "lxx", "lxxx", "xc" },
+	{ "", "c", "cc", "ccc", "cd", "d", "dc", "dcc", "dccc", "cm" },
+};
+
+static void format_roman_number(fz_context *ctx, char *buf, int size, int n, const char *sym[3][10], const char *sym_m)
+{
+	int I = n % 10;
+	int X = (n / 10) % 10;
+	int C = (n / 100) % 10;
+	int M = (n / 1000);
+
+	fz_strlcpy(buf, "", size);
+	while (M--)
+		fz_strlcat(buf, sym_m, size);
+	fz_strlcat(buf, sym[2][C], size);
+	fz_strlcat(buf, sym[1][X], size);
+	fz_strlcat(buf, sym[0][I], size);
+	fz_strlcat(buf, ". ", size);
+}
+
+static void format_alpha_number(fz_context *ctx, char *buf, int size, int n, int alpha, int omega)
+{
+	int base = omega - alpha + 1;
+	int tmp[40];
+	int i, c;
+
+	if (alpha > 256) /* to skip final-s for greek */
+		--base;
+
+	/* Bijective base-26 (base-24 for greek) numeration */
+	i = 0;
+	while (n > 0)
+	{
+		--n;
+		c = n % base + alpha;
+		if (alpha > 256 && c > alpha + 16) /* skip final-s for greek */
+			++c;
+		tmp[i++] = c;
+		n /= base;
+	}
+
+	while (i > 0)
+		buf += fz_runetochar(buf, tmp[--i]);
+	*buf++ = '.';
+	*buf++ = ' ';
+	*buf = 0;
+}
+
+static void format_list_number(fz_context *ctx, int type, int x, char *buf, int size)
+{
+	switch (type)
+	{
+	case LST_NONE: fz_strlcpy(buf, "", size); break;
+	case LST_DISC: fz_snprintf(buf, size, "%C  ", 0x2022); break; /* U+2022 BULLET */
+	case LST_CIRCLE: fz_snprintf(buf, size, "%C  ", 0x25CB); break; /* U+25CB WHITE CIRCLE */
+	case LST_SQUARE: fz_snprintf(buf, size, "%C  ", 0x25A0); break; /* U+25A0 BLACK SQUARE */
+	default:
+	case LST_DECIMAL: fz_snprintf(buf, size, "%d. ", x); break;
+	case LST_DECIMAL_ZERO: fz_snprintf(buf, size, "%02d. ", x); break;
+	case LST_LC_ROMAN: format_roman_number(ctx, buf, size, x, roman_lc, "m"); break;
+	case LST_UC_ROMAN: format_roman_number(ctx, buf, size, x, roman_uc, "M"); break;
+	case LST_LC_ALPHA: format_alpha_number(ctx, buf, size, x, 'a', 'z'); break;
+	case LST_UC_ALPHA: format_alpha_number(ctx, buf, size, x, 'A', 'Z'); break;
+	case LST_LC_LATIN: format_alpha_number(ctx, buf, size, x, 'a', 'z'); break;
+	case LST_UC_LATIN: format_alpha_number(ctx, buf, size, x, 'A', 'Z'); break;
+	case LST_LC_GREEK: format_alpha_number(ctx, buf, size, x, 0x03B1, 0x03C9); break;
+	case LST_UC_GREEK: format_alpha_number(ctx, buf, size, x, 0x0391, 0x03A9); break;
+	}
+}
+
+static fz_html_flow *find_list_mark_anchor(fz_context *ctx, fz_html_box *box)
+{
+	/* find first flow node in <li> tag */
+	while (box)
+	{
+		if (box->type == BOX_FLOW)
+			return box->u.flow.head;
+		box = box->down;
+	}
+	return NULL;
+}
+
+static void draw_list_mark(fz_context *ctx, fz_html_box *box, float page_top, float page_bot, fz_device *dev, fz_matrix ctm, int n)
+{
+	fz_font *font;
+	fz_text *text;
+	fz_matrix trm;
+	fz_html_flow *line;
+	float y, w;
+	float color[4];
+	const char *s;
+	char buf[40];
+	int c, g;
+
+	trm = fz_scale(box->s.layout.em, -box->s.layout.em);
+
+	line = find_list_mark_anchor(ctx, box);
+	if (line)
+	{
+		y = line->y;
+	}
+	else
+	{
+		float h = fz_from_css_number_scale(box->style->line_height, box->s.layout.em);
+		float a = box->s.layout.em * 0.8f;
+		float d = box->s.layout.em * 0.2f;
+		if (a + d > h)
+			h = a + d;
+		y = box->s.layout.y + a + (h - a - d) / 2;
+	}
+
+	if (y > page_bot || y < page_top)
+		return;
+
+	format_list_number(ctx, box->style->list_style_type, n, buf, sizeof buf);
+
+	s = buf;
+	w = 0;
+	while (*s)
+	{
+		s += fz_chartorune(&c, s);
+		g = fz_encode_character_with_fallback(ctx, box->style->font, c, UCDN_SCRIPT_LATIN, FZ_LANG_UNSET, &font);
+		w += fz_advance_glyph(ctx, font, g, 0) * box->s.layout.em;
+	}
+
+	text = fz_new_text(ctx);
+
+	fz_try(ctx)
+	{
+		s = buf;
+		trm.e = box->s.layout.x - w;
+		trm.f = y - page_top;
+		while (*s)
+		{
+			s += fz_chartorune(&c, s);
+			g = fz_encode_character_with_fallback(ctx, box->style->font, c, UCDN_SCRIPT_LATIN, FZ_LANG_UNSET, &font);
+			fz_show_glyph(ctx, text, font, trm, g, c, 0, 0, FZ_BIDI_NEUTRAL, FZ_LANG_UNSET);
+			trm.e += fz_advance_glyph(ctx, font, g, 0) * box->s.layout.em;
+		}
+
+		color[0] = box->style->color.r / 255.0f;
+		color[1] = box->style->color.g / 255.0f;
+		color[2] = box->style->color.b / 255.0f;
+		color[3] = box->style->color.a / 255.0f;
+
+		fz_fill_text(ctx, dev, text, ctm, fz_device_rgb(ctx), color, color[3], fz_default_color_params);
+	}
+	fz_always(ctx)
+		fz_drop_text(ctx, text);
+	fz_catch(ctx)
+		fz_rethrow(ctx);
+}
+
+#define MAX_BACKGROUND_TILES 4096
+
+static void draw_background_image(fz_context *ctx, fz_device *dev, fz_matrix ctm, float page_top, fz_html_box *box, float x0, float y0, float x1, float y1)
+{
+	const fz_css_style *style = box->style;
+	fz_image *img = box->background_image;
+	float em = box->s.layout.em;
+	float bw = x1 - x0, bh = y1 - y0;
+	float iw = img->w * 72.0f / 96.0f, ih = img->h * 72.0f / 96.0f;
+	float w, h, ox, oy, sx, sy, ex, ey, tx, ty;
+	float tiles;
+	int repeat_x, repeat_y;
+	fz_rect area;
+	fz_path *clip;
+
+	if (iw <= 0 || ih <= 0 || bw <= 0 || bh <= 0)
+		return;
+
+	if (style->background_size_mode == BGS_COVER || style->background_size_mode == BGS_CONTAIN)
+	{
+		float scale = style->background_size_mode == BGS_COVER ? fz_max(bw / iw, bh / ih) : fz_min(bw / iw, bh / ih);
+		w = iw * scale;
+		h = ih * scale;
+	}
+	else
+	{
+		fz_css_number sw = style->background_size[0], sh = style->background_size[1];
+		w = fz_from_css_number(sw, em, bw, iw);
+		h = fz_from_css_number(sh, em, bh, ih);
+		if (sw.unit == N_AUTO && sh.unit != N_AUTO)
+			w = h * iw / ih;
+		else if (sh.unit == N_AUTO && sw.unit != N_AUTO)
+			h = w * ih / iw;
+	}
+	if (w <= 0 || h <= 0)
+		return;
+
+	/* A percentage positions the image within the free space, so 50% centers it. */
+	ox = x0 + fz_from_css_number(style->background_position[0], em, bw - w, 0);
+	oy = y0 + fz_from_css_number(style->background_position[1], em, bh - h, 0);
+
+	repeat_x = style->background_repeat == BGR_REPEAT || style->background_repeat == BGR_REPEAT_X;
+	repeat_y = style->background_repeat == BGR_REPEAT || style->background_repeat == BGR_REPEAT_Y;
+	sx = ox; ex = ox + w;
+	sy = oy; ey = oy + h;
+	if (repeat_x)
+	{
+		sx = ox - ceilf((ox - x0) / w) * w;
+		ex = x1;
+	}
+	if (repeat_y)
+	{
+		sy = oy - ceilf((oy - y0) / h) * h;
+		ey = y1;
+	}
+	tiles = ceilf((ex - sx) / w) * ceilf((ey - sy) / h);
+	if (tiles > MAX_BACKGROUND_TILES)
+	{
+		sx = ox; ex = ox + w;
+		sy = oy; ey = oy + h;
+	}
+
+	area = fz_make_rect(x0, y0 - page_top, x1, y1 - page_top);
+	clip = fz_new_path(ctx);
+	fz_try(ctx)
+	{
+		fz_rectto(ctx, clip, area.x0, area.y0, area.x1, area.y1);
+		fz_clip_path(ctx, dev, clip, 0, ctm, fz_transform_rect(area, ctm));
+		fz_try(ctx)
+		{
+			for (ty = sy; ty < ey; ty += h)
+			{
+				for (tx = sx; tx < ex; tx += w)
+				{
+					fz_matrix itm = fz_pre_translate(ctm, tx, ty - page_top);
+					itm = fz_pre_scale(itm, w, h);
+					fz_fill_image(ctx, dev, img, itm, 1, fz_default_color_params);
+				}
+			}
+		}
+		fz_always(ctx)
+			fz_pop_clip(ctx, dev);
+		fz_catch(ctx)
+			fz_rethrow(ctx);
+	}
+	fz_always(ctx)
+		fz_drop_path(ctx, clip);
+	fz_catch(ctx)
+		fz_rethrow(ctx);
+}
+
+static void
+draw_skipped_bg_and_borders(fz_context *ctx, fz_html_box *box, float page_top, float page_bot, fz_device *dev, fz_matrix ctm, int first_entry)
+{
+	float x0, y0, x1, y1;
+	float *padding;
+	float cell_padding_top, cell_padding_bot;
+
+	if (!box)
+		return;
+
+	draw_skipped_bg_and_borders(ctx, box->up, page_top, page_bot, dev, ctm, first_entry && box->up->down == box);
+
+	if (!fz_html_box_has_boxes(box))
+		return;
+
+	/* We always want to draw our background color. */
+	padding = box->u.block.padding;
+	cell_padding_top = box->type == BOX_TABLE_CELL ? box->u.block.margin[T] : 0;
+	cell_padding_bot = box->type == BOX_TABLE_CELL ? box->u.block.margin[B] : 0;
+
+	x0 = box->s.layout.x - padding[L];
+	y0 = box->s.layout.y - padding[T];
+	x1 = box->s.layout.x + box->s.layout.w + padding[R];
+	y1 = box->s.layout.b + padding[B];
+
+	if (y1 > y0)
+		draw_rect(ctx, dev, ctm, page_top, box->style->background_color, x0, y0 - cell_padding_top, x1, y1 + cell_padding_bot);
+
+	/* We may need to draw some borders. We always draw left and right. We never draw bottom. */
+	/* Potentially we could avoid drawing the top border if we aren't the first child of our parent,
+	 * but drawing it doesn't really hurt us, as either it'll be off the page, or it'll look odd
+	 * without it. */
+	do_borders(ctx, dev, ctm, page_top, box, (1<<B));
+
+	/* Only print the list mark if the restart point is the first entry in this box. */
+	if (box->list_item && first_entry)
+		draw_list_mark(ctx, box, page_top, page_bot, dev, ctm, box->list_item);
+
+}
+
+static int draw_flow_box(fz_context *ctx, fz_html_box *box, float page_top, float page_bot, fz_device *dev, fz_matrix ctm, hb_buffer_t *hb_buf, fz_html_restarter *restart)
+{
+	fz_html_flow *node;
+	fz_text *text = NULL;
+	fz_path *line = NULL;
+	fz_matrix trm;
+	fz_css_color prev_color = { 0, 0, 0, 0 };
+	fz_css_color prev_fill_color = { 0, 0, 0, 0 };
+	fz_css_color prev_stroke_color = { 0, 0, 0, 0 };
+	float line_width, prev_line_width = 0;
+	int filling, prev_filling = 0;
+	int stroking, prev_stroking = 0;
+	int restartable_ended = 0;
+	fz_stroke_state *ss = NULL;
+	fz_stroke_state *line_ss = NULL;
+
+	fz_var(text);
+	fz_var(line);
+	fz_var(ss);
+	fz_var(line_ss);
+
+	/* FIXME: HB_DIRECTION_TTB? */
+
+	if (restart && restart->start != NULL && restart->start != box)
+		return 0;
+
+	fz_try(ctx)
+	{
+		for (node = box->u.flow.head; node; node = node->next)
+		{
+			const fz_css_style *style = node->box->style;
+
+			if (restart)
+			{
+				if (restart->start_flow != NULL)
+				{
+					if (restart->start_flow != node)
+						continue;
+					draw_skipped_bg_and_borders(ctx, box, page_top, page_bot, dev, ctm, node == box->u.flow.head);
+					restart->start = NULL;
+					restart->start_flow = NULL;
+				}
+
+				if (restart->end == box && restart->end_flow == node)
+				{
+					restartable_ended = 1;
+					break;
+				}
+			}
+
+			if (node->type == FLOW_IMAGE)
+			{
+				if (node->y >= page_bot || node->y + node->h <= page_top)
+					continue;
+			}
+			else
+			{
+				if (node->y > page_bot || node->y < page_top)
+					continue;
+			}
+
+			if (node->type == FLOW_WORD || node->type == FLOW_SPACE || node->type == FLOW_SHYPHEN)
+			{
+				string_walker walker;
+				fz_css_color bg;
+				const char *s;
+				float x, y;
+				float em;
+
+				if (node->type == FLOW_SPACE && node->breaks_line)
+					continue;
+				if (node->type == FLOW_SHYPHEN && !node->breaks_line)
+					continue;
+				if (style->visibility != V_VISIBLE)
+					continue;
+
+				em = node->box->s.layout.em;
+
+				bg = find_inline_background_color(ctx, node->box);
+				if (bg.a > 0)
+					draw_rect(ctx, dev, ctm, page_top, bg,
+						node->x, node->y - 0.8f * node->h, node->x + node->w, node->y + 0.2f * node->h);
+
+				line_width = fz_from_css_number(style->text_stroke_width, em, em, 0);
+				filling = style->text_fill_color.a != 0;
+				stroking = style->text_stroke_color.a != 0;
+				if (stroking)
+				{
+					if (ss == NULL)
+						ss = fz_new_stroke_state(ctx);
+				}
+				if (line)
+				{
+					if (line_ss == NULL)
+						line_ss = fz_new_stroke_state(ctx);
+				}
+
+				if (	/* If we've changed whether we're filling... */
+					filling != prev_filling ||
+					/* Or we're filling and the color has changed... */
+					(prev_filling && !color_eq(style->text_fill_color, prev_fill_color)) ||
+					/* Or we've changed whether we're stroking... */
+					stroking != prev_stroking ||
+					/* Or we're stroking, and the color or linewidth has changed... */
+					(prev_stroking && (!color_eq(style->text_stroke_color, prev_stroke_color) || line_width != prev_line_width)))
+				{
+					if (text)
+					{
+						if (prev_filling)
+						{
+							unpacked_color color = unpack_color(prev_fill_color);
+							fz_fill_text(ctx, dev, text, ctm, fz_device_rgb(ctx), color.rgb, color.a, fz_default_color_params);
+						}
+						if (prev_stroking)
+						{
+							unpacked_color color = unpack_color(prev_stroke_color);
+							ss->linewidth = prev_line_width;
+							fz_stroke_text(ctx, dev, text, ss, ctm, fz_device_rgb(ctx), color.rgb, color.a, fz_default_color_params);
+						}
+						fz_drop_text(ctx, text);
+						text = NULL;
+					}
+					prev_filling = filling;
+					prev_stroking = stroking;
+				}
+				prev_fill_color = style->text_fill_color;
+				prev_stroke_color = style->text_stroke_color;
+				prev_line_width = line_width;
+
+				if (!color_eq(style->color, prev_color))
+				{
+					if (line)
+					{
+						unpacked_color color = unpack_color(prev_color);
+						fz_stroke_path(ctx, dev, line, line_ss, ctm, fz_device_rgb(ctx), color.rgb, color.a, fz_default_color_params);
+						fz_drop_path(ctx, line);
+						line = NULL;
+					}
+					prev_color = style->color;
+				}
+
+				if (style->text_decoration > 0)
+				{
+					if (!line)
+					{
+						line = fz_new_path(ctx);
+						if (line_ss == NULL)
+							line_ss = fz_new_stroke_state(ctx);
+					}
+					if (style->text_decoration & TD_UNDERLINE)
+					{
+						fz_moveto(ctx, line, node->x, node->y + 1.5f - page_top);
+						fz_lineto(ctx, line, node->x + node->w, node->y + 1.5f - page_top);
+					}
+					if (style->text_decoration & TD_LINE_THROUGH)
+					{
+						fz_moveto(ctx, line, node->x, node->y - em * 0.3f - page_top);
+						fz_lineto(ctx, line, node->x + node->w, node->y - em * 0.3f - page_top);
+					}
+				}
+
+				if (!text)
+					text = fz_new_text(ctx);
+
+				if (node->bidi_level & 1)
+					x = node->x + node->w;
+				else
+					x = node->x;
+				y = node->y;
+
+				trm.a = em;
+				trm.b = 0;
+				trm.c = 0;
+				trm.d = -em;
+				trm.e = x;
+				trm.f = y - page_top;
+
+				s = get_node_text(ctx, node);
+				init_string_walker(ctx, &walker, hb_buf, node->bidi_level & 1, style->font, node->script, node->markup_lang, style->small_caps, s, 0);
+				while (walk_string(&walker))
+				{
+					float node_scale = node->box->s.layout.em / walker.scale;
+					unsigned int i;
+					uint32_t k;
+					int c, n;
+
+					/* Flatten advance and offset into offset array. */
+					int x_advance = 0;
+					int y_advance = 0;
+					for (i = 0; i < walker.glyph_count; ++i)
+					{
+						walker.glyph_pos[i].x_offset += x_advance;
+						walker.glyph_pos[i].y_offset += y_advance;
+						x_advance += walker.glyph_pos[i].x_advance;
+						y_advance += walker.glyph_pos[i].y_advance;
+					}
+
+					if (node->bidi_level & 1)
+						x -= x_advance * node_scale;
+
+					/* Walk characters to find glyph clusters */
+					k = 0;
+					while (walker.start + k < walker.end)
+					{
+						n = fz_chartorune(&c, walker.start + k);
+
+						/* render with hyphen-minus glyph, but encode unicode text as soft-hyphen */
+						if (node->type == FLOW_SHYPHEN)
+							c = 0xAD;
+
+						for (i = 0; i < walker.glyph_count; ++i)
+						{
+							if (walker.glyph_info[i].cluster == k)
+							{
+								trm.e = x + walker.glyph_pos[i].x_offset * node_scale;
+								trm.f = y - walker.glyph_pos[i].y_offset * node_scale - page_top;
+								fz_show_glyph(ctx, text, walker.font, trm,
+										walker.glyph_info[i].codepoint == 0xFFFF ? -1 : (int)walker.glyph_info[i].codepoint, c,
+										0, node->bidi_level, box->markup_dir, node->markup_lang);
+								c = -1; /* for subsequent glyphs in x-to-many mappings */
+							}
+						}
+
+						/* no glyph found (many-to-many or many-to-one mapping) */
+						if (c != -1)
+						{
+							fz_show_glyph(ctx, text, walker.font, trm,
+									-1, c,
+									0, node->bidi_level, box->markup_dir, node->markup_lang);
+						}
+
+						k += n;
+					}
+
+					if ((node->bidi_level & 1) == 0)
+						x += x_advance * node_scale;
+
+					y += y_advance * node_scale;
+				}
+			}
+			else if (node->type == FLOW_IMAGE)
+			{
+				if (text)
+				{
+					if (filling)
+					{
+						unpacked_color color = unpack_color(prev_fill_color);
+						fz_fill_text(ctx, dev, text, ctm, fz_device_rgb(ctx), color.rgb, color.a, fz_default_color_params);
+					}
+					if (stroking)
+					{
+						unpacked_color color = unpack_color(prev_stroke_color);
+						ss->linewidth = line_width;
+						fz_stroke_text(ctx, dev, text, ss, ctm, fz_device_rgb(ctx), color.rgb, color.a, fz_default_color_params);
+					}
+					fz_drop_text(ctx, text);
+					text = NULL;
+				}
+				if (style->visibility == V_VISIBLE)
+				{
+					float alpha = style->color.a / 255.0f;
+					fz_matrix itm = fz_pre_translate(ctm, node->x, node->y - page_top);
+					itm = fz_pre_scale(itm, node->w, node->h);
+					fz_fill_image(ctx, dev, node->content.image, itm, alpha, fz_default_color_params);
+				}
+			}
+		}
+
+		if (text)
+		{
+			if (filling)
+			{
+				unpacked_color color = unpack_color(prev_fill_color);
+				fz_fill_text(ctx, dev, text, ctm, fz_device_rgb(ctx), color.rgb, color.a, fz_default_color_params);
+			}
+			if (stroking)
+			{
+				unpacked_color color = unpack_color(prev_stroke_color);
+				ss->linewidth = prev_line_width;
+				fz_stroke_text(ctx, dev, text, ss, ctm, fz_device_rgb(ctx), color.rgb, color.a, fz_default_color_params);
+			}
+			fz_drop_text(ctx, text);
+			text = NULL;
+		}
+
+		if (line)
+		{
+			unpacked_color color = unpack_color(prev_color);
+			fz_stroke_path(ctx, dev, line, line_ss, ctm, fz_device_rgb(ctx), color.rgb, color.a, fz_default_color_params);
+			fz_drop_path(ctx, line);
+			line = NULL;
+		}
+	}
+	fz_always(ctx)
+	{
+		fz_drop_text(ctx, text);
+		fz_drop_path(ctx, line);
+		fz_drop_stroke_state(ctx, ss);
+		fz_drop_stroke_state(ctx, line_ss);
+	}
+	fz_catch(ctx)
+		fz_rethrow(ctx);
+
+	return restartable_ended;
+}
+
+static int draw_box(fz_context *ctx, fz_html_box *box, float page_top, float page_bot, fz_device *dev, fz_matrix ctm, hb_buffer_t *hb_buf, fz_html_restarter *restart, fz_cookie *cookie);
+
+/* SumatraPDF: CSS transform (#1293). The box draws at (x, y - page_top) in
+ * page space. For transform M about the transform-origin, pick the window
+ * [top, bot] of untransformed y that lands on the page, and a ctm that takes
+ * (x, y - top) to M(x, y) - (0, page_top), so the boxes inside draw as usual. */
+static void transform_page_window(fz_html_box *box, float x0, float y0, float x1, float y1,
+	float *page_top, float *page_bot, fz_matrix *ctm)
+{
+	const fz_css_style *style = box->style;
+	float em = box->s.layout.em;
+	float ox = x0 + fz_from_css_number(style->transform_origin[0], em, x1 - x0, 0);
+	float oy = y0 + fz_from_css_number(style->transform_origin[1], em, y1 - y0, 0);
+	fz_matrix t = fz_make_matrix(style->transform[0], style->transform[1], style->transform[2],
+		style->transform[3], style->transform[4], style->transform[5]);
+	fz_matrix m = fz_concat(fz_concat(fz_translate(-ox, -oy), t), fz_translate(ox, oy));
+	float top, bot;
+
+	if (m.b == 0 && m.c == 0 && m.d > 0)
+	{
+		top = (*page_top - m.f) / m.d;
+		bot = (*page_bot - m.f) / m.d;
+	}
+	else
+	{
+		/* rotated, skewed or flipped: draw everything */
+		top = -UNPAGINATED_H;
+		bot = UNPAGINATED_H;
+	}
+
+	m.e += m.c * top;
+	m.f += m.d * top - *page_top;
+	*ctm = fz_concat(m, *ctm);
+	*page_top = top;
+	*page_bot = bot;
+}
+
+static int draw_block_box(fz_context *ctx, fz_html_box *box, float page_top, float page_bot, fz_device *dev, fz_matrix ctm, hb_buffer_t *hb_buf, fz_html_restarter *restart, fz_css_color bg1, fz_css_color bg2, fz_cookie *cookie)
 {
 	fz_html_box *child;
 	float x0, y0, x1, y1;
@@ -4385,6 +4847,9 @@ static int draw_block_box(fz_context *ctx, fz_html_box *box, float page_top, flo
 	x1 = box->s.layout.x + box->s.layout.w + padding[R];
 	y1 = box->s.layout.b + padding[B];
 
+	if (box->style->has_transform)
+		transform_page_window(box, x0, y0, x1, y1, &page_top, &page_bot, &ctm);
+
 	if (y0 > page_bot || y1 < page_top)
 		return 0;
 
@@ -4392,7 +4857,10 @@ static int draw_block_box(fz_context *ctx, fz_html_box *box, float page_top, flo
 	if (restart)
 	{
 		if (restart->start == box)
+		{
+			draw_skipped_bg_and_borders(ctx, box, page_top, page_bot, dev, ctm, box->up->down == box);
 			restart->start = NULL;
+		}
 		if (restart->end == box)
 			return 1;
 	}
@@ -4403,64 +4871,52 @@ static int draw_block_box(fz_context *ctx, fz_html_box *box, float page_top, flo
 	/* Are we skipping? */
 	skipping = (restart && restart->start != NULL);
 
-	/* Only draw the content if it's visible */
-	if (box->style->visibility == V_VISIBLE)
+	/* Only draw the content if it's visible, and we're not skipping it. */
+	if (box->style->visibility == V_VISIBLE && !skipping)
 	{
 		int suppress;
 
-		/* We draw the background rectangle regardless if we are skipping or not, because
-		 * we might find the end-of-skip point inside this box. If there is no content
-		 * then the box height will be 0, so nothing will be drawn. */
 		if (y1 > y0)
-			draw_rect(ctx, dev, ctm, page_top, box->style->background_color, x0, y0 - cell_padding_top, x1, y1 + cell_padding_bot);
-
-		if (!skipping)
 		{
-			/* Draw a selection of borders. */
-			/* If we are restarting, don't do the bottom one yet. */
-			suppress = restart ? (1<<B) : 0;
-			do_borders(ctx, dev, ctm, page_top, box, suppress);
-
-			if (box->list_item)
-				draw_list_mark(ctx, box, page_top, page_bot, dev, ctm, box->list_item);
+			if (bg1.a > 0)
+				draw_rect(ctx, dev, ctm, page_top, bg1, x0, y0 - cell_padding_top, x1, y1 + cell_padding_bot);
+			if (bg2.a > 0)
+				draw_rect(ctx, dev, ctm, page_top, bg2, x0, y0 - cell_padding_top, x1, y1 + cell_padding_bot);
+			if (box->background_image)
+				draw_background_image(ctx, dev, ctm, page_top, box, x0, y0 - cell_padding_top, x1, y1 + cell_padding_bot);
 		}
+
+		/* Draw a selection of borders. */
+		/* If we are in restarting mode, don't do the bottom one yet, as that
+		 * might not be on this page. */
+		suppress = restart ? (1<<B) : 0;
+		do_borders(ctx, dev, ctm, page_top, box, suppress);
+
+		if (box->list_item)
+			draw_list_mark(ctx, box, page_top, page_bot, dev, ctm, box->list_item);
 	}
 
 	for (child = box->down; child; child = child->next)
 	{
-		if (draw_box(ctx, child, page_top, page_bot, dev, ctm, hb_buf, restart))
+		if (draw_box(ctx, child, page_top, page_bot, dev, ctm, hb_buf, restart, cookie))
 		{
 			stopped = 1;
 			break;
 		}
 	}
 
-	if (box->style->visibility == V_VISIBLE && restart && restart->start == NULL)
+	if (box->style->visibility == V_VISIBLE && /* visible*/
+		restart && restart->start == NULL && /* in restarting mode, and no longer skipping */
+		!stopped) /* we haven't stopped yet */
 	{
-		/* We didn't draw (at least some of) the borders on the way down,
-		 * because we were in restart mode. */
-
-		/* We never want to draw the top one. Either it will have been drawn
-		 * before, or we were skipping at that point. */
-		int suppress = (1<<T);
-
-		/* If we were skipping, and we're not any more, better draw in the
-		 * left and right ones we missed. */
-		suppress += (skipping && restart->start == NULL) ? 0 : ((1<<L) + (1<<R));
-
-		/* If we've stopped now, don't do the bottom one either. */
-		suppress += stopped ? (1<<B) : 0;
-
-		/* FIXME: background color? list mark is probably OK as we only want
-		 * it once. */
-
-		do_borders(ctx, dev, ctm, page_top, box, suppress);
+		/* We need to draw the bottom border. */
+		do_borders(ctx, dev, ctm, page_top, box, (1<<T) | (1<<L) | (1<<R));
 	}
 
 	return stopped;
 }
 
-static int draw_table_row(fz_context *ctx, fz_html_box *box, float page_top, float page_bot, fz_device *dev, fz_matrix ctm, hb_buffer_t *hb_buf, fz_html_restarter *restart)
+static int draw_table_row(fz_context *ctx, fz_html_box *box, float page_top, float page_bot, fz_device *dev, fz_matrix ctm, hb_buffer_t *hb_buf, fz_html_restarter *restart, fz_cookie *cookie)
 {
 	/* Table rows don't draw background colors or borders */
 
@@ -4475,7 +4931,10 @@ static int draw_table_row(fz_context *ctx, fz_html_box *box, float page_top, flo
 	if (restart)
 	{
 		if (restart->start == box)
+		{
+			draw_skipped_bg_and_borders(ctx, box, page_top, page_bot, dev, ctm, box->up->down == box);
 			restart->start = NULL;
+		}
 		if (restart->end == box)
 			return 1;
 	}
@@ -4484,14 +4943,73 @@ static int draw_table_row(fz_context *ctx, fz_html_box *box, float page_top, flo
 		return 1;
 
 	for (child = box->down; child; child = child->next)
-		if (draw_box(ctx, child, page_top, page_bot, dev, ctm, hb_buf, restart))
+		if (draw_box(ctx, child, page_top, page_bot, dev, ctm, hb_buf, restart, cookie))
 			return 1;
 
 	return 0;
 }
 
-void
-fz_draw_restarted_html(fz_context *ctx, fz_device *dev, fz_matrix ctm, fz_html_box *top, float page_top, float page_bot, fz_html_restarter *restart)
+static fz_html_box *find_table_row(fz_html_box *box)
+{
+	while (box && box->type != BOX_TABLE_ROW)
+		box = box->up;
+	return box;
+}
+
+static int draw_table_cell(fz_context *ctx, fz_html_box *box, float page_top, float page_bot, fz_device *dev, fz_matrix ctm, hb_buffer_t *hb_buf, fz_html_restarter *restart, fz_cookie *cookie)
+{
+	/* Table cells draw table row's background color as well as their own */
+	fz_html_box *row = find_table_row(box);
+	if (row)
+		return draw_block_box(ctx, box, page_top, page_bot, dev, ctm, hb_buf, restart, row->style->background_color, box->style->background_color, cookie);
+	return draw_block_box(ctx, box, page_top, page_bot, dev, ctm, hb_buf, restart, transparent, box->style->background_color, cookie);
+}
+
+static int draw_box(fz_context *ctx, fz_html_box *box, float page_top, float page_bot, fz_device *dev, fz_matrix ctm, hb_buffer_t *hb_buf, fz_html_restarter *restart, fz_cookie *cookie)
+{
+	if (cookie && cookie->abort)
+		return 1;
+	int ret = 0;
+	int str = fz_html_tag_to_structure(box->tag);
+
+	if (str != FZ_STRUCTURE_INVALID)
+		fz_begin_structure(ctx, dev, str, box->tag, 0);
+
+	switch (box->type)
+	{
+	case BOX_TABLE_ROW:
+		if (restart && restart->end == box)
+			ret = 1;
+		else if (draw_table_row(ctx, box, page_top, page_bot, dev, ctm, hb_buf, restart, cookie))
+			ret = 1;
+		break;
+	case BOX_TABLE_CELL:
+		if (restart && restart->end == box)
+			ret = 1;
+		else if (draw_table_cell(ctx, box, page_top, page_bot, dev, ctm, hb_buf, restart, cookie))
+			ret = 1;
+		break;
+	case BOX_TABLE:
+	case BOX_BLOCK:
+		if (restart && restart->end == box)
+			ret = 1;
+		else if (draw_block_box(ctx, box, page_top, page_bot, dev, ctm, hb_buf, restart, box->style->background_color, transparent, cookie))
+			ret = 1;
+		break;
+	case BOX_FLOW:
+		if (draw_flow_box(ctx, box, page_top, page_bot, dev, ctm, hb_buf, restart))
+			ret = 1;
+		break;
+	}
+
+	if (str != FZ_STRUCTURE_INVALID)
+		fz_end_structure(ctx, dev);
+
+	return ret;
+}
+
+static void
+draw_restarted_html(fz_context *ctx, fz_device *dev, fz_matrix ctm, fz_html_box *top, float page_top, float page_bot, fz_html_restarter *restart, fz_cookie *cookie)
 {
 	fz_html_box *box;
 	hb_buffer_t *hb_buf = NULL;
@@ -4508,7 +5026,7 @@ fz_draw_restarted_html(fz_context *ctx, fz_device *dev, fz_matrix ctm, fz_html_b
 		unlocked = 1;
 
 		for (box = top->down; box; box = box->next)
-			if (draw_box(ctx, box, page_top, page_bot, dev, ctm, hb_buf, restart))
+			if (draw_box(ctx, box, page_top, page_bot, dev, ctm, hb_buf, restart, cookie))
 				break;
 	}
 	fz_always(ctx)
@@ -4525,7 +5043,13 @@ fz_draw_restarted_html(fz_context *ctx, fz_device *dev, fz_matrix ctm, fz_html_b
 }
 
 void
-fz_draw_html(fz_context *ctx, fz_device *dev, fz_matrix ctm, fz_html *html, int page)
+fz_draw_restarted_html(fz_context *ctx, fz_device *dev, fz_matrix ctm, fz_html_box *top, float page_top, float page_bot, fz_html_restarter *restart)
+{
+	draw_restarted_html(ctx, dev, ctm, top, page_top, page_bot, restart, NULL);
+}
+
+void
+fz_draw_html(fz_context *ctx, fz_device *dev, fz_matrix ctm, fz_html *html, int page, fz_cookie *cookie)
 {
 	float page_top = page * html->page_h;
 	float page_bot = (page + 1) * html->page_h;
@@ -4537,7 +5061,7 @@ fz_draw_html(fz_context *ctx, fz_device *dev, fz_matrix ctm, fz_html *html, int 
 
 	ctm = fz_pre_translate(ctm, html->page_margin[L], html->page_margin[T]);
 
-	fz_draw_restarted_html(ctx, dev, ctm, html->tree.root, page_top, page_bot, NULL);
+	draw_restarted_html(ctx, dev, ctm, html->tree.root, page_top, page_bot, NULL, cookie);
 }
 
 void fz_draw_story(fz_context *ctx, fz_story *story, fz_device *dev, fz_matrix ctm)

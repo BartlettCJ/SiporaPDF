@@ -1,4 +1,4 @@
-// Copyright (C) 2004-2025 Artifex Software, Inc.
+// Copyright (C) 2004-2026 Artifex Software, Inc.
 //
 // This file is part of MuPDF.
 //
@@ -32,13 +32,14 @@ FUN(StructuredText_finalize)(JNIEnv *env, jobject self)
 	fz_drop_stext_page(ctx, text);
 }
 
-JNIEXPORT jobject JNICALL
+JNIEXPORT jobjectArray JNICALL
 FUN(StructuredText_search)(JNIEnv *env, jobject self, jstring jneedle, jint style)
 {
 	fz_context *ctx = get_context(env);
 	fz_stext_page *text = from_StructuredText(env, self);
 	const char *needle = NULL;
 	search_state state = { env, NULL, 0 };
+	jobject jsample = NULL;
 
 	if (!ctx || !text) return NULL;
 	if (!jneedle) jni_throw_arg(env, "needle must not be null");
@@ -59,7 +60,8 @@ FUN(StructuredText_search)(JNIEnv *env, jobject self, jstring jneedle, jint styl
 	if (state.error)
 		return NULL;
 
-	return (*env)->CallObjectMethod(env, state.hits, mid_ArrayList_toArray);
+	jsample = (*env)->NewObjectArray(env, 0, cls_ArrayOfQuad, NULL);
+	return (*env)->CallObjectMethod(env, state.hits, mid_ArrayList_toArray, jsample);
 }
 
 JNIEXPORT jobject JNICALL
@@ -175,7 +177,7 @@ java_stext_walk(JNIEnv *env, fz_context *ctx, jobject walker, fz_stext_block *bl
 			jbbox = to_Rect_safe(ctx, env, block->bbox);
 			if (!jbbox) return;
 
-			(*env)->CallVoidMethod(env, walker, mid_StructuredTextWalker_beginTextBlock, jbbox);
+			(*env)->CallVoidMethod(env, walker, mid_StructuredTextWalker_beginTextBlock, jbbox, block->u.t.flags);
 			if ((*env)->ExceptionCheck(env)) return;
 
 			(*env)->DeleteLocalRef(env, jbbox);
@@ -206,7 +208,7 @@ java_stext_walk(JNIEnv *env, fz_context *ctx, jobject walker, fz_stext_block *bl
 					if (!jquad) return;
 
 					(*env)->CallVoidMethod(env, walker, mid_StructuredTextWalker_onChar,
-						ch->c, jorigin, jfont, ch->size, jquad, ch->argb, ch->flags);
+						ch->c, jorigin, jfont, ch->size, jquad, ch->argb, ch->flags, ch->bidi);
 					if ((*env)->ExceptionCheck(env)) return;
 
 					(*env)->DeleteLocalRef(env, jquad);

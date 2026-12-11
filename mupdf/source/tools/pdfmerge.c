@@ -1,4 +1,4 @@
-// Copyright (C) 2004-2025 Artifex Software, Inc.
+// Copyright (C) 2004-2026 Artifex Software, Inc.
 //
 // This file is part of MuPDF.
 //
@@ -36,7 +36,7 @@
 static int usage(void)
 {
 	fprintf(stderr,
-		"usage: mutool merge [-o output.pdf] [-O options] input.pdf [pages] [input2.pdf] [pages2] ...\n"
+		"Usage: SumatraPDF merge [-o output.pdf] [-O options] input.pdf [pages] [input2.pdf] [pages2] ...\n"
 		"\t-o -\tname of PDF file to create\n"
 		"\t-O -\tcomma separated list of output options\n"
 		"\tinput.pdf\tname of input file from which to copy pages\n"
@@ -48,7 +48,7 @@ static int usage(void)
 
 static pdf_document *doc_des = NULL;
 static pdf_document *doc_src = NULL;
-int output_page_count = 0;
+static int output_page_count = 0;
 
 static void page_merge(fz_context *ctx, int page_from, pdf_graft_map *graft_map)
 {
@@ -125,7 +125,7 @@ position_in_range(fz_context *ctx, const char *range, int count, int page)
 		else
 		{
 			if (end <= page && page <= start)
-				return n + page - end + 1;
+				return n + start - page + 1;
 			n += start - end + 1;
 		}
 	}
@@ -321,6 +321,7 @@ int pdfmerge_main(int argc, char **argv)
 	char *flags = "";
 	char *input;
 	int c;
+	int failed = 0;
 	fz_context *ctx;
 
 	while ((c = fz_getopt(argc, argv, "o:O:")) != -1)
@@ -343,7 +344,16 @@ int pdfmerge_main(int argc, char **argv)
 		exit(1);
 	}
 
-	pdf_parse_write_options(ctx, &opts, flags);
+	fz_try(ctx)
+		pdf_parse_write_options(ctx, &opts, flags);
+	fz_catch(ctx)
+	{
+		fz_report_error(ctx);
+		fz_log_error(ctx, "Cannot parse PDF write options.");
+		fz_flush_warnings(ctx);
+		fz_drop_context(ctx);
+		return 1;
+	}
 
 	fz_try(ctx)
 	{
@@ -380,6 +390,7 @@ int pdfmerge_main(int argc, char **argv)
 		{
 			fz_report_error(ctx);
 			fz_log_error_printf(ctx, "Cannot merge document '%s'.", input);
+			failed = 1;
 		}
 	}
 
@@ -391,11 +402,12 @@ int pdfmerge_main(int argc, char **argv)
 		{
 			fz_report_error(ctx);
 			fz_log_error_printf(ctx, "Cannot save output file: '%s'.", output);
+			failed = 1;
 		}
 	}
 
 	pdf_drop_document(ctx, doc_des);
 	fz_flush_warnings(ctx);
 	fz_drop_context(ctx);
-	return 0;
+	return failed;
 }

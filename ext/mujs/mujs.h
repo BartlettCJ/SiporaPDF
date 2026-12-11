@@ -1,7 +1,7 @@
 #ifndef mujs_h
 #define mujs_h
 
-#include <setjmp.h> /* required for setjmp in fz_try macro */
+#include <setjmp.h>
 
 #ifdef __cplusplus
 extern "C" {
@@ -9,12 +9,11 @@ extern "C" {
 
 #define JS_VERSION_MAJOR 1
 #define JS_VERSION_MINOR 3
-#define JS_VERSION_PATCH 5
+#define JS_VERSION_PATCH 8
 
 #define JS_VERSION (JS_VERSION_MAJOR * 10000 + JS_VERSION_MINOR * 100 + JS_VERSION_PATCH)
 #define JS_CHECKVERSION(x,y,z) (JS_VERSION >= ((x) * 10000 + (y) * 100 + (z)))
 
-/* noreturn is a GCC extension */
 #ifdef __GNUC__
 #define JS_NORETURN __attribute__((noreturn))
 #else
@@ -25,7 +24,6 @@ extern "C" {
 #endif
 #endif
 
-/* GCC can do type checking of printf strings */
 #ifdef __printflike
 #define JS_PRINTFLIKE __printflike
 #else
@@ -48,7 +46,6 @@ typedef int (*js_Put)(js_State *J, void *p, const char *name);
 typedef int (*js_Delete)(js_State *J, void *p, const char *name);
 typedef void (*js_Report)(js_State *J, const char *message);
 
-/* Basic functions */
 js_State *js_newstate(js_Alloc alloc, void *actx, int flags);
 void js_setcontext(js_State *J, void *uctx);
 void *js_getcontext(js_State *J);
@@ -56,6 +53,7 @@ void js_setreport(js_State *J, js_Report report);
 js_Panic js_atpanic(js_State *J, js_Panic panic);
 void js_freestate(js_State *J);
 void js_gc(js_State *J, int report);
+void js_setlimit(js_State *J, int runlimit, int memlimit);
 
 int js_dostring(js_State *J, const char *source);
 int js_dofile(js_State *J, const char *filename);
@@ -64,35 +62,29 @@ int js_ploadfile(js_State *J, const char *filename);
 int js_pcall(js_State *J, int n);
 int js_pconstruct(js_State *J, int n);
 
-/* Exception handling */
-
-void *js_savetry(js_State *J); /* returns a jmp_buf */
+void *js_savetry(js_State *J);
 
 #define js_try(J) \
 	setjmp(js_savetry(J))
 
 void js_endtry(js_State *J);
 
-/* State constructor flags */
 enum {
 	JS_STRICT = 1,
 };
 
-/* RegExp flags */
 enum {
 	JS_REGEXP_G = 1,
 	JS_REGEXP_I = 2,
 	JS_REGEXP_M = 4,
 };
 
-/* Property attribute flags */
 enum {
 	JS_READONLY = 1,
 	JS_DONTENUM = 2,
 	JS_DONTCONF = 4,
 };
 
-/* enum for js_type() */
 enum {
 	JS_ISUNDEFINED,
 	JS_ISNULL,

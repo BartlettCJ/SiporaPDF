@@ -8,6 +8,8 @@ import os
 import re
 import textwrap
 
+import pipcl
+
 import jlib
 
 from . import cpp
@@ -738,7 +740,7 @@ def build_swig(
                 {
                     message += "Traceback (from traceback.format_tb()):\\n";
                     PyObject* traceback_dict = PyModule_GetDict(traceback);
-                    PyObject* format_tb = PyDict_GetItem(traceback_dict, PyString_FromString("format_tb"));
+                    PyObject* format_tb = PyDict_GetItem(traceback_dict, PyUnicode_FromString("format_tb"));
                     PyObject* ret = PyObject_CallFunctionObjArgs(format_tb, trace, NULL);
                     PyObject* iter = PyObject_GetIter(ret);
                     for(;;)
@@ -896,6 +898,17 @@ def build_swig(
             %ignore fz_lock_debug_lock;
             %ignore fz_lock_debug_unlock;
 
+            // Ignore fz_ckd_*, ootherwise windows builds fail with link errors
+            // such as:
+            //
+            //  error LNK2019: unresolved external symbol fz_ckd_add_uint
+            //  referenced in function _wrap_fz_ckd_add_uint
+            //
+            // This seems to be because libclang and cl.exe give different
+            // results for `#ifdef HAVE_STDCKDINT_H`.
+            //
+            %rename("$ignore", regextarget=1) "^fz_ckd_";
+
             %ignore Memento_cpp_new;
             %ignore Memento_cpp_delete;
             %ignore Memento_cpp_new_array;
@@ -977,6 +990,8 @@ def build_swig(
                 %template(vector_search_page2_hit) vector<fz_search_page2_hit>;
                 %template(vector_fz_font_ucs_gid) vector<fz_font_ucs_gid>;
                 %template(vector_fz_point) vector<fz_point>;
+                %template(vector_fz_rect) vector<fz_rect>;
+                %template(vector_fz_stext_grid_divider) vector<fz_stext_grid_divider>;
             }};
 
             // Make sure that operator++() gets converted to __next__().
@@ -1809,6 +1824,7 @@ def build_swig(
                         {"-D_WIN32" if state_.windows else ""}
                         -c++
                         {"-doxygen" if swig_major >= 4 else ""}
+                        {'-nogil' if build_dirs.nogil else ''}
                         -python
                         -Wextra
                         {disable_swig_warnings}
@@ -2069,8 +2085,7 @@ def test_swig_csharp_internal(name, code_i, code_test, x32):
     # Compile/link {name}.cpp to create {name}.dll.
     #
     if state.state_.windows:
-        import wdev
-        vs = wdev.WindowsVS(cpu = wdev.WindowsCpu('x32') if x32 else None)
+        vs = pipcl.wdev.WindowsVS(cpu = pipcl.wdev.WindowsCpu('x32') if x32 else None)
         jlib.system(
                 f'''
                 cd {build_dir} && "{vs.vcvars}"&&"{vs.cl}"
