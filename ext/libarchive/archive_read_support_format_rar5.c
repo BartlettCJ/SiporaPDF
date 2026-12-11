@@ -125,6 +125,7 @@ struct file_header {
 	/* Optional hash fields. */
 	uint32_t stored_crc32;
 	uint32_t calculated_crc32;
+	int has_crc32;
 	uint8_t blake2sp[32];
 	blake2sp_state b2state;
 	char has_blake2;
@@ -2151,6 +2152,7 @@ static int process_head_file(struct archive_read* a, struct rar5 *rar5,
 
 	if(file_flags & CRC32) {
 		rar5->file.stored_crc32 = crc;
+		rar5->file.has_crc32 = 1;
 	}
 
 	if(!rar5->cstate.switch_multivolume) {
@@ -2777,7 +2779,7 @@ static void update_crc(struct rar5 *rar5, const uint8_t* p, size_t to_read) {
 	if(verify_crc) {
 		/* Don't update CRC32 if the file doesn't have the
 		 * `stored_crc32` info filled in. */
-		if(rar5->file.stored_crc32 > 0) {
+		if(rar5->file.has_crc32) {
 			rar5->file.calculated_crc32 =
 				__archive_crc32(rar5->file.calculated_crc32, p,
 				    (unsigned int)to_read);
@@ -4376,7 +4378,7 @@ static int verify_checksums(struct archive_read* a) {
 		 * process is already over and we can check if calculated
 		 * checksum (CRC32 or BLAKE2sp) is the same as what is stored
 		 * in the archive. */
-		if(rar5->file.stored_crc32 > 0) {
+		if(rar5->file.has_crc32) {
 			/* Check CRC32 only when the file contains a CRC32
 			 * value for this file. */
 
@@ -4460,6 +4462,9 @@ static void rar5_signature(char *buf) {
 static int rar5_read_data(struct archive_read *a, const void **buff,
     size_t *size, int64_t *offset) {
 	struct rar5 *rar5 = a->format->data;
+	const int64_t* write_pos = rar5->cstate.method == 0 ||
+	    rar5->file.service > 0 ? &rar5->cstate.last_unstore_ptr :
+	    &rar5->cstate.last_write_ptr;
 	int ret;
 
 	if (buff)
@@ -4487,7 +4492,7 @@ static int rar5_read_data(struct archive_read *a, const void **buff,
 		return ARCHIVE_FATAL;
 	}
 
-	if(!rar5->skip_mode && (rar5->cstate.last_write_ptr > rar5->file.unpacked_size)) {
+	if(!rar5->skip_mode && *write_pos > rar5->file.unpacked_size) {
 		archive_set_error(&a->archive, ARCHIVE_ERRNO_PROGRAMMER,
 		    "Unpacker has written too many bytes");
 		return ARCHIVE_FATAL;
@@ -4503,7 +4508,7 @@ static int rar5_read_data(struct archive_read *a, const void **buff,
 		 * so that a sparse-file aware caller does not have to
 		 * guess where it is. */
 		if (offset)
-			*offset = rar5->cstate.last_write_ptr;
+			*offset = *write_pos;
 		return ARCHIVE_EOF;
 	}
 
@@ -4512,8 +4517,10 @@ static int rar5_read_data(struct archive_read *a, const void **buff,
 		return ret;
 	}
 
+	/* Stored entries use a separate cursor from compressed entries. */
 	if(rar5->file.bytes_remaining == 0 &&
-			rar5->cstate.last_write_ptr == rar5->file.unpacked_size)
+	    *write_pos == rar5->file.unpacked_size &&
+	    !(rar5->main.volume && rar5->generic.split_after))
 	{
 		/* If all bytes of current file were processed, run
 		 * finalization.

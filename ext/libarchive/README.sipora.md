@@ -14,6 +14,6 @@ Files taken from the release:
 - `archive_ppmd7_private.h`, `archive_ppmd_private.h` (reader header dependencies)
 - `archive_blake2.h`, `archive_blake2_impl.h`, `archive_blake2s_ref.c`, `archive_blake2sp_ref.c`
 
-The Windows `config.h` selects the standalone build. Local guards exclude the ACL, xattr and sparse entry APIs and the temporary-file utility. The diagnostic paths use the Windows CRT's `_write`. The RAR 5 reader requires a verified end-of-archive header. The viewer passes either its file or memory-backed stream to the same read callbacks and never extracts to disk.
+The Windows `config.h` selects the standalone build. Local guards exclude the ACL, xattr and sparse entry APIs and the temporary-file utility. The diagnostic paths use the Windows CRT's `_write`. The RAR 5 reader requires a verified end-of-archive header, finalizes checksums for stored entries and honors a present CRC with value zero. The viewer passes either its file or memory-backed stream to the same read callbacks and never extracts to disk.
 
 The reader handles stored and compressed entries, including solid streams. It lacks decryption for RAR 5 headers and data. The viewer requires the RAR 5 signature at offset zero, reads from one input stream, and skips links and directories. Opening a volume does not locate sibling volume files. The reader limits the compression dictionary to 64 MiB.
