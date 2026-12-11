@@ -2,9 +2,7 @@
 import argparse
 from collections import Counter
 from decimal import Decimal
-import os
 from pathlib import Path
-import re
 
 
 FILTERS = frozenset("""
@@ -16,16 +14,6 @@ BLEND_MODES = frozenset("""
     /HardLight /SoftLight /Difference /Exclusion /Hue /Saturation /Color /Luminosity
 """.split())
 FONT_TYPES = frozenset("/Type0 /Type1 /MMType1 /Type3 /TrueType /CIDFontType0 /CIDFontType2".split())
-
-
-def pdf_from_profile(profile):
-    prefs = (profile / "SumatraPDFUltra-settings.txt").read_text(encoding="utf-8-sig")
-    paths = re.findall(r"(?m)^[ \t]*FilePath = ([^\r\n]+)", prefs)
-    for value in reversed(paths):
-        path = Path(value.strip())
-        if path.suffix.lower() == ".pdf" and path.is_file():
-            return path
-    return None
 
 
 def inspect(page, pikepdf):
@@ -104,10 +92,7 @@ def inspect(page, pikepdf):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    inputs = parser.add_mutually_exclusive_group()
-    inputs.add_argument("--pdf", type=Path, help="inspect this PDF directly")
-    inputs.add_argument("--profile", type=Path, help="read file history from this profile directory")
-    parser.add_argument("--install-dir", type=Path, help="SiporaPDF install directory (default: legacy per-user install)")
+    parser.add_argument("--pdf", type=Path, required=True, help="PDF to inspect")
     parser.add_argument("--pages", nargs="+", type=int, default=[1], help="one or more 1-based page numbers (default: 1)")
     args = parser.parse_args()
     try:
@@ -115,20 +100,8 @@ def main():
     except ImportError:
         parser.exit(1, "pikepdf is required to inspect a PDF\n")
 
-    pdf_path = args.pdf
-    if pdf_path is None:
-        if args.profile is None:
-            install = args.install_dir or Path(os.environ["LOCALAPPDATA"]) / "Programs" / "SumatraPDF Ultra"
-            args.profile = install / "UltraProfile"
-        try:
-            pdf_path = pdf_from_profile(args.profile)
-        except (OSError, UnicodeError):
-            parser.exit(1, "Could not read the source profile settings\n")
-        if pdf_path is None:
-            parser.exit(1, "No readable PDF was found in the profile history\n")
-
     try:
-        with pikepdf.open(pdf_path, suppress_warnings=True) as pdf:
+        with pikepdf.open(args.pdf, suppress_warnings=True) as pdf:
             page_count = len(pdf.pages)
             if any(number < 1 or number > page_count for number in args.pages):
                 parser.error(f"page numbers must be between 1 and {page_count}")

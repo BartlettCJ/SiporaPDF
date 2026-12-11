@@ -1,9 +1,8 @@
-"""Exercise the local Windows viewer using a generated proof and Win32 messages."""
+"""Exercise a Windows viewer with a synthetic test PDF and Win32 messages."""
 
 import argparse
 import ctypes as c
 from ctypes import wintypes as t
-import os
 from pathlib import Path
 import re
 import shutil
@@ -68,6 +67,8 @@ WM_GETTEXT = 0x000D
 FACING, FIT_PAGE, NEXT_PAGE, PREV_PAGE, FIRST_PAGE, LAST_PAGE = 219, 274, 259, 260, 261, 262
 CANVAS_CLASS = "SUMATRA_PDF_CANVAS"
 REPO_ROOT = Path(__file__).resolve().parents[2]
+SIPORA_SETTINGS = "SiporaPDF-settings.txt"
+TRACE_NAME = "sipora-performance.csv"
 
 
 def generate_proof(path, pages=72):
@@ -91,7 +92,7 @@ def generate_proof(path, pages=72):
         content = [
             "1 1 1 rg 0 0 595 842 re f",
             "q 267 0 0 267 164 499 cm /Im Do Q",
-            f"0 0 0 rg BT /F1 23 Tf 62 793 Td (Synthetic proof page {page}) Tj ET",
+            f"0 0 0 rg BT /F1 23 Tf 62 793 Td (Synthetic test page {page}) Tj ET",
         ]
         for i in range(2300):
             x = (i * 179 + page * 13) % 548 + 20
@@ -232,7 +233,7 @@ def marker_present(canvas, pages):
 def start_viewer(exe, profile, proof, ultra, ui_scale, add_legacy_update=False, cache=True, diagnostics=True,
                  auto_scale=False, maximize=True, idle_seconds=None):
     profile.mkdir(parents=True, exist_ok=True)
-    prefs = profile / ("SumatraPDFUltra-settings.txt" if ultra else "SumatraPDF-settings.txt")
+    prefs = profile / (SIPORA_SETTINGS if ultra else "SumatraPDF-settings.txt")
     settings = [
         f"CheckForUpdates = {'true' if add_legacy_update else 'false'}",
         "ReuseInstance = false", "RestoreSession = false", "ShowMenubar = true",
@@ -240,12 +241,12 @@ def start_viewer(exe, profile, proof, ultra, ui_scale, add_legacy_update=False, 
         "ShowToc = false", "Theme = Light",
     ]
     if ultra:
-        settings.append(f"UltraUIScalePercent = {ui_scale}")
-        settings.append(f"UltraAutoUIScale = {str(auto_scale).lower()}")
-        settings.append(f"UltraCacheEnabled = {str(cache).lower()}")
-        settings.append(f"UltraDiagnostics = {str(diagnostics).lower()}")
+        settings.append(f"UIScalePercent = {ui_scale}")
+        settings.append(f"AutoUIScale = {str(auto_scale).lower()}")
+        settings.append(f"PageCacheEnabled = {str(cache).lower()}")
+        settings.append(f"PerformanceTraces = {str(diagnostics).lower()}")
         if idle_seconds is not None:
-            settings.append(f"UltraIdleSeconds = {idle_seconds}")
+            settings.append(f"CacheIdleSeconds = {idle_seconds}")
     prefs.write_text("\n".join(settings) + "\n", encoding="utf-8")
     app = subprocess.Popen([str(exe), "-appdata", str(profile), str(proof)], cwd=exe.parent)
     name = "SUMATRA_PDF_ULTRA_FRAME" if ultra else "SUMATRA_PDF_FRAME"
@@ -303,12 +304,12 @@ def check_4k_scale(exe, root, automatic):
     if large is None:
         raise RuntimeError(f"No 4K-class monitor exposed to the viewer test: {monitors}")
     profile = root / ("warmup-4k-auto" if automatic else "warmup-4k-fixed100")
-    proof = root / "synthetic-proof.pdf"
+    proof = root / "synthetic-test.pdf"
     generate_proof(proof)
     app, frame, _ = start_viewer(exe, profile, proof, True, 100, auto_scale=automatic)
     try:
-        if not wait_for(lambda: "synthetic-proof" in window_text(frame).lower()):
-            raise RuntimeError("The synthetic proof did not open")
+        if not wait_for(lambda: proof.stem in window_text(frame).lower()):
+            raise RuntimeError("The synthetic test PDF did not open")
         USER32.ShowWindow(frame, 9)
         x, y, width, height = large
         USER32.SetWindowPos(frame, None, x + 30, y + 30, 1200, 850, 0x14)
@@ -328,13 +329,13 @@ def check_exposure_retention(exe, root):
     from summarize_ultra_trace import sessions
 
     profile = root / "retention-window"
-    proof = root / "synthetic-proof.pdf"
+    proof = root / "synthetic-test.pdf"
     generate_proof(proof)
     app, frame, prefs = start_viewer(exe, profile, proof, True, 100, maximize=False, idle_seconds=5)
     cover = None
     try:
-        if not wait_for(lambda: "synthetic-proof" in window_text(frame).lower()):
-            raise RuntimeError("The synthetic proof did not open")
+        if not wait_for(lambda: proof.stem in window_text(frame).lower()):
+            raise RuntimeError("The synthetic test PDF did not open")
         USER32.SetWindowPos(frame, HWND(0), 100, 100, 640, 500, 0x10)
         canvas = next(w for w in windows(frame) if class_name(w) == CANVAS_CLASS)
 
@@ -349,7 +350,7 @@ def check_exposure_retention(exe, root):
             return next((r for r in newer if r["b"] == exposed), None)
 
         if not wait_for(lambda: state(1, 0), 5):
-            raise RuntimeError("Initial proof canvas was never reported visible")
+            raise RuntimeError("The document canvas was never reported visible")
         bounds = rect(canvas, client=False)
         width, height = bounds.right - bounds.left, bounds.bottom - bounds.top
         count = len(exposure_events())
@@ -361,7 +362,7 @@ def check_exposure_retention(exe, root):
         USER32.SetWindowPos(cover, HWND(-1), bounds.left + width // 2, bounds.top, width // 2 + 10, height + 10, 0x50)
         time.sleep(1.25)
         if state(0, count):
-            raise RuntimeError("A partly covered proof was reported hidden")
+            raise RuntimeError("A partly covered document window was reported hidden")
         USER32.SetWindowPos(cover, HWND(-1), bounds.left - 8, bounds.top - 8, width + 16, height + 16, 0x50)
         hidden = wait_for(lambda: state(0, count), 5)
         if not hidden:
@@ -372,47 +373,47 @@ def check_exposure_retention(exe, root):
             shape = USER32.GetWindowRgn(cover, probe)
             GDI32.DeleteObject(probe)
             raise RuntimeError(f"Cover was not detected. Visible {bool(USER32.IsWindowVisible(cover))}, "
-                               f"above proof {cover in ordering and ordering.index(cover) < ordering.index(frame)}, "
+                               f"above document window {cover in ordering and ordering.index(cover) < ordering.index(frame)}, "
                                f"window-region result {shape}, "
                                f"cover {(outside.left, outside.top, outside.right, outside.bottom)}, "
-                               f"proof {(inside.left, inside.top, inside.right, inside.bottom)}")
+                               f"canvas {(inside.left, inside.top, inside.right, inside.bottom)}")
         if hidden["c"] < 300000:
-            raise RuntimeError(f"Fully covered proof received only {hidden['c']} ms of grace")
+            raise RuntimeError(f"Fully covered document window received only {hidden['c']} ms of grace")
         print(f"Partial cover retained visibility; full cover allowed {hidden['c']/1000:.1f}s before idle trim.")
         count = len(exposure_events())
         USER32.DestroyWindow(cover)
         cover = None
         if not wait_for(lambda: state(1, count), 5):
-            raise RuntimeError("The previously covered proof was never detected on screen again")
-        print("Re-exposure restored the proof's visible state.")
+            raise RuntimeError("The previously covered document window was never detected on screen again")
+        print("Re-exposure restored the document window's visible state.")
     finally:
         if cover:
             USER32.DestroyWindow(cover)
         stop_viewer(app, frame)
-    if "UltraIdleSeconds = 5" not in prefs.read_text(encoding="utf-8-sig"):
+    if "CacheIdleSeconds = 5" not in prefs.read_text(encoding="utf-8-sig"):
         raise RuntimeError("A custom idle setting was overwritten by migration")
 
     app, frame, prefs = start_viewer(exe, root / "retention-legacy", proof, True, 100, maximize=False, idle_seconds=180)
     try:
-        if not wait_for(lambda: "synthetic-proof" in window_text(frame).lower()):
-            raise RuntimeError("The legacy-profile proof did not open")
+        if not wait_for(lambda: proof.stem in window_text(frame).lower()):
+            raise RuntimeError("The test PDF did not open with the legacy idle default")
     finally:
         stop_viewer(app, frame)
-    if "UltraIdleSeconds = 900" not in prefs.read_text(encoding="utf-8-sig"):
+    if "CacheIdleSeconds = 900" not in prefs.read_text(encoding="utf-8-sig"):
         raise RuntimeError("The legacy three-minute default was not migrated")
     print("The legacy three-minute default migrated to 15 minutes; the custom setting was preserved.")
 
 
 def capture_trace(exe, root, cache, diagnostics):
     profile = root / f"diagnostics-{'ultra' if cache else 'standard'}-{'on' if diagnostics else 'off'}"
-    proof = root / "synthetic-proof.pdf"
+    proof = root / "synthetic-test.pdf"
     generate_proof(proof)
     app, frame, _ = start_viewer(exe, profile, proof, True, 100, cache=cache, diagnostics=diagnostics)
     try:
-        if not wait_for(lambda: "synthetic-proof" in window_text(frame).lower()):
-            raise RuntimeError("The synthetic proof did not open")
+        if not wait_for(lambda: proof.stem in window_text(frame).lower()):
+            raise RuntimeError("The synthetic test PDF did not open")
         activate_test_viewer(frame)
-        print(f"Ultra cache {'on' if cache else 'off'}, diagnostics {'on' if diagnostics else 'off'}, "
+        print(f"Page cache {'on' if cache else 'off'}, diagnostics {'on' if diagnostics else 'off'}, "
               f"foreground {USER32.GetForegroundWindow() == frame}", flush=True)
         command(frame, FACING)
         command(frame, FIT_PAGE)
@@ -429,7 +430,7 @@ def capture_trace(exe, root, cache, diagnostics):
             time.sleep(0.7)
     finally:
         stop_viewer(app, frame)
-    trace = profile / "ultra-performance.csv"
+    trace = profile / TRACE_NAME
     if trace.exists() != diagnostics:
         raise RuntimeError("Unexpected trace state in the capture profile")
     print(profile)
@@ -437,13 +438,13 @@ def capture_trace(exe, root, cache, diagnostics):
 
 def run(exe, root, ultra, ui_scale, sample):
     release = root / (f"ultra-{ui_scale}" if ultra else "baseline-render")
-    proof = root / "synthetic-proof.pdf"
+    proof = root / "synthetic-test.pdf"
     generate_proof(proof)
     app, frame, prefs = start_viewer(exe, release, proof, ultra, ui_scale, add_legacy_update=ultra)
     try:
-        if not wait_for(lambda: "synthetic-proof" in window_text(frame).lower()):
-            raise RuntimeError("The synthetic proof did not open")
-        print("Opened the synthetic proof", flush=True)
+        if not wait_for(lambda: proof.stem in window_text(frame).lower()):
+            raise RuntimeError("The synthetic test PDF did not open")
+        print("Opened the synthetic test PDF", flush=True)
         command(frame, FACING)
         command(frame, FIT_PAGE)
         command(frame, FIRST_PAGE)
@@ -505,7 +506,7 @@ def run(exe, root, ultra, ui_scale, sample):
 
 def check_tropical(exe, root):
     profile = root / "tropical-ui"
-    proof = root / "tropical-proof.pdf"
+    proof = root / "tropical-ui-test.pdf"
     generate_proof(proof, pages=36)
     app, frame, prefs = start_viewer(exe, profile, proof, True, 100, diagnostics=False, auto_scale=True)
     about = None
@@ -579,7 +580,7 @@ def check_tropical(exe, root):
             if not USER32.SendMessageTimeoutW(edit, 0x000C, 0, c.addressof(buffer), 2, 1000, c.byref(result)):
                 raise RuntimeError("Changing recovery settings timed out")
         command(settings, 1)  # OK.
-        for line in ("UltraIdleSeconds = 1200", "UltraBackgroundGraceSeconds = 540"):
+        for line in ("CacheIdleSeconds = 1200", "CacheBackgroundSeconds = 540"):
             if not wait_for(lambda: line in prefs.read_text(encoding="utf-8-sig")):
                 raise RuntimeError(f"Options did not save {line}")
         print("Recovery settings saved as 20 minutes idle and 9 minutes background grace", flush=True)
@@ -590,26 +591,32 @@ def check_tropical(exe, root):
         if not about:
             raise RuntimeError("About window did not open")
         USER32.SetWindowPos(about, HWND(-1), 0, 0, 0, 0, 0x13)  # Keep the synthetic window unobscured for pixel QA.
-        # Sample two locations in the artwork to detect a failed resource decode or a blank heading.
+        # Look for colored pixels in the centered icon above the title.
         def art_pixels():
             size = rect(about)
             dc = USER32.GetDC(about)
+            if not dc:
+                return False
             try:
-                y = USER32.GetDpiForWindow(about) // 4
-                left = GDI32.GetPixel(dc, size.right // 4, y)
-                right = GDI32.GetPixel(dc, size.right * 3 // 4, y)
-                return left != right and 0xFFFFFFFF not in (left, right)
+                dpi = USER32.GetDpiForWindow(about)
+                for y in range(18, 53, 6):
+                    for x in range(-18, 19, 6):
+                        pixel = GDI32.GetPixel(dc, size.right // 2 + x * dpi // 96, y * dpi // 96)
+                        channels = [pixel >> shift & 255 for shift in (0, 8, 16)]
+                        if pixel != 0xFFFFFFFF and max(channels) - min(channels) >= 28:
+                            return True
+                return False
             finally:
                 USER32.ReleaseDC(about, dc)
 
         if not wait_for(art_pixels):
-            raise RuntimeError("About header artwork did not paint")
-        print("Tropical artwork painted in About", flush=True)
+            raise RuntimeError("The About icon did not paint")
+        print("The SiporaPDF icon painted in About", flush=True)
     finally:
         if about:
             USER32.PostMessageW(about, WM_CLOSE, 0, 0)
         stop_viewer(app, frame)
-    if (profile / "ultra-performance.csv").exists():
+    if (profile / TRACE_NAME).exists():
         raise RuntimeError("Testing with diagnostics off created a trace")
 
 
@@ -623,10 +630,9 @@ def check_restored_startup(exe, source_profile, page=None):
     """Measure the window message pump while a saved PDF view renders."""
     from summarize_ultra_trace import sessions
 
-    name = "SumatraPDFUltra-settings.txt"
+    name = SIPORA_SETTINGS
     settings = (source_profile / name).read_text(encoding="utf-8-sig")
-    values = {"UltraDiagnostics": "true", "RestoreSession": "true", "ReuseInstance": "false",
-              "CheckForUpdates": "false"}
+    values = {"PerformanceTraces": "true", "RestoreSession": "true", "ReuseInstance": "false"}
     for key, value in values.items():
         settings = set_profile_value(settings, key, value)
     if page is not None:
@@ -634,7 +640,7 @@ def check_restored_startup(exe, source_profile, page=None):
     with tempfile.TemporaryDirectory(prefix="sipora-startup-") as folder:
         profile = Path(folder)
         (profile / name).write_text(settings, encoding="utf-8")
-        trace = profile / "ultra-performance.csv"
+        trace = profile / TRACE_NAME
         app = subprocess.Popen([str(exe), "-appdata", folder], cwd=exe.parent,
                                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         frame = None
@@ -679,6 +685,8 @@ def check_portable_home(exe):
     with tempfile.TemporaryDirectory(prefix="sipora-home-") as folder:
         copy = Path(folder) / exe.name
         shutil.copyfile(exe, copy)
+        prefs = copy.with_name(SIPORA_SETTINGS)
+        prefs.write_text("ReuseInstance = false\nRestoreSession = false\n", encoding="utf-8")
         app = subprocess.Popen([str(copy)], cwd=copy.parent)
         frame = None
         try:
@@ -689,21 +697,21 @@ def check_portable_home(exe):
                 raise RuntimeError(f"Default launch did not open the SiporaPDF frame: {app.poll()}")
         finally:
             stop_viewer(app, frame)
-        if not (copy.parent / "UltraProfile" / "SumatraPDFUltra-settings.txt").is_file():
-            raise RuntimeError("Default launch did not save portable settings")
-        print("Default launch opened the SiporaPDF frame and saved portable settings")
+        if "PageCacheEnabled = " not in prefs.read_text(encoding="utf-8-sig"):
+            raise RuntimeError("Portable launch did not save settings beside the executable")
+        print("Portable launch opened the SiporaPDF frame and saved settings beside the executable")
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("exe", type=Path, nargs="?", default=REPO_ROOT / "out" / "rel64" / "SumatraPDF.exe",
+    parser.add_argument("exe", type=Path, nargs="?",
                         help="viewer executable (default: the checkout's x64 release build)")
-    parser.add_argument("--workspace", type=Path, help="private workspace (default: SIPORA_WORKSPACE or checkout parent)")
-    parser.add_argument("--validation-dir", type=Path, help="test output directory (default: WORKSPACE/Validation)")
+    parser.add_argument("--output-dir", "--validation-dir", type=Path,
+                        help="parent for a new test directory (default: system temporary directory)")
     parser.add_argument("--baseline", action="store_true")
     parser.add_argument("--scale", type=int, default=100)
     parser.add_argument("--sample", action="store_true")
-    parser.add_argument("--home", action="store_true", help="Check a default portable launch from a temporary copy")
+    parser.add_argument("--home", action="store_true", help="Check portable launch with settings beside a temporary copy")
     parser.add_argument("--capture", choices=("ultra", "standard", "off"), help="Run a timed trace of facing spreads")
     parser.add_argument("--4k", dest="test_4k", action="store_true", help="Compare automatic and fixed 100%% on 4K")
     parser.add_argument("--retention", action="store_true", help="Check partial and full window exposure")
@@ -711,7 +719,9 @@ def main():
     parser.add_argument("--restore-profile", type=Path, help="Check startup against an isolated copy of a saved session")
     parser.add_argument("--startup-page", type=int, help="Override the restored page in the isolated startup test")
     args = parser.parse_args()
-    args.exe = args.exe.resolve()
+    if args.baseline and args.exe is None:
+        parser.error("--baseline requires the path to an upstream SumatraPDF build")
+    args.exe = (args.exe or REPO_ROOT / "out" / "rel64" / "SumatraPDF.exe").resolve()
     if not args.exe.is_file():
         parser.error("the viewer executable does not exist")
     if args.restore_profile:
@@ -720,9 +730,10 @@ def main():
     if args.home:
         check_portable_home(args.exe)
         return
-    workspace = args.workspace or Path(os.environ.get("SIPORA_WORKSPACE") or REPO_ROOT.parent)
-    root = (args.validation_dir or workspace / "Validation").resolve()
-    root.mkdir(parents=True, exist_ok=True)
+    if args.output_dir:
+        args.output_dir.mkdir(parents=True, exist_ok=True)
+    root = Path(tempfile.mkdtemp(prefix="sipora-test-", dir=args.output_dir)).resolve()
+    print(f"Test output: {root}", flush=True)
     if args.tropical:
         check_tropical(args.exe, root)
         return
