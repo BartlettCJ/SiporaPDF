@@ -362,6 +362,28 @@ static Rect CalcPropertiesLayout(PropertiesLayout* layoutData, HDC hdc) {
     return rect;
 }
 
+// Lays out the properties at the window's current DPI and resizes the window to fit them (as long as they fit into
+// the work area of the monitor at `where`), with its top-left corner at `topLeft`.
+static void FitPropertiesWindowToContent(PropertiesLayout* layoutData, Rect where, Point topLeft) {
+    HWND hwnd = layoutData->hwnd;
+    HDC hdc = GetDC(hwnd);
+    Rect rc = CalcPropertiesLayout(layoutData, hdc);
+    ReleaseDC(hwnd, hdc);
+
+    Rect work = GetWorkAreaRect(where, nullptr);
+    // The frame size can change with the DPI, so measure it again after the first resize.
+    for (int pass = 0; pass < 2; pass++) {
+        Rect wRc = WindowRect(hwnd);
+        Rect cRc = ClientRect(hwnd);
+        int dx = std::min(rc.dx + wRc.dx - cRc.dx, work.dx);
+        int dy = std::min(rc.dy + wRc.dy - cRc.dy, work.dy);
+        if (pass > 0 && dx == wRc.dx && dy == wRc.dy) {
+            break;
+        }
+        MoveWindow(hwnd, topLeft.x, topLeft.y, dx, dy, TRUE);
+    }
+}
+
 static void ShowExtendedProperties(PropertiesLayout* pl) {
     if (!pl || pl->HasProperty(_TRA("Fonts:"))) {
         // early exit if already showing extended properties
@@ -410,11 +432,11 @@ static bool CreatePropertiesWindow(HWND hParent, PropertiesLayout* layoutData, b
     DWORD dwStyle = WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU;
     auto clsName = kPropertiesWinClassName;
     auto title = ToWStrTemp(_TRA("Document Properties"));
-    int x = CW_USEDEFAULT;
-    int y = CW_USEDEFAULT;
-    int dx = CW_USEDEFAULT;
-    int dy = CW_USEDEFAULT;
-    HWND hwnd = CreateWindowExW(0, clsName, title, dwStyle, x, y, dx, dy, nullptr, nullptr, h, nullptr);
+    // Create the window on the parent window's monitor so layout and painting use the same DPI.
+    const Rect parentRect = WindowRect(hParent);
+    int x = parentRect.x + parentRect.dx / 2;
+    int y = parentRect.y + parentRect.dy / 2;
+    HWND hwnd = CreateWindowExW(0, clsName, title, dwStyle, x, y, 1, 1, nullptr, nullptr, h, nullptr);
     if (!hwnd) {
         return false;
     }
@@ -449,20 +471,8 @@ static bool CreatePropertiesWindow(HWND hParent, PropertiesLayout* layoutData, b
         b->onClick = MkFunc0(ShowExtendedProperties, layoutData);
     }
 
-    // get the dimensions required for the about box's content
-    PAINTSTRUCT ps;
-    HDC hdc = BeginPaint(hwnd, &ps);
-    auto rc = CalcPropertiesLayout(layoutData, hdc);
-    EndPaint(hwnd, &ps);
-
-    // resize the new window to just match these dimensions
-    // (as long as they fit into the current monitor's work area)
-    Rect wRc = WindowRect(hwnd);
-    Rect cRc = ClientRect(hwnd);
-    Rect work = GetWorkAreaRect(WindowRect(hParent), hwnd);
-    wRc.dx = std::min(rc.dx + wRc.dx - cRc.dx, work.dx);
-    wRc.dy = std::min(rc.dy + wRc.dy - cRc.dy, work.dy);
-    MoveWindow(hwnd, wRc.x, wRc.y, wRc.dx, wRc.dy, FALSE);
+    // size the new window to its content, then centre it on the parent window
+    FitPropertiesWindowToContent(layoutData, parentRect, Point(x, y));
     CenterDialog(hwnd, hParent);
     if (UseDarkModeLib()) {
         DarkMode::setDarkWndSafe(hwnd);
@@ -722,6 +732,18 @@ LRESULT CALLBACK WndProcProperties(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         case WM_PAINT:
             OnPaintProperties(hwnd);
             break;
+
+        case WM_DPICHANGED: {
+            // Moved to a monitor with a different scale: lay out again and fit the window to the new text size,
+            // keeping the top-left corner Windows suggests.
+            pl = FindPropertyWindowByHwnd(hwnd);
+            if (pl && pl->btnCopyToClipboard) {
+                Rect suggested = ToRect(*(const RECT*)lp);
+                FitPropertiesWindowToContent(pl, suggested, Point(suggested.x, suggested.y));
+                InvalidateRect(hwnd, nullptr, TRUE);
+            }
+            return 0;
+        }
 
         case WM_CHAR:
             if (VK_ESCAPE == wp) {

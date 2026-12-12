@@ -57,6 +57,8 @@
 - `src/utils/WinUtil.cpp` (`CreateSimpleFont`) sizes fonts with `DpiScale()`, by the DPI of the window the DC belongs
   to and the UI scale, instead of the system DPI, so About, Properties and start page text matches the layout on
   every monitor.
+- `src/SumatraProperties.cpp` creates the Properties window on its parent's monitor and, like About, lays it out again
+  and fits it to its content on `WM_DPICHANGED`.
 - `src/HomePage.cpp` lays out the About window again and fits it to its content on `WM_DPICHANGED`, when it moves to
   a monitor with a different scale.
 

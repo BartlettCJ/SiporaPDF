@@ -39,7 +39,8 @@ to revision `ee062cec54`). Everything below is a difference from that base.
 - **First window.** A new copy opens in a window shaped like the screen it starts on, centred, with each edge a
   quarter of the way in from the screen's edge. After that, SiporaPDF opens the way you last left it.
 - **Interface text.** The About and Properties windows and the start page use Segoe UI, like the rest of the
-  interface, and their text follows each monitor's scale, including when a window moves between monitors.
+  interface. The About and Properties windows size their text for the monitor they are on, and fit themselves again
+  when moved to a monitor with a different scale.
 - **Performance traces** for diagnosing speed problems: local files of timings and memory figures, off by default
   (`PerformanceTraces`).
 
