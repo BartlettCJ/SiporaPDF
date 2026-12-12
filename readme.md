@@ -3,14 +3,20 @@
 ![SiporaPDF: a high-performance fork of SumatraPDF](gfx/SiporaPDF-about-hidpi.png)
 
 SiporaPDF is a free document viewer for 64-bit Windows. It opens PDF, EPUB, MOBI, FictionBook, comic book archives,
-DjVu, XPS, CHM and image files, and it is built for reading long documents: pages are drawn ahead of you, so turning
-the page is usually instant, and it keeps track of pages that went past before they were drawn.
+DjVu, XPS, CHM and image files, and it is built for reading long and graphically demanding documents: pages are
+rendered in advance ahead of you and cached for an extended period afterwards, so turning the page is usually instant,
+and it keeps track of pages that went past before they were drawn.
 
 SiporaPDF is a fork of [SumatraPDF](https://www.sumatrapdfreader.org/), based on the SumatraPDF 3.6.1 release and
-the fixes made since on its 3.6 maintenance branch. Nearly everything you see in SiporaPDF comes from SumatraPDF and
-the people who built it; SiporaPDF adds to it and brings its libraries up to date. It is a personal, non-commercial
-project, shared in the hope that it is useful to others. It installs and runs beside an official SumatraPDF without
-changing it.
+the fixes made since on its 3.6 maintenance branch. SiporaPDF adds key performance enhancements and brings its
+libraries up to date, highlights are: **vastly faster pre-caching of pages, enhanced 4K support, printers' spread
+view, JPEG XL and RAR 5 support, security enhancements, no ads or telemetry.** Forked originally for the author's
+professional requirements, released as a non-commercial project to help anyone else working at speed with large and
+complex publications.
+
+SiporaPDF is named after the tropical island off the west coast of Sumatra and specifically the Sipora flying
+squirrel which makes its home there clinging on to survival thanks to its speed and agility, as users of this app
+likely do as well.
 
 ## What is different from SumatraPDF
 
@@ -18,14 +24,13 @@ The full list is in [CHANGELOG.md](CHANGELOG.md). In short:
 
 **Reading long documents**
 
-- A larger page cache with warm-up: while you read, SiporaPDF draws the pages around you in advance, mostly in the
+- A vastly larger page cache with warm-up: while you read, SiporaPDF draws the pages around you in advance, mostly in the
   direction you are moving, and keeps them in memory within limits that leave room for other programs.
 - A cache map on the toolbar shows which pages are ready to appear instantly.
-- Idle recovery gives that memory back gradually when you leave SiporaPDF alone, and warm-up rebuilds the cache
-  when you return.
+- Idle recovery frees memory gradually when you leave SiporaPDF idle, and warm-up rebuilds the cache fast when you
+  return.
 - Missed-page tracking: pages you scroll past before they have been drawn are listed, so you can go back to them
-  (`Ctrl + Shift + M`). A page that is still being drawn shows a plain placeholder, never a stretched copy of an
-  older drawing.
+  (`Ctrl + Shift + M`). A page that is still being drawn shows a plain placeholder.
 - Spread overview (`Ctrl + 9`): the whole document as a grid of two-page spreads.
 - Fast scrolling: `Shift` + mouse wheel scrolls several times faster when there is nothing to scroll sideways.
 - UI scale: a larger or smaller interface, set automatically on 4K screens.
@@ -126,7 +131,7 @@ reports. [sipora/branding/LICENSE.md](sipora/branding/LICENSE.md) explains both.
 
 ## Credits
 
-SiporaPDF exists because of the work of others, and thanks them warmly.
+SiporaPDF exists mostly because of the work of others.
 
 - **SumatraPDF** is the work of Krzysztof Kowalczyk, Simon Bünzli and many other contributors, since 2006. Its
   design, its interface and almost all of its code are theirs. See the [SumatraPDF authors](AUTHORS) and the
@@ -140,4 +145,4 @@ SiporaPDF exists because of the work of others, and thanks them warmly.
 - **The translators** who translated SumatraPDF's interface into many languages, listed in
   [docs/TRANSLATORS](docs/TRANSLATORS), and the icon designers credited in [AUTHORS](AUTHORS).
 
-SiporaPDF's changes are by Chris Bartlett.
+SiporaPDF's performance and usability enhancements are by [Chris Bartlett](https://bartlettcj.github.io/).
