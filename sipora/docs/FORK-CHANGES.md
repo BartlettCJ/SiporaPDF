@@ -35,10 +35,12 @@
 - `premake5.lua`, `premake5.files.lua` and `cmd/build-with-mingw.ts` build heicdec and the updated dav1d. The VS 2022 and VS 2026 solutions and projects for `libmupdf`, `mupdf-libs`, `utils`, `SumatraPDF` and the codec libraries mirror the change. `src/libmupdf.def` exports the heicdec API used by the DLL-linked viewer.
 - `src/SiporaNotices.inc`, `sipora/THIRD-PARTY-NOTICES.md` and `sipora/licenses/` record the heicdec and dav1d notices.
 
-## Icon-only About header
+## About banner
 
-- `src/HomePage.cpp` draws the app icon from its existing Windows icon resource above the application name and version.
-- `src/SumatraPDF.rc` and `src/resource.h` drop the two About banner resources.
+- `src/HomePage.cpp` draws the About banner (`gfx/SiporaPDF-about.png`, or `gfx/SiporaPDF-about-hidpi.png` at high
+  DPI) above the version. In high-contrast mode, or if the image cannot be drawn, it shows the application name and
+  tagline as text.
+- `src/SumatraPDF.rc` and `src/resource.h` add the two banner images as RCDATA resources.
 
 ## Settings names
 

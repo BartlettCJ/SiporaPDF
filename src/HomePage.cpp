@@ -23,6 +23,7 @@
 #include "Annotation.h"
 #include "SumatraPDF.h"
 #include "MainWindow.h"
+#include "resource.h"
 #include "Commands.h"
 #include "FileThumbnails.h"
 #include "HomePage.h"
@@ -200,32 +201,50 @@ static Size CalcSumatraVersionSize(HDC hdc) {
     return sz;
 }
 
+constexpr int kAboutCaptionDy = 24;
+
 static Size CalcSiporaAboutHeaderSize(HDC hdc) {
-    return {DpiScale(hdc, 480), DpiScale(hdc, 124)};
+    return {DpiScale(hdc, 480), DpiScale(hdc, 185) + DpiScale(hdc, kAboutCaptionDy)};
 }
 
 static void DrawSiporaAboutHeader(HDC hdc, Rect rect) {
-    const int iconSize = DpiScale(hdc, 48);
-    const int iconY = rect.y + DpiScale(hdc, 10);
-    auto icon = (HICON)LoadImageW(GetModuleHandleW(nullptr), MAKEINTRESOURCEW(GetAppIconID()), IMAGE_ICON, iconSize,
-                                 iconSize, 0);
-    if (icon) {
-        DrawIconEx(hdc, rect.x + (rect.dx - iconSize) / 2, iconY, icon, iconSize, iconSize, 0, nullptr, DI_NORMAL);
-        DestroyIcon(icon);
+    const int captionHeight = DpiScale(hdc, kAboutCaptionDy);
+    const Rect artwork(rect.x, rect.y, rect.dx, rect.dy - captionHeight);
+    HIGHCONTRASTW highContrast{sizeof(HIGHCONTRASTW)};
+    const bool hc = SystemParametersInfoW(SPI_GETHIGHCONTRAST, sizeof(highContrast), &highContrast, 0) &&
+                    (highContrast.dwFlags & HCF_HIGHCONTRASTON);
+    bool drewArtwork = false;
+    if (!hc) {
+        LoadedDataResource resource;
+        const int id = artwork.dx > 624 ? IDR_SIPORA_ABOUT_HIDPI : IDR_SIPORA_ABOUT;
+        if (LockDataResource(id, &resource)) {
+            ByteSlice bytes((u8*)resource.data, resource.dataSize);
+            if (auto* image = BitmapFromDataWin(bytes)) {
+                Gdiplus::Graphics graphics(hdc);
+                graphics.SetInterpolationMode(Gdiplus::InterpolationModeHighQualityBicubic);
+                drewArtwork = graphics.DrawImage(image, artwork.x, artwork.y, artwork.dx, artwork.dy) == Gdiplus::Ok;
+                delete image;
+            }
+        }
     }
     SetTextColor(hdc, ThemeWindowTextColor());
     SetBkMode(hdc, TRANSPARENT);
     constexpr uint format = DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX;
-    const int titleY = iconY + iconSize;
-    RECT title{rect.x, titleY, rect.x + rect.dx, titleY + DpiScale(hdc, 36)};
-    {
-        HFONT titleFont = CreateSimpleFont(hdc, kSumatraTxtFont, kSumatraTxtFontSize);
-        ScopedSelectObject font(hdc, titleFont);
-        DrawTextW(hdc, ToWStrTemp(kAppName), -1, &title, format);
-    }
     HFONT captionFont = CreateSimpleFont(hdc, kRightTextFont, kRightTextFontSize);
     ScopedSelectObject font(hdc, captionFont);
-    RECT caption{title.left, title.bottom, title.right, rect.y + rect.dy};
+    if (!drewArtwork) {
+        HFONT titleFont = CreateSimpleFont(hdc, kSumatraTxtFont, kSumatraTxtFontSize);
+        int titleHeight = HdcMeasureText(hdc, kAppName, titleFont).dy;
+        int titleY = artwork.y + (artwork.dy - titleHeight - captionHeight) / 2;
+        RECT title{artwork.x, titleY, artwork.x + artwork.dx, titleY + titleHeight};
+        {
+            ScopedSelectObject selectTitleFont(hdc, titleFont);
+            DrawTextW(hdc, ToWStrTemp(kAppName), -1, &title, format);
+        }
+        RECT description{title.left, title.bottom, title.right, title.bottom + captionHeight};
+        DrawTextW(hdc, L"A high-performance fork of SumatraPDF", -1, &description, format);
+    }
+    RECT caption{rect.x, rect.y + artwork.dy, rect.x + rect.dx, rect.y + rect.dy};
     DrawTextW(hdc, ToWStrTemp(GetAppVersionTemp()), -1, &caption, format);
 }
 

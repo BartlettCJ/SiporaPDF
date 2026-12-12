@@ -73,6 +73,8 @@
 #define IDR_DLL_PAK                     1
 #define IDR_TRANSLATIONS                2
 #define IDR_MANUAL_PAK                  3
+#define IDR_SIPORA_ABOUT                4
+#define IDR_SIPORA_ABOUT_HIDPI          5
 
 // Next default values for new objects
 //
