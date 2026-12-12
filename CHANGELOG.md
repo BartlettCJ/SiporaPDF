@@ -4,7 +4,7 @@ SiporaPDF's version numbers have the form `vX.XXX`. Each build advances the numb
 can skip numbers. `SiporaPDF.exe -version` prints the version, the build revision, the SumatraPDF base and the MuPDF
 version.
 
-## First public release: SiporaPDF v1.028
+## First public release: SiporaPDF v1.029
 
 This first release is based on SumatraPDF 3.6.1 and the fixes made since on SumatraPDF's 3.6 maintenance branch (up
 to revision `ee062cec54`). Everything below is a difference from that base.
@@ -36,6 +36,8 @@ to revision `ee062cec54`). Everything below is a difference from that base.
   (`ShiftScrollSpeed`, 2 to 10; 1 restores sideways scrolling).
 - **UI scale.** **Settings > UI Scale** makes the toolbar, tabs and sidebars larger or smaller, from 75% to 250%.
   Automatic, the default, enlarges them on 4K screens (`UIScalePercent`, `AutoUIScale`).
+- **First window.** A new copy opens in a window shaped like the screen it starts on, centred, with each edge a
+  quarter of the way in from the screen's edge. After that, SiporaPDF opens the way you last left it.
 - **Performance traces** for diagnosing speed problems: local files of timings and memory figures, off by default
   (`PerformanceTraces`).
 

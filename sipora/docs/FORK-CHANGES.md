@@ -42,6 +42,12 @@
   tagline as text.
 - `src/SumatraPDF.rc` and `src/resource.h` add the two banner images as RCDATA resources.
 
+## First window
+
+- `src/AppTools.cpp` (`GetDefaultWindowPos`) sizes the first window, used before any position is saved, to half the
+  width and height of the monitor under the mouse pointer, centred in its work area, instead of a full-height window
+  at Letter-page proportions.
+
 ## Interface fonts
 
 - `src/HomePage.h` and `src/HomePage.cpp` draw the About and Properties windows in Segoe UI (labels) and Segoe UI

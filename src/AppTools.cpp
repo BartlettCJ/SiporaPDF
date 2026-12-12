@@ -437,15 +437,25 @@ void EnsureAreaVisibility(Rect& r) {
     }
 }
 
+// Before any window position is saved, the first window has the shape of the screen under the mouse pointer, with
+// each edge a quarter of the way in from the screen's edge, centred in that screen's work area.
 Rect GetDefaultWindowPos() {
-    RECT workArea;
-    SystemParametersInfo(SPI_GETWORKAREA, 0, &workArea, 0);
-    Rect work = ToRect(workArea);
+    POINT pt{};
+    GetCursorPos(&pt);
+    MONITORINFO mi{};
+    mi.cbSize = sizeof(mi);
+    if (!GetMonitorInfoW(MonitorFromPoint(pt, MONITOR_DEFAULTTOPRIMARY), &mi)) {
+        SystemParametersInfo(SPI_GETWORKAREA, 0, &mi.rcWork, 0);
+        mi.rcMonitor = mi.rcWork;
+    }
+    Rect screen = ToRect(mi.rcMonitor);
+    Rect work = ToRect(mi.rcWork);
 
-    Rect r = work;
-    r.dx = std::min((int)((double)r.dy * DEF_PAGE_RATIO), work.dx);
-    r.x = (work.dx - r.dx) / 2;
-
+    Rect r;
+    r.dx = std::min(screen.dx / 2, work.dx);
+    r.dy = std::min(screen.dy / 2, work.dy);
+    r.x = work.x + (work.dx - r.dx) / 2;
+    r.y = work.y + (work.dy - r.dy) / 2;
     return r;
 }
 
