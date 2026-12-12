@@ -1640,7 +1640,9 @@ HFONT GetMenuFont() {
 }
 
 HFONT CreateSimpleFont(HDC hdc, const char* fontName, int fontSizePt) {
-    int realSize = MulDiv(fontSizePt, GetDeviceCaps(hdc, LOGPIXELSY), USER_DEFAULT_SCREEN_DPI);
+    // Scale like DpiScale(): by the DPI of the window the DC belongs to (and the UI scale), so text matches the
+    // window's layout on every monitor. A DC without a window uses the device's DPI.
+    int realSize = DpiScale(hdc, fontSizePt);
 
     u16 flags = 0;
     auto f = FindCreatedFont(fontName, realSize, flags, 0);

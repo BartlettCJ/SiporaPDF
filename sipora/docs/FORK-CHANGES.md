@@ -54,6 +54,11 @@
   Semibold (values and headings) instead of Arial and Arial Black, and the start page in Segoe UI instead of
   MS Shell Dlg, to match the menus, toolbar and sidebar. The About build row shows the 10-character revision.
 - `src/Canvas.cpp` draws the loading and error messages in Segoe UI instead of MS Shell Dlg.
+- `src/utils/WinUtil.cpp` (`CreateSimpleFont`) sizes fonts with `DpiScale()`, by the DPI of the window the DC belongs
+  to and the UI scale, instead of the system DPI, so About, Properties and start page text matches the layout on
+  every monitor.
+- `src/HomePage.cpp` lays out the About window again and fits it to its content on `WM_DPICHANGED`, when it moves to
+  a monitor with a different scale.
 
 ## Settings names
 

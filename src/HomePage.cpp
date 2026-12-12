@@ -437,6 +437,30 @@ static void OnSizeAbout(HWND hwnd) {
     // TODO: do I need anything here?
 }
 
+// Lays out the About content at the window's current DPI and resizes the window to fit it, with its top-left corner
+// at `topLeft`.
+static void FitAboutWindowToContent(HWND hwnd, Point topLeft) {
+    Rect rc;
+    HDC hdc = GetDC(hwnd);
+    SetLayout(hdc, LAYOUT_LTR);
+    UpdateAboutLayoutInfo(hwnd, hdc, &rc);
+    ReleaseDC(hwnd, hdc);
+    int rectPadding = DpiScale(hwnd, kAboutRectPadding);
+    rc.Inflate(rectPadding, rectPadding);
+
+    // The frame size can change with the DPI, so measure it again after the first resize.
+    for (int pass = 0; pass < 2; pass++) {
+        Rect wRc = WindowRect(hwnd);
+        Rect cRc = ClientRect(hwnd);
+        if (pass > 0 && cRc.dx == rc.dx && cRc.dy == rc.dy) {
+            break;
+        }
+        int dx = wRc.dx + rc.dx - cRc.dx;
+        int dy = wRc.dy + rc.dy - cRc.dy;
+        MoveWindow(hwnd, topLeft.x, topLeft.y, dx, dy, TRUE);
+    }
+}
+
 static void OpenShippedNotices() {
     if (!CanAccessDisk()) {
         return;
@@ -565,6 +589,16 @@ LRESULT CALLBACK WndProcAbout(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             OnSizeAbout(hwnd);
             break;
 
+        case WM_DPICHANGED: {
+            // Moved to a monitor with a different scale: lay out again and fit the window to the new content,
+            // keeping the top-left corner Windows suggests so the title bar stays under the pointer while dragging.
+            const RECT* suggested = (const RECT*)lp;
+            DeleteInfotip();
+            FitAboutWindowToContent(hwnd, Point(suggested->left, suggested->top));
+            InvalidateRect(hwnd, nullptr, TRUE);
+            return 0;
+        }
+
         case WM_PAINT:
             OnPaintAbout(hwnd);
             break;
@@ -649,22 +683,8 @@ void ShowAboutWindow(MainWindow* win) {
 
     HwndSetRtl(gHwndAbout, IsUIRtl());
 
-    // get the dimensions required for the about box's content
-    Rect rc;
-    HDC hdc = GetDC(gHwndAbout);
-    SetLayout(hdc, LAYOUT_LTR);
-    UpdateAboutLayoutInfo(gHwndAbout, hdc, &rc);
-    ReleaseDC(gHwndAbout, hdc);
-    int rectPadding = DpiScale(gHwndAbout, kAboutRectPadding);
-    rc.Inflate(rectPadding, rectPadding);
-
-    // resize the new window to just match these dimensions
-    Rect wRc = WindowRect(gHwndAbout);
-    Rect cRc = ClientRect(gHwndAbout);
-    wRc.dx += rc.dx - cRc.dx;
-    wRc.dy += rc.dy - cRc.dy;
-    MoveWindow(gHwndAbout, wRc.x, wRc.y, wRc.dx, wRc.dy, FALSE);
-
+    // size the new window to its content, then centre it on the main window
+    FitAboutWindowToContent(gHwndAbout, center);
     HwndPositionInCenterOf(gHwndAbout, win->hwndFrame);
     ShowWindow(gHwndAbout, SW_SHOW);
 }

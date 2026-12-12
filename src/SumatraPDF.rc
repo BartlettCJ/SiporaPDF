@@ -44,7 +44,7 @@ BEGIN
     BEGIN
         BLOCK "040904E4"
         BEGIN
-            VALUE "FileDescription", kAppName " " SIPORA_RELEASE_VERSION
+            VALUE "FileDescription", kAppName
             VALUE "FileVersion", SIPORA_RELEASE_VERSION
             VALUE "CompanyName", SIPORA_PUBLISHER
             VALUE "OriginalFilename", SIPORA_EXE_NAME
