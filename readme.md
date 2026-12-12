@@ -1,5 +1,7 @@
 # SiporaPDF
 
+![SiporaPDF: a high-performance fork of SumatraPDF](gfx/SiporaPDF-about-hidpi.png)
+
 SiporaPDF is a free document viewer for 64-bit Windows. It opens PDF, EPUB, MOBI, FictionBook, comic book archives,
 DjVu, XPS, CHM and image files, and it is built for reading long documents: pages are drawn ahead of you, so turning
 the page is usually instant, and it keeps track of pages that went past before they were drawn.
@@ -118,7 +120,7 @@ SiporaPDF is free software, distributed under the same terms as SumatraPDF:
   [sipora/licenses](sipora/licenses). The same notices are built into the program under **Help > About > Open-source
   notices**.
 
-The SiporaPDF icon is licensed under Creative Commons Attribution 4.0. If you publish your own version of SiporaPDF,
+The SiporaPDF icon and About banner are licensed under Creative Commons Attribution 4.0. If you publish your own version of SiporaPDF,
 please give it its own name and icon, so that people can tell the two apart and know where to send their bug
 reports. [sipora/branding/LICENSE.md](sipora/branding/LICENSE.md) explains both.
 

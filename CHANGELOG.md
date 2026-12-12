@@ -4,7 +4,7 @@ SiporaPDF's version numbers have the form `vX.XXX`. Each build advances the numb
 can skip numbers. `SiporaPDF.exe -version` prints the version, the build revision, the SumatraPDF base and the MuPDF
 version.
 
-## First public release: SiporaPDF v1.027
+## First public release: SiporaPDF v1.028
 
 This first release is based on SumatraPDF 3.6.1 and the fixes made since on SumatraPDF's 3.6 maintenance branch (up
 to revision `ee062cec54`). Everything below is a difference from that base.
