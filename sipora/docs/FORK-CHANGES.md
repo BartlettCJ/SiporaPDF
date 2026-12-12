@@ -42,6 +42,13 @@
   tagline as text.
 - `src/SumatraPDF.rc` and `src/resource.h` add the two banner images as RCDATA resources.
 
+## Interface fonts
+
+- `src/HomePage.h` and `src/HomePage.cpp` draw the About and Properties windows in Segoe UI (labels) and Segoe UI
+  Semibold (values and headings) instead of Arial and Arial Black, and the start page in Segoe UI instead of
+  MS Shell Dlg, to match the menus, toolbar and sidebar. The About build row shows the 10-character revision.
+- `src/Canvas.cpp` draws the loading and error messages in Segoe UI instead of MS Shell Dlg.
+
 ## Settings names
 
 - `cmd/gen-settings.ts` and `src/Settings.h` declare the current on-disk names and aliases for eleven settings.

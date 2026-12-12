@@ -52,10 +52,10 @@ constexpr int kAboutRectPadding = 8;
 
 constexpr int kInnerPadding = 8;
 
-constexpr const char* kSumatraTxtFont = "Arial Black";
+constexpr const char* kSumatraTxtFont = "Segoe UI Semibold";
 constexpr int kSumatraTxtFontSize = 24;
 
-constexpr const char* kVersionTxtFont = "Arial Black";
+constexpr const char* kVersionTxtFont = "Segoe UI Semibold";
 constexpr int kVersionTxtFontSize = 12;
 
 #define LAYOUT_LTR 0
@@ -76,6 +76,13 @@ struct AboutLayoutInfoEl {
     Rect rightPos;
 };
 
+// The build row uses the same 10-character revision form as the "based on" row.
+static const char* GetShortCommitID() {
+    static char buf[11];
+    str::BufSet(buf, dimofi(buf), GetCommitID());
+    return buf;
+}
+
 constexpr const char* kAboutManualPage = "index.html";
 constexpr const char* kAboutSupportPage = "How-to-submit-bug-reports.html";
 
@@ -90,7 +97,7 @@ static AboutLayoutInfoEl gAboutLayoutInfo[] = {
     {"issues", "SiporaPDF issue tracker", SIPORA_ISSUES_URL},
     {"downloads", "SiporaPDF releases", SIPORA_RELEASES_URL},
     {"MuPDF", GetMuPdfVersion(), nullptr},
-    {"build", GetCommitID(), nullptr},
+    {"build", GetShortCommitID(), nullptr},
     {"licenses", "Open-source notices", SIPORA_NOTICES_FILE},
 #if defined(PRE_RELEASE_VER)
     {"a note", "Pre-release version, for testing only!", nullptr},
@@ -158,7 +165,7 @@ static void DrawSumatraVersion(HDC hdc, Rect rect) {
 
 // draw on the bottom right
 static Rect DrawHideFrequentlyReadLink(HWND hwnd, HDC hdc, const char* txt) {
-    HFONT fontLeftTxt = CreateSimpleFont(hdc, "MS Shell Dlg", 16);
+    HFONT fontLeftTxt = CreateSimpleFont(hdc, "Segoe UI", 16);
 
     VirtWndText w(hwnd, txt, fontLeftTxt);
     w.isRtl = IsUIRtl();
@@ -734,8 +741,8 @@ void LayoutHomePage(HomePageLayout& l) {
     auto win = l.win;
 
     bool isRtl = IsUIRtl();
-    HFONT fontText = CreateSimpleFont(hdc, "MS Shell Dlg", 14);
-    HFONT hdrFont = CreateSimpleFont(hdc, "MS Shell Dlg", 24);
+    HFONT fontText = CreateSimpleFont(hdc, "Segoe UI", 14);
+    HFONT hdrFont = CreateSimpleFont(hdc, "Segoe UI", 24);
 
     Size sz = CalcSumatraVersionSize(hdc);
     {
@@ -892,7 +899,7 @@ static void DrawHomePageLayout(const HomePageLayout& l) {
         ScopedSelectObject pen(hdc, CreatePen(PS_SOLID, 1, color), true);
         DrawLine(hdc, l.rcLine);
     }
-    HFONT fontText = CreateSimpleFont(hdc, "MS Shell Dlg", 14);
+    HFONT fontText = CreateSimpleFont(hdc, "Segoe UI", 14);
 
     AutoDeletePen penThumbBorder(CreatePen(PS_SOLID, kThumbsBorderDx, color));
     color = ThemeWindowLinkColor();

@@ -1396,7 +1396,7 @@ static bool DrawDocument(MainWindow* win, HDC hdc, RECT* rcArea, Vec<UltraPaintR
             shouldPaint = true;
         }
         if (renderDelay != 0) {
-            HFONT fontRightTxt = CreateSimpleFont(hdc, "MS Shell Dlg", 14);
+            HFONT fontRightTxt = CreateSimpleFont(hdc, "Segoe UI", 14);
             HGDIOBJ hPrevFont = SelectObject(hdc, fontRightTxt);
             if (renderDelay != RENDER_DELAY_FAILED) {
                 if (renderDelay < REPAINT_MESSAGE_DELAY_IN_MS) {
@@ -2224,7 +2224,7 @@ static void OnPaintError(MainWindow* win) {
     PAINTSTRUCT ps;
     HDC hdc = BeginPaint(win->hwndCanvas, &ps);
 
-    HFONT fontRightTxt = CreateSimpleFont(hdc, "MS Shell Dlg", 14);
+    HFONT fontRightTxt = CreateSimpleFont(hdc, "Segoe UI", 14);
     HGDIOBJ hPrevFont = SelectObject(hdc, fontRightTxt);
     auto bgCol = ThemeMainWindowBackgroundColor();
     AutoDeleteBrush bgBrush = CreateSolidBrush(bgCol);
