@@ -56,7 +56,20 @@ GetGlobalDpi:
     return dpi;
 }
 
+// Set by ScopedDpiOverride while a window lays out its content for the scale it is about to have.
+static HWND gDpiOverrideHwnd = nullptr;
+static int gDpiOverrideDpi = 0;
+static int gDpiOverridePercent = 0;
+
+// The overridden window and its child controls.
+static bool IsDpiOverridden(HWND hwnd) {
+    return gDpiOverrideHwnd && hwnd && (hwnd == gDpiOverrideHwnd || GetAncestor(hwnd, GA_ROOT) == gDpiOverrideHwnd);
+}
+
 int DpiGet(HWND hwnd) {
+    if (IsDpiOverridden(hwnd)) {
+        return gDpiOverrideDpi;
+    }
     int dpi = DpiGetForHwnd(hwnd);
     dpi = RoundUp(dpi, 4);
     return dpi;
@@ -68,16 +81,14 @@ void SetUltraDpiScale(int percent) {
     gUltraDpiScalePercent = percent == 0 ? 0 : std::clamp(percent, 75, 250);
 }
 
-int GetUltraDpiScale(HWND hwnd) {
+// The UI scale for a window at `dpi` on `hmonitor`.
+static int GetUltraDpiScaleFor(HMONITOR hmonitor, int dpi) {
     if (gUltraDpiScalePercent) {
         return gUltraDpiScalePercent;
     }
-    if (!hwnd) {
-        hwnd = GetActiveWindow();
-    }
     MONITORINFO monitor{};
     monitor.cbSize = sizeof(monitor);
-    if (!GetMonitorInfoW(MonitorFromWindow(hwnd, MONITOR_DEFAULTTOPRIMARY), &monitor)) {
+    if (!GetMonitorInfoW(hmonitor, &monitor)) {
         return 100;
     }
     const int width = monitor.rcMonitor.right - monitor.rcMonitor.left;
@@ -85,11 +96,102 @@ int GetUltraDpiScale(HWND hwnd) {
     if (std::max(width, height) < 3200 || std::min(width, height) < 1800) {
         return 100;
     }
-    const int dpi = DpiGet(hwnd);
     if (dpi >= 216) {
         return 100;
     }
     return dpi >= 144 ? 125 : 150;
+}
+
+int GetUltraDpiScale(HWND hwnd) {
+    if (gUltraDpiScalePercent) {
+        return gUltraDpiScalePercent;
+    }
+    if (IsDpiOverridden(hwnd)) {
+        return gDpiOverridePercent;
+    }
+    if (!hwnd) {
+        hwnd = GetActiveWindow();
+    }
+    return GetUltraDpiScaleFor(MonitorFromWindow(hwnd, MONITOR_DEFAULTTOPRIMARY), DpiGet(hwnd));
+}
+
+struct MonitorForDpiSearch {
+    HRESULT(WINAPI* getDpiForMonitor)(HMONITOR, int, UINT*, UINT*) = nullptr;
+    UINT dpi = 0;
+    RECT window{};
+    HMONITOR best = nullptr;
+    long long bestScore = 0;
+};
+
+static BOOL CALLBACK MonitorForDpiProc(HMONITOR hmonitor, HDC, LPRECT rc, LPARAM lp) {
+    auto search = (MonitorForDpiSearch*)lp;
+    UINT dpiX = 0;
+    UINT dpiY = 0;
+    if (FAILED(search->getDpiForMonitor(hmonitor, 0 /* MDT_EFFECTIVE_DPI */, &dpiX, &dpiY)) || dpiX != search->dpi) {
+        return TRUE;
+    }
+    // prefer the monitor the window overlaps most, then the nearest one
+    RECT overlap{};
+    long long score;
+    if (IntersectRect(&overlap, rc, &search->window)) {
+        score = (long long)(overlap.right - overlap.left) * (overlap.bottom - overlap.top);
+    } else {
+        long long dx = ((rc->left + rc->right) - (search->window.left + search->window.right)) / 2;
+        long long dy = ((rc->top + rc->bottom) - (search->window.top + search->window.bottom)) / 2;
+        score = -(dx * dx + dy * dy);
+    }
+    if (!search->best || score > search->bestScore) {
+        search->best = hmonitor;
+        search->bestScore = score;
+    }
+    return TRUE;
+}
+
+// The monitor a window moving to `dpi` is moving to: one with that DPI, the one it overlaps most or the nearest.
+static HMONITOR MonitorForDpi(HWND hwnd, int dpi) {
+    MonitorForDpiSearch search;
+    static HMODULE shcore = LoadLibraryExW(L"shcore.dll", nullptr, LOAD_LIBRARY_SEARCH_SYSTEM32);
+    static auto getDpiForMonitor =
+        shcore ? (decltype(search.getDpiForMonitor))GetProcAddress(shcore, "GetDpiForMonitor") : nullptr;
+    search.getDpiForMonitor = getDpiForMonitor;
+    search.dpi = (UINT)dpi;
+    GetWindowRect(hwnd, &search.window);
+    if (search.getDpiForMonitor) {
+        EnumDisplayMonitors(nullptr, nullptr, MonitorForDpiProc, (LPARAM)&search);
+    }
+    return search.best ? search.best : MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST);
+}
+
+ScopedDpiOverride::ScopedDpiOverride(HWND hwnd, int newDpi) {
+    // The UI scale depends on the monitor the window is moving to.
+    const int dpi = RoundUp(newDpi, 4);
+    gDpiOverridePercent = GetUltraDpiScaleFor(MonitorForDpi(hwnd, newDpi), dpi);
+    gDpiOverrideDpi = dpi;
+    gDpiOverrideHwnd = hwnd;
+}
+
+ScopedDpiOverride::~ScopedDpiOverride() {
+    gDpiOverrideHwnd = nullptr;
+}
+
+SIZE DpiWindowSizeForClient(HWND hwnd, int clientDx, int clientDy, int dpi) {
+    RECT r{0, 0, clientDx, clientDy};
+    const DWORD style = (DWORD)GetWindowLongW(hwnd, GWL_STYLE);
+    const DWORD exStyle = (DWORD)GetWindowLongW(hwnd, GWL_EXSTYLE);
+    using AdjustForDpiFn = BOOL(WINAPI*)(LPRECT, DWORD, BOOL, DWORD, UINT);
+    static auto adjustForDpi =
+        (AdjustForDpiFn)GetProcAddress(GetModuleHandleW(L"user32.dll"), "AdjustWindowRectExForDpi");
+    if (!adjustForDpi || !adjustForDpi(&r, style, FALSE, exStyle, (UINT)dpi)) {
+        // scale the current frame instead
+        RECT window{};
+        RECT client{};
+        GetWindowRect(hwnd, &window);
+        GetClientRect(hwnd, &client);
+        const int oldDpi = DpiGetForHwnd(hwnd);
+        r.right += MulDiv((window.right - window.left) - client.right, dpi, oldDpi);
+        r.bottom += MulDiv((window.bottom - window.top) - client.bottom, dpi, oldDpi);
+    }
+    return SIZE{r.right - r.left, r.bottom - r.top};
 }
 
 int ScaleUltraPixels(int pixels, HWND hwnd) {

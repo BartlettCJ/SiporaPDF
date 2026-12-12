@@ -3,6 +3,7 @@
 
 #include "utils/BaseUtil.h"
 #include "utils/StrFormat.h"
+#include "utils/Dpi.h"
 #include "utils/ScopedWin.h"
 #include "utils/FileUtil.h"
 #include "utils/WinUtil.h"
@@ -362,8 +363,12 @@ static Rect CalcPropertiesLayout(PropertiesLayout* layoutData, HDC hdc) {
     return rect;
 }
 
+// Inside Windows' move loop (a drag), which sets the window's size itself when the DPI changes.
+static bool gPropertiesInMoveLoop = false;
+static bool gPropertiesRefitAfterMove = false;
+
 // Lays out the properties at the window's current DPI and resizes the window to fit them (as long as they fit into
-// the work area of the monitor at `where`), with its top-left corner at `topLeft`.
+// the work area of the monitor at `where`), with its top-left corner at `topLeft`, kept inside that work area.
 static void FitPropertiesWindowToContent(PropertiesLayout* layoutData, Rect where, Point topLeft) {
     HWND hwnd = layoutData->hwnd;
     HDC hdc = GetDC(hwnd);
@@ -380,7 +385,9 @@ static void FitPropertiesWindowToContent(PropertiesLayout* layoutData, Rect wher
         if (pass > 0 && dx == wRc.dx && dy == wRc.dy) {
             break;
         }
-        MoveWindow(hwnd, topLeft.x, topLeft.y, dx, dy, TRUE);
+        int x = std::max(work.x, std::min(topLeft.x, work.x + work.dx - dx));
+        int y = std::max(work.y, std::min(topLeft.y, work.y + work.dy - dy));
+        MoveWindow(hwnd, x, y, dx, dy, TRUE);
     }
 }
 
@@ -733,15 +740,51 @@ LRESULT CALLBACK WndProcProperties(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             OnPaintProperties(hwnd);
             break;
 
-        case WM_DPICHANGED: {
-            // Moved to a monitor with a different scale: lay out again and fit the window to the new text size,
-            // keeping the top-left corner Windows suggests.
+        case WM_ENTERSIZEMOVE:
+            gPropertiesInMoveLoop = true;
+            break;
+
+        case WM_EXITSIZEMOVE:
+            gPropertiesInMoveLoop = false;
             pl = FindPropertyWindowByHwnd(hwnd);
-            if (pl && pl->btnCopyToClipboard) {
-                Rect suggested = ToRect(*(const RECT*)lp);
-                FitPropertiesWindowToContent(pl, suggested, Point(suggested.x, suggested.y));
+            if (gPropertiesRefitAfterMove && pl && pl->btnCopyToClipboard) {
+                Rect wRc = WindowRect(hwnd);
+                FitPropertiesWindowToContent(pl, wRc, Point(wRc.x, wRc.y));
                 InvalidateRect(hwnd, nullptr, TRUE);
             }
+            gPropertiesRefitAfterMove = false;
+            break;
+
+        case WM_GETDPISCALEDSIZE:
+            // Tell Windows the size the content needs at the new DPI, so a drag keeps the window that size.
+            pl = FindPropertyWindowByHwnd(hwnd);
+            if (pl && pl->btnCopyToClipboard) {
+                Rect rc;
+                {
+                    ScopedDpiOverride newScale(hwnd, (int)wp);
+                    HDC hdc = GetDC(hwnd);
+                    rc = CalcPropertiesLayout(pl, hdc);
+                    ReleaseDC(hwnd, hdc);
+                }
+                *(SIZE*)lp = DpiWindowSizeForClient(hwnd, rc.dx, rc.dy, (int)wp);
+                return TRUE;
+            }
+            return FALSE;
+
+        case WM_DPICHANGED: {
+            // Moved to a monitor with a different scale. During a drag, take the size Windows suggests (from
+            // WM_GETDPISCALEDSIZE) and fit the window exactly when the drag ends; otherwise lay out again and fit
+            // it now, keeping the top-left corner Windows suggests.
+            pl = FindPropertyWindowByHwnd(hwnd);
+            Rect suggested = ToRect(*(const RECT*)lp);
+            if (gPropertiesInMoveLoop || !pl || !pl->btnCopyToClipboard) {
+                SetWindowPos(hwnd, nullptr, suggested.x, suggested.y, suggested.dx, suggested.dy,
+                             SWP_NOZORDER | SWP_NOACTIVATE);
+                gPropertiesRefitAfterMove = gPropertiesInMoveLoop;
+            } else {
+                FitPropertiesWindowToContent(pl, suggested, Point(suggested.x, suggested.y));
+            }
+            InvalidateRect(hwnd, nullptr, TRUE);
             return 0;
         }
 

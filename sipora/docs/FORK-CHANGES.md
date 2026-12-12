@@ -57,10 +57,15 @@
 - `src/utils/WinUtil.cpp` (`CreateSimpleFont`) sizes fonts with `DpiScale()`, by the DPI of the window the DC belongs
   to and the UI scale, instead of the system DPI, so About, Properties and start page text matches the layout on
   every monitor.
-- `src/SumatraProperties.cpp` creates the Properties window on its parent's monitor and, like About, lays it out again
-  and fits it to its content on `WM_DPICHANGED`.
-- `src/HomePage.cpp` lays out the About window again and fits it to its content on `WM_DPICHANGED`, when it moves to
-  a monitor with a different scale.
+- `src/SumatraProperties.cpp` creates the Properties window on its parent's monitor and, like About, stays fitted to
+  its content when it moves to a monitor with a different scale.
+- `src/HomePage.cpp` keeps the About window fitted to its content when it moves to a monitor with a different scale.
+  Outside a drag it fits itself on `WM_DPICHANGED`. During a drag Windows' move loop keeps the size it chose, so the
+  window answers `WM_GETDPISCALEDSIZE` with its content laid out at the new scale, takes the suggested rectangle, and
+  fits itself again on `WM_EXITSIZEMOVE`.
+- `src/utils/Dpi.cpp` and `Dpi.h` add `ScopedDpiOverride`, which makes `DpiGet()`, `GetUltraDpiScale()` and
+  `DpiScale()` report the scale a window is about to have so it can lay out its content for it, and
+  `DpiWindowSizeForClient()`. The UI scale rule itself is unchanged.
 
 ## Settings names
 

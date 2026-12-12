@@ -4,7 +4,7 @@ SiporaPDF's version numbers have the form `vX.XXX`. Each build advances the numb
 can skip numbers. `SiporaPDF.exe -version` prints the version, the build revision, the SumatraPDF base and the MuPDF
 version.
 
-## First public release: SiporaPDF v1.030
+## First public release: SiporaPDF v1.031
 
 This first release is based on SumatraPDF 3.6.1 and the fixes made since on SumatraPDF's 3.6 maintenance branch (up
 to revision `ee062cec54`). Everything below is a difference from that base.
@@ -40,7 +40,7 @@ to revision `ee062cec54`). Everything below is a difference from that base.
   quarter of the way in from the screen's edge. After that, SiporaPDF opens the way you last left it.
 - **Interface text.** The About and Properties windows and the start page use Segoe UI, like the rest of the
   interface. The About and Properties windows size their text for the monitor they are on, and fit themselves again
-  when moved to a monitor with a different scale.
+  when dragged or moved to a monitor with a different scale.
 - **Performance traces** for diagnosing speed problems: local files of timings and memory figures, off by default
   (`PerformanceTraces`).
 

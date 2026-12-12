@@ -437,9 +437,12 @@ static void OnSizeAbout(HWND hwnd) {
     // TODO: do I need anything here?
 }
 
-// Lays out the About content at the window's current DPI and resizes the window to fit it, with its top-left corner
-// at `topLeft`.
-static void FitAboutWindowToContent(HWND hwnd, Point topLeft) {
+// Inside Windows' move loop (a drag), which sets the window's size itself when the DPI changes.
+static bool gAboutInMoveLoop = false;
+static bool gAboutRefitAfterMove = false;
+
+// The client size the About content needs at the window's DPI.
+static Size AboutClientSize(HWND hwnd) {
     Rect rc;
     HDC hdc = GetDC(hwnd);
     SetLayout(hdc, LAYOUT_LTR);
@@ -447,6 +450,13 @@ static void FitAboutWindowToContent(HWND hwnd, Point topLeft) {
     ReleaseDC(hwnd, hdc);
     int rectPadding = DpiScale(hwnd, kAboutRectPadding);
     rc.Inflate(rectPadding, rectPadding);
+    return {rc.dx, rc.dy};
+}
+
+// Lays out the About content at the window's current DPI and resizes the window to fit it, with its top-left corner
+// at `topLeft`, kept inside the work area of the window's monitor.
+static void FitAboutWindowToContent(HWND hwnd, Point topLeft) {
+    Size rc = AboutClientSize(hwnd);
 
     // The frame size can change with the DPI, so measure it again after the first resize.
     for (int pass = 0; pass < 2; pass++) {
@@ -457,7 +467,10 @@ static void FitAboutWindowToContent(HWND hwnd, Point topLeft) {
         }
         int dx = wRc.dx + rc.dx - cRc.dx;
         int dy = wRc.dy + rc.dy - cRc.dy;
-        MoveWindow(hwnd, topLeft.x, topLeft.y, dx, dy, TRUE);
+        Rect work = GetWorkAreaRect(WindowRect(hwnd), hwnd);
+        int x = std::max(work.x, std::min(topLeft.x, work.x + work.dx - dx));
+        int y = std::max(work.y, std::min(topLeft.y, work.y + work.dy - dy));
+        MoveWindow(hwnd, x, y, dx, dy, TRUE);
     }
 }
 
@@ -589,12 +602,44 @@ LRESULT CALLBACK WndProcAbout(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             OnSizeAbout(hwnd);
             break;
 
+        case WM_ENTERSIZEMOVE:
+            gAboutInMoveLoop = true;
+            break;
+
+        case WM_EXITSIZEMOVE:
+            gAboutInMoveLoop = false;
+            if (gAboutRefitAfterMove) {
+                gAboutRefitAfterMove = false;
+                Rect wRc = WindowRect(hwnd);
+                FitAboutWindowToContent(hwnd, Point(wRc.x, wRc.y));
+                InvalidateRect(hwnd, nullptr, TRUE);
+            }
+            break;
+
+        case WM_GETDPISCALEDSIZE: {
+            // Tell Windows the size the content needs at the new DPI, so a drag keeps the window that size.
+            Size client;
+            {
+                ScopedDpiOverride newScale(hwnd, (int)wp);
+                client = AboutClientSize(hwnd);
+            }
+            *(SIZE*)lp = DpiWindowSizeForClient(hwnd, client.dx, client.dy, (int)wp);
+            return TRUE;
+        }
+
         case WM_DPICHANGED: {
-            // Moved to a monitor with a different scale: lay out again and fit the window to the new content,
-            // keeping the top-left corner Windows suggests so the title bar stays under the pointer while dragging.
+            // Moved to a monitor with a different scale. During a drag, take the size Windows suggests (from
+            // WM_GETDPISCALEDSIZE) and fit the window exactly when the drag ends; otherwise fit it now, keeping the
+            // top-left corner Windows suggests.
             const RECT* suggested = (const RECT*)lp;
             DeleteInfotip();
-            FitAboutWindowToContent(hwnd, Point(suggested->left, suggested->top));
+            if (gAboutInMoveLoop) {
+                SetWindowPos(hwnd, nullptr, suggested->left, suggested->top, suggested->right - suggested->left,
+                             suggested->bottom - suggested->top, SWP_NOZORDER | SWP_NOACTIVATE);
+                gAboutRefitAfterMove = true;
+            } else {
+                FitAboutWindowToContent(hwnd, Point(suggested->left, suggested->top));
+            }
             InvalidateRect(hwnd, nullptr, TRUE);
             return 0;
         }
@@ -644,6 +689,8 @@ LRESULT CALLBACK WndProcAbout(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             DeleteInfotip();
             ReportIf(!gHwndAbout);
             gHwndAbout = nullptr;
+            gAboutInMoveLoop = false;
+            gAboutRefitAfterMove = false;
             break;
 
         default:
