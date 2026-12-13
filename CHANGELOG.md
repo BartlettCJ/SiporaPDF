@@ -4,34 +4,16 @@ SiporaPDF's version numbers have the form `vX.XXX`. Each build advances the numb
 can skip numbers. `SiporaPDF.exe -version` prints the version, the build revision, the SumatraPDF base and the MuPDF
 version.
 
-## Next release
+## SiporaPDF v1.051
 
-- Right-clicking SiporaPDF's taskbar button now offers **New window** and **Open file...** below the Recent list.
-  New window opens another window with the start page (or starts SiporaPDF if it is not running). Open file... shows
-  the Open dialog, and the chosen documents open as double-clicked ones do. The entries follow the interface
-  language, appear only for the installed copy, and are removed by the uninstaller. Open file... uses the new
-  `-open-dialog` command-line option, which can also be used on its own.
-- `Ctrl + V` or `Shift + Insert` opens the files on the clipboard: files copied in File Explorer, or text that
-  is nothing but full file paths or `file:` URLs, up to 20, one per line. They open as dropped files do. With
-  anything else on the clipboard, a short message says there is nothing to open. In the Find and page boxes the
-  keys still paste text.
-- Presentation mode shows two facing pages when the document is in facing or book view (continuous or not), and
-  one page otherwise. Page turning moves a whole spread, with the cover alone in book view and right-to-left order
-  kept for manga. `Ctrl + 6`, `Ctrl + 7` and `Ctrl + 8` switch the layout while presenting; continuous view and the
-  spread overview stay off. Leaving the presentation restores the earlier view and zoom, and `b` still blanks the
-  screen. On the command line, `-view` sets the view that `-presentation` starts from.
-- The Bookmarks and Favorites sidebar keeps its size when a window moves to a monitor with a different display
-  scale, instead of keeping its width in pixels: a sidebar sized on a 4K monitor no longer comes up twice as wide on
-  an HD one. The saved width (`SidebarDx`) is now independent of the monitor and the UI scale, so it fits whichever
-  monitor the window opens on. A width saved by an earlier version is used as it is the first time, then saved in
-  the new form.
-- The reading state is saved while SiporaPDF is in use, not only when it closes: three seconds after the page, zoom,
-  layout, rotation or current tab last changed, and at once when you switch to another program. A crash or power
-  cut no longer loses your place, and a run of page turns is written once.
-- A document open in several windows or tabs at different places reopens from the Recent list at the place you read
-  in most recently. Closing the other window leaves that place alone, and closing the window you were reading in
-  keeps its place even if the other window stays open. Each window and tab still comes back at its own place with
-  the session.
+Changes since the first public release, v1.031.
+
+### Start page
+
+- Thumbnails of recently opened documents are back on the start page, as in SumatraPDF. They are saved only in the
+  settings folder. Untick **Save thumbnails** at the top of the start page, or in **Settings > Options...**, to stop
+  saving and showing them (`SaveThumbnails`), and press **Clear thumbnails** to delete the saved ones.
+- A document without a thumbnail shows its file type's icon on a plain tile instead of an empty frame.
 - Pointing at a document on the start page shows what was on screen when you last closed it, at the zoom and
   scroll position you left it, both pages if two were shown, instead of its first page. The picture is kept with the
   thumbnails, from the view as it was already drawn, so closing is no slower; with **Save thumbnails** off none is
@@ -60,14 +42,16 @@ version.
   recent items. **Clear history** removes the documents with their places, settings and pictures, and takes them off
   the taskbar's recent list; open documents stay open. When documents are pinned, it asks whether to clear those too,
   and **Clear thumbnails** asks the same about their thumbnails.
-- A document opened from an app that runs as a Windows package, such as most Microsoft Store apps, now opens in
-  an ordinary SiporaPDF. Before, SiporaPDF ran inside that app's package and kept its settings, history and
-  thumbnails in the app's private storage, so a SiporaPDF started any other way never saw them, and later opens from
-  the same app read back old copies. SiporaPDF now starts itself again through File Explorer, outside the package,
-  before it reads any settings. Printing from the command line, `-exit-when-done`, `-dde`, plugin mode and an `-appdata`
-  folder outside AppData carry on as before, and a file that only the other app can see still opens.
 
-## SiporaPDF v1.042
+### Saving your place
+
+- The reading state is saved while SiporaPDF is in use, not only when it closes: three seconds after the page, zoom,
+  layout, rotation or current tab last changed, and at once when you switch to another program. A crash or power
+  cut no longer loses your place, and a run of page turns is written once.
+- A document open in several windows or tabs at different places reopens from the Recent list at the place you read
+  in most recently. Closing the other window leaves that place alone, and closing the window you were reading in
+  keeps its place even if the other window stays open. Each window and tab still comes back at its own place with
+  the session.
 
 ### Kindle books
 
@@ -80,6 +64,32 @@ version.
 - Kindle books protected by DRM show a message saying so instead of a blank page.
 - `.kpf` is in the Open dialog and in the installer's Open with list. The installer does not change which program
   opens these files by default.
+
+### Opening documents
+
+- Right-clicking SiporaPDF's taskbar button now offers **New window** and **Open file...** below the Recent list.
+  New window opens another window with the start page (or starts SiporaPDF if it is not running). Open file... shows
+  the Open dialog, and the chosen documents open as double-clicked ones do. The entries follow the interface
+  language, appear only for the installed copy, and are removed by the uninstaller. Open file... uses the new
+  `-open-dialog` command-line option, which can also be used on its own.
+- `Ctrl + V` or `Shift + Insert` opens the files on the clipboard: files copied in File Explorer, or text that
+  is nothing but full file paths or `file:` URLs, up to 20, one per line. They open as dropped files do. With
+  anything else on the clipboard, a short message says there is nothing to open. In the Find and page boxes the
+  keys still paste text.
+- A document opened from an app that runs as a Windows (MSIX) package, as some Microsoft Store apps do, now opens
+  in an ordinary SiporaPDF. Before, a SiporaPDF started that way ran inside the app's package and kept its settings, history and
+  thumbnails in the app's private storage, so a SiporaPDF started any other way never saw them, and later opens from
+  the same app read back old copies. SiporaPDF now starts itself again through File Explorer, outside the package,
+  before it reads any settings. Printing from the command line, `-exit-when-done`, `-dde`, plugin mode and an `-appdata`
+  folder outside AppData carry on as before, and a file that only the other app can see still opens.
+
+### Presentation mode
+
+- Presentation mode shows two facing pages when the document is in facing or book view (continuous or not), and
+  one page otherwise. Page turning moves a whole spread, with the cover alone in book view and right-to-left order
+  kept for manga. `Ctrl + 6`, `Ctrl + 7` and `Ctrl + 8` switch the layout while presenting; continuous view and the
+  spread overview stay off. Leaving the presentation restores the earlier view and zoom, and `b` still blanks the
+  screen. On the command line, `-view` sets the view that `-presentation` starts from.
 
 ### Installer
 
@@ -109,15 +119,13 @@ version.
   `PerformanceTraces` advanced setting.
 - **Review missed pages** has moved from the Settings menu to the Go To menu. `Ctrl + Shift + M` still opens it.
 
-### Start page
-
-- Thumbnails of recently opened documents are back on the start page, as in SumatraPDF. They are saved only in the
-  settings folder. Untick **Save thumbnails** at the top of the start page, or in **Settings > Options...**, to stop
-  saving and showing them (`SaveThumbnails`), and press **Clear thumbnails** to delete the saved ones.
-- A document without a thumbnail shows its file type's icon on a plain tile instead of an empty frame.
-
 ### Fixes
 
+- The Bookmarks and Favorites sidebar keeps its size when a window moves to a monitor with a different display
+  scale, instead of keeping its width in pixels: a sidebar sized on a 4K monitor no longer comes up twice as wide on
+  an HD one. The saved width (`SidebarDx`) is now independent of the monitor and the UI scale, so it fits whichever
+  monitor the window opens on. A width saved by an earlier version is used as it is the first time, then saved in
+  the new form.
 - Settings are saved again for the rest of the run after a window is closed. Closing any SiporaPDF window,
   for example a second window, used to stop all saving until SiporaPDF was restarted, so recent files,
   reading positions and the open documents were lost when it ended.

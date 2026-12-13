@@ -25817,7 +25817,7 @@ ml:പുതിയ വിൻഡോ
 mm:ဝင်းဒိုးအသစ်
 my:Tetingkap &baharu
 ne:नयाँ विन्डो
-nl:Nieuw &Kader
+nl:Nieuw &venster
 nn:Nytt &vindauge
 no:Nytt &vindu
 pa:ਨਵੀਂ ਵਿੰਡੋ
@@ -25840,7 +25840,7 @@ tl:Bagong &window
 tr:Yeni pencere
 tw:新視窗(&W)
 uk:Нове вікно
-uz:Yangi oynа
+uz:Yangi oyna
 vn:Cửa sổ &mới
 :New version available
 af:Nuwe weergawe beskikbaar

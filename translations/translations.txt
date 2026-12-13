@@ -19366,7 +19366,7 @@ kr:새 창(&W)
 lt:&Naujas langas
 lv:Jauns &logs
 my:Tetingkap &baharu
-nl:Nieuw &Kader
+nl:Nieuw &venster
 nn:Nytt &vindauge
 no:Nytt &vindu
 pl:Nowe &okno
@@ -19383,7 +19383,7 @@ tl:Bagong &window
 tr:Yeni pencere
 tw:新視窗(&W)
 uk:Нове вікно
-uz:Yangi oynа
+uz:Yangi oyna
 vn:Cửa sổ &mới
 :New version available
 am:Մատչելի է նոր տարբերակ
