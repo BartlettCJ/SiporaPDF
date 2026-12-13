@@ -48,8 +48,11 @@ To turn off the search and translate commands, or to limit which kinds of link o
 - **Settings and reading history.** `SiporaPDF-settings.txt` holds your preferences and the list of documents you
   have opened, with the page and zoom for each. It is in `%LOCALAPPDATA%\SiporaPDF`, or beside `SiporaPDF.exe` for a
   portable copy, or in the folder given with `-appdata`. See [Where settings are stored](How-we-store-settings.md).
-  To stop SiporaPDF remembering documents, set `RememberOpenedFiles = false`. The **Clear History** command in the
-  [Command Palette](Command-Palette.md) clears the list.
+  To stop SiporaPDF remembering documents, untick **Save history** at the top of the start page
+  (`RememberOpenedFiles = false`); it offers to clear what it has kept, and while it is off the start page shows only
+  pinned documents. **Clear history** beside it clears the list, with each document's place, settings and pictures,
+  and asks first whether to clear pinned documents too. The **Clear History** command in the
+  [Command Palette](Command-Palette.md) also clears the list.
 - **Start-page thumbnails.** For the documents listed on the start page, SiporaPDF saves a small picture of the
   first page as a PNG file in the `sumatrapdfcache` folder inside the settings folder, so that the start page can show
   it. When a document closes, it also saves a picture of what was on screen at that moment, which the start page
@@ -58,11 +61,13 @@ To turn off the search and translate commands, or to limit which kinds of link o
   once gets one such picture per window. Untick **Save thumbnails** at the top of the start page, or in
   **Settings > Options...**, to stop saving and showing both kinds (`SaveThumbnails = false` in the
   [advanced settings](Advanced-options-settings.md)). **Clear thumbnails** on the start page deletes the saved
-  pictures, and so does turning off **Remember opened files** in Options; **Remove From History** deletes a
-  document's pictures with its entry. A password-protected document gets pictures only if SiporaPDF remembers its
-  password.
+  pictures, asking first whether to keep those of pinned documents, and so does turning off **Remember opened files**
+  in Options; **Remove From History** and **Clear history** delete a document's pictures with its entry. A
+  password-protected document gets pictures only if SiporaPDF remembers its password.
 - **Windows recent items.** Like many Windows programs, SiporaPDF adds the documents you open to Windows' own list of
-  recent items.
+  recent items, which the taskbar also shows for SiporaPDF. It adds none while **Save history** is off, and **Clear
+  history** removes the documents it clears from that list. File Explorer can add a document you open from it on its
+  own.
 - **The manual.** When you open Help, the manual is unpacked into a `manual-` folder in the settings folder.
 - **Logs and notices.** A log file, `SiporaPDF-log.txt`, is written only when you ask for one (the **Show Logs**
   command or the `-log` option). It can contain the names of files you opened. It goes in

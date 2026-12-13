@@ -159,6 +159,8 @@ struct MainWindow {
     // the start page document whose tiles show their last views (the pointer is
     // over one of them)
     AutoFreeStr homeHoverPath;
+    // the start page's last layout and a tile being dragged (SiporaHomePage.h)
+    struct HomeDragState* homeDrag = nullptr;
 
     MouseAction mouseAction = MouseAction::None;
     bool dragRightClick = false; // if true, drag was initiated with right mouse click

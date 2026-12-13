@@ -415,6 +415,7 @@ function sumatrapdf_files()
     "SiporaPresentationLayout.h",
     "SiporaReadingState.h",
     "SiporaDocCopies.h",
+    "SiporaHomeOrder.h",
     "SiporaSidebarWidth.h",
     "RegistryInstaller.*",
     "RegistryPreview.*",
@@ -601,6 +602,7 @@ function engines_files()
     "SiporaPastePaths.*",
     "SiporaHomeThumbnails.*",
     "SiporaLastView.*",
+    "SiporaHomePage.*",
     "PdfCreator.*",
     "PalmDbReader.*",
   })

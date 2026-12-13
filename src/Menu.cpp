@@ -46,6 +46,7 @@
 #include "Menu.h"
 #include "SiporaDocCopies.h"
 #include "SiporaLastView.h"
+#include "SiporaHomePage.h"
 
 #include "utils/Log.h"
 
@@ -895,6 +896,19 @@ static MenuDef menuDefContextStart[] = {
 };
 
 //] ACCESSKEY_GROUP Context Menu (Start)
+
+//[ ACCESSKEY_GROUP Context Menu (Start, empty space)
+static MenuDef menuDefContextStartSpace[] = {
+    {
+        _TRN("&Sort automatically"),
+        CmdSiporaSortAutomatically,
+    },
+    {
+        nullptr,
+        0,
+    },
+};
+//] ACCESSKEY_GROUP Context Menu (Start, empty space)
 // clang-format on
 
 // clang-format off
@@ -1704,14 +1718,39 @@ static void MenuUpdateStateForWindow(MainWindow* win) {
     MenuSetChecked(win->menu, CmdToggleLinks, gGlobalPrefs->showLinks);
 }
 
+// the start page menu away from the tiles: "Sort automatically", ticked while the
+// tiles are in the automatic order
+static void OnStartPageSpaceContextMenu(MainWindow* win, int x, int y) {
+    HMENU popup = BuildMenuFromDef(menuDefContextStartSpace, CreatePopupMenu(), nullptr);
+    bool automatic = IsHomeOrderAutomatic();
+    MenuSetChecked(popup, CmdSiporaSortAutomatically, automatic);
+    POINT pt = {x, y};
+    MapWindowPoints(win->hwndCanvas, HWND_DESKTOP, &pt, 1);
+    MarkMenuOwnerDraw(popup, win->hwndFrame);
+    INT cmd = TrackPopupMenu(popup, TPM_RETURNCMD | TPM_RIGHTBUTTON, pt.x, pt.y, 0, win->hwndFrame, nullptr);
+    FreeMenuOwnerDrawInfoData(popup);
+    DestroyMenu(popup);
+    if (CmdSiporaSortAutomatically == cmd && !automatic) {
+        SortHomeAutomatically();
+        win->DeleteToolTip();
+        win->RedrawAll(true);
+    }
+}
+
 void OnAboutContextMenu(MainWindow* win, int x, int y) {
-    if (!HasPermission(Perm::SavePreferences | Perm::DiskAccess) || !gGlobalPrefs->rememberOpenedFiles ||
-        !gGlobalPrefs->showStartPage) {
+    if (!HasPermission(Perm::SavePreferences | Perm::DiskAccess) || !gGlobalPrefs->showStartPage) {
         return;
     }
 
     StaticLink* link = nullptr;
     char* path = GetStaticLinkAtTemp(win->staticLinks, x, y, &link);
+    if (!link || link->copyId < 0) {
+        // not on a document tile
+        if (!path || *path == '<') {
+            OnStartPageSpaceContextMenu(win, x, y);
+        }
+        return;
+    }
     if (!path || *path == '<' || str::StartsWith(path, "http://") || str::StartsWith(path, "https://")) {
         return;
     }
@@ -1724,7 +1763,9 @@ void OnAboutContextMenu(MainWindow* win, int x, int y) {
     int copyId = (link && link->copyId >= 0) ? link->copyId : DocCopyIdAt(fs, 0);
 
     HMENU popup = BuildMenuFromDef(menuDefContextStart, CreatePopupMenu(), nullptr);
-    MenuSetChecked(popup, CmdPinSelectedDocument, fs->isPinned);
+    // a pin belongs to the tile (the copy of the document it shows)
+    bool pinned = IsDocCopyPinned(fs, copyId);
+    MenuSetChecked(popup, CmdPinSelectedDocument, pinned);
     MenuSetEnabled(popup, CmdSiporaReopenPreviousLocation, DocCopyHasPlace(fs, copyId));
     POINT pt = {x, y};
     MapWindowPoints(win->hwndCanvas, HWND_DESKTOP, &pt, 1);
@@ -1749,7 +1790,7 @@ void OnAboutContextMenu(MainWindow* win, int x, int y) {
     }
 
     if (CmdPinSelectedDocument == cmd) {
-        fs->isPinned = !fs->isPinned;
+        SetHomeTilePinned(fs, copyId, !pinned);
         win->DeleteToolTip();
         win->RedrawAll(true);
         return;

@@ -1109,6 +1109,8 @@
     <ClInclude Include="..\src\SiporaPastePaths.h" />
     <ClInclude Include="..\src\SiporaHomeThumbnails.h" />
     <ClInclude Include="..\src\SiporaLastView.h" />
+    <ClInclude Include="..\src\SiporaHomePage.h" />
+    <ClInclude Include="..\src\SiporaHomeOrder.h" />
     <ClInclude Include="..\src\Notifications.h" />
     <ClInclude Include="..\src\PalmDbReader.h" />
     <ClInclude Include="..\src\PdfCreator.h" />
@@ -1228,6 +1230,7 @@
     <ClCompile Include="..\src\SiporaPastePaths.cpp" />
     <ClCompile Include="..\src\SiporaHomeThumbnails.cpp" />
     <ClCompile Include="..\src\SiporaLastView.cpp" />
+    <ClCompile Include="..\src\SiporaHomePage.cpp" />
     <ClCompile Include="..\src\MuPDF_Exports.cpp" />
     <ClCompile Include="..\src\Notifications.cpp" />
     <ClCompile Include="..\src\PalmDbReader.cpp" />

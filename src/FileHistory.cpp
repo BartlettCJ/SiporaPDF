@@ -12,6 +12,7 @@ License: GPLv3 */
 #include "GlobalPrefs.h"
 #include "FileThumbnails.h"
 #include "FileHistory.h"
+#include "SiporaHomeOrder.h"
 
 #include "utils/Log.h"
 
@@ -37,9 +38,9 @@ We deserialize this info at startup and serialize when the application
 quits.
 */
 
-// maximum number of files to remember in total
-// (to keep the settings file within reasonable bounds)
-constexpr size_t kFileHistoryMaxFiles = 1000;
+// The most files to remember, not counting pinned ones (to keep the settings file
+// within reasonable bounds): 1.5 times the start page tiles that fit on an 8K screen.
+static const int kFileHistoryMaxFiles = HomeHistoryCap();
 
 FileHistory gFileHistory;
 
@@ -250,6 +251,13 @@ void FileHistory::Purge(bool alwaysUseDefaultState) const {
         }
     }
 
+    // each document's place among the unpinned ones (pinned documents do not count
+    // against the limit)
+    Vec<int> unpinnedPos;
+    int nUnpinned = 0;
+    for (FileState* state : *states) {
+        unpinnedPos.Append(state->isPinned ? 0 : ++nUnpinned);
+    }
     for (size_t j = states->size(); j > 0; j--) {
         FileState* state = states->at(j - 1);
         // never forget pinned documents, documents we've remembered a password for and
@@ -260,7 +268,7 @@ void FileHistory::Purge(bool alwaysUseDefaultState) const {
         if (state->isMissing && (alwaysUseDefaultState || state->useDefaultState)) {
             // forget about missing documents without valuable state
             states->RemoveAt(j - 1);
-        } else if (j > kFileHistoryMaxFiles) {
+        } else if (unpinnedPos[(int)j - 1] > kFileHistoryMaxFiles) {
             // forget about files last opened longer ago than the last FILE_HISTORY_MAX_FILES ones
             states->RemoveAt(j - 1);
         } else if (alwaysUseDefaultState && state->openCount < minOpenCount && j > kFileHistoryMaxRecent) {
@@ -285,6 +293,14 @@ void RememberRecentlyClosedDocument(const char* path) {
         return;
     }
     gClosedDocuments.Append(path);
+}
+
+void ForgetRecentlyClosedDocument(const char* path) {
+    for (int i = gClosedDocuments.Size() - 1; i >= 0; i--) {
+        if (str::EqI(gClosedDocuments[i], path)) {
+            gClosedDocuments.RemoveAt(i);
+        }
+    }
 }
 
 char* PopRecentlyClosedDocument() {
@@ -414,22 +430,14 @@ static void FileExistenceCheckerAsync(FileExistenceData* d) {
     uitask::Post(fn, "TaskHideMissingFiles");
 }
 
+// every document the start page may show (it can show the whole history on a large screen)
 static void GetFilePathsToCheck(StrVec& toCheck) {
     FileState* fs;
-    for (size_t i = 0; i < 2 * kFileHistoryMaxRecent && (fs = gFileHistory.Get(i)) != nullptr; i++) {
+    for (size_t i = 0; (fs = gFileHistory.Get(i)) != nullptr; i++) {
         if (!fs->isMissing) {
             char* fp = fs->filePath;
             toCheck.Append(fp);
         }
-    }
-    // add missing paths from the list of most frequently opened documents
-    Vec<FileState*> frequencyList;
-    gFileHistory.GetFrequencyOrder(frequencyList);
-    size_t iMax = std::min<size_t>(2 * kFileHistoryMaxFrequent, frequencyList.size());
-    for (size_t i = 0; i < iMax; i++) {
-        fs = frequencyList.at(i);
-        char* fp = fs->filePath;
-        AppendIfNotExists(&toCheck, fp);
     }
 }
 

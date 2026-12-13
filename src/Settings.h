@@ -266,6 +266,11 @@ struct DocCopy {
     int rotation;
     // same as FileStates -> DisplayR2L
     bool displayR2L;
+    // this copy's tile is pinned on the start page
+    bool isPinned;
+    // position of this copy's tile set by dragging (see FileStates ->
+    // TileOrder)
+    int tileOrder;
 
     // NOTE: fields below are not serialized
 
@@ -283,6 +288,10 @@ struct FileState {
     // a document can be "pinned" to the Frequently Read list so that it
     // isn't displaced by recently opened documents
     bool isPinned;
+    // position of the document's tile on the start page set by dragging,
+    // from 1, within the pinned or the unpinned tiles; 0 when placed
+    // automatically; written only when not 0
+    int tileOrder;
     // if a document can no longer be found but we still remember valuable
     // state, it's classified as missing so that it can be hidden instead
     // of removed
@@ -774,14 +783,18 @@ static const FieldInfo gDocCopyFields[] = {
     {offsetof(DocCopy, zoom), SettingType::String, (intptr_t)"fit page"},
     {offsetof(DocCopy, rotation), SettingType::Int, 0},
     {offsetof(DocCopy, displayR2L), SettingType::Bool, false},
+    {offsetof(DocCopy, isPinned), SettingType::Bool, false, nullptr, true},
+    {offsetof(DocCopy, tileOrder), SettingType::Int, 0, nullptr, true},
 };
-static const StructInfo gDocCopyInfo = {sizeof(DocCopy), 7, gDocCopyFields,
-                                        "Id\0DisplayMode\0ScrollPos\0PageNo\0Zoom\0Rotation\0DisplayR2L"};
+static const StructInfo gDocCopyInfo = {
+    sizeof(DocCopy), 9, gDocCopyFields,
+    "Id\0DisplayMode\0ScrollPos\0PageNo\0Zoom\0Rotation\0DisplayR2L\0IsPinned\0TileOrder"};
 
 static const FieldInfo gFileStateFields[] = {
     {offsetof(FileState, filePath), SettingType::String, 0},
     {offsetof(FileState, favorites), SettingType::Array, (intptr_t)&gFavoriteInfo},
     {offsetof(FileState, isPinned), SettingType::Bool, false},
+    {offsetof(FileState, tileOrder), SettingType::Int, 0, nullptr, true},
     {offsetof(FileState, isMissing), SettingType::Bool, false},
     {offsetof(FileState, openCount), SettingType::Int, 0},
     {offsetof(FileState, decryptionKey), SettingType::String, 0},
@@ -801,9 +814,10 @@ static const FieldInfo gFileStateFields[] = {
     {offsetof(FileState, copies), SettingType::Array, (intptr_t)&gDocCopyInfo, nullptr, true},
 };
 static StructInfo gFileStateInfo = {
-    sizeof(FileState), 20, gFileStateFields,
-    "FilePath\0Favorites\0IsPinned\0IsMissing\0OpenCount\0DecryptionKey\0UseDefaultState\0DisplayMode\0ScrollPos\0PageN"
-    "o\0Zoom\0Rotation\0WindowState\0WindowPos\0ShowToc\0SidebarDx\0DisplayR2L\0ReparseIdx\0TocState\0Copies"};
+    sizeof(FileState), 21, gFileStateFields,
+    "FilePath\0Favorites\0IsPinned\0TileOrder\0IsMissing\0OpenCount\0DecryptionKey\0UseDefaultState\0DisplayMode\0Scro"
+    "llPos\0PageNo\0Zoom\0Rotation\0WindowState\0WindowPos\0ShowToc\0SidebarDx\0DisplayR2L\0ReparseIdx\0TocState\0Copi"
+    "es"};
 
 static const FieldInfo gPointF_1_Fields[] = {
     {offsetof(PointF, x), SettingType::Float, (intptr_t)"0"},

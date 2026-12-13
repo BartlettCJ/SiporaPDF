@@ -13,6 +13,7 @@
 #define INCLUDE_SETTINGSSTRUCTS_METADATA
 #include "Settings.h"
 #include "SiporaDocCopies.h"
+#include "SiporaHomeOrder.h"
 #include "DisplayMode.h"
 #include "SiporaPresentationLayout.h"
 #include "SiporaSidebarWidth.h"
@@ -1033,6 +1034,236 @@ static void TestDocCopySettings() {
     FreeStruct(&gTabStateInfo, ts);
 }
 
+static HomeTile MakeHomeTile(int doc, int copyId, const char* name, int score, bool pinned = false, int order = 0) {
+    HomeTile t;
+    t.doc = doc;
+    t.copyId = copyId;
+    t.name = name;
+    t.score = score;
+    t.pinned = pinned;
+    t.order = order;
+    return t;
+}
+
+// the display order as "doc.copy" pairs, e.g. "4.0 3.0 1.0"
+static TempStr HomeOrderTemp(const Vec<HomeTile>& tiles) {
+    Vec<int> order;
+    OrderHomeTiles(tiles, false, order);
+    str::Str s;
+    for (int i : order) {
+        if (s.size() > 0) {
+            s.Append(" ");
+        }
+        s.AppendFmt("%d.%d", tiles[i].doc, tiles[i].copyId);
+    }
+    return str::DupTemp(s.Get());
+}
+
+// drops the tile `dragged` at `slot` of the other tiles' display order
+static void DropHomeTile(Vec<HomeTile>& tiles, int dragged, int slot) {
+    Vec<int> order;
+    OrderHomeTiles(tiles, false, order);
+    Vec<int> others;
+    for (int i : order) {
+        if (i != dragged) {
+            others.Append(i);
+        }
+    }
+    ApplyHomeDrop(tiles, others, dragged, slot);
+}
+
+static void TestHomeOrder() {
+    Vec<HomeTile> tiles;
+    tiles.Append(MakeHomeTile(0, 0, "e.pdf", 0));
+    tiles.Append(MakeHomeTile(1, 0, "d.pdf", 5));
+    tiles.Append(MakeHomeTile(2, 0, "c.pdf", 3));
+    tiles.Append(MakeHomeTile(3, 0, "b.pdf", 0, true));
+    tiles.Append(MakeHomeTile(4, 0, "a.pdf", 9, true));
+    tiles.Append(MakeHomeTile(5, 2, "f.pdf", 4));
+    tiles.Append(MakeHomeTile(5, 0, "f.pdf", 4));
+    tiles.Append(MakeHomeTile(6, 0, "g.pdf", 2));
+    // pinned by name; frequent (score 3 or more) by score; the rest newest first;
+    // a document's copies together, by id
+    utassert(HomeOrderIsAutomatic(tiles));
+    utassert(str::Eq(HomeOrderTemp(tiles), "4.0 3.0 1.0 5.0 5.2 2.0 0.0 6.0"));
+    {
+        Vec<int> order;
+        OrderHomeTiles(tiles, true, order);
+        // HomePageSortByFrequentlyRead: every unpinned document by score
+        utassert(tiles[order[2]].doc == 1 && tiles[order[5]].doc == 2 && tiles[order[6]].doc == 6 &&
+                 tiles[order[7]].doc == 0);
+    }
+
+    // at most kHomeFrequentMaxDocs documents are frequent
+    Vec<HomeTile> many;
+    for (int i = 0; i < 7; i++) {
+        many.Append(MakeHomeTile(i, 0, "x.pdf", 3 + i));
+    }
+    many.Append(MakeHomeTile(7, 0, "y.pdf", 0));
+    utassert(str::Eq(HomeOrderTemp(many), "6.0 5.0 4.0 3.0 2.0 0.0 1.0 7.0"));
+
+    // dropping next to a pinned tile pins it: before the first, between, after the last
+    Vec<HomeTile> t = tiles;
+    DropHomeTile(t, 0, 0);
+    utassert(t[0].pinned && t[0].order == 1 && t[4].order == 2 && t[3].order == 3);
+    utassert(str::Eq(HomeOrderTemp(t), "0.0 4.0 3.0 1.0 5.0 5.2 2.0 6.0"));
+    // the unpinned tiles keep the automatic order
+    utassert(t[1].order == 0 && t[7].order == 0);
+    t = tiles;
+    DropHomeTile(t, 0, 2);
+    utassert(t[0].pinned && str::Eq(HomeOrderTemp(t), "4.0 3.0 0.0 1.0 5.0 5.2 2.0 6.0"));
+    t = tiles;
+    DropHomeTile(t, 0, 1);
+    utassert(t[0].pinned && str::Eq(HomeOrderTemp(t), "4.0 0.0 3.0 1.0 5.0 5.2 2.0 6.0"));
+    // further into the unpinned tiles: unpinned, and the unpinned order is kept from now on
+    DropHomeTile(t, 0, 4);
+    utassert(!t[0].pinned);
+    utassert(str::Eq(HomeOrderTemp(t), "4.0 3.0 1.0 5.0 0.0 5.2 2.0 6.0"));
+    utassert(t[1].order == 1 && t[6].order == 2 && t[0].order == 3 && t[5].order == 4 && t[7].order == 6);
+    utassert(!HomeOrderIsAutomatic(t));
+    // a pinned tile dropped among the unpinned ones is unpinned
+    DropHomeTile(t, 3, 5);
+    utassert(!t[3].pinned && str::Eq(HomeOrderTemp(t), "4.0 1.0 5.0 0.0 5.2 3.0 2.0 6.0"));
+    // the only pinned tile stays pinned at the front, and is unpinned further on
+    Vec<HomeTile> one = t;
+    DropHomeTile(one, 4, 0);
+    utassert(one[4].pinned);
+    DropHomeTile(one, 4, 1);
+    utassert(!one[4].pinned && str::Eq(HomeOrderTemp(one), "1.0 4.0 5.0 0.0 5.2 3.0 2.0 6.0"));
+    // with no pinned tile, a drop at the front does not pin
+    DropHomeTile(one, 6, 0);
+    utassert(!one[6].pinned && str::Eq(HomeOrderTemp(one), "5.0 1.0 4.0 0.0 5.2 3.0 2.0 6.0"));
+
+    // a newly opened document (no order) goes to the front of the unpinned tiles;
+    // a reopened one keeps its place
+    Vec<HomeTile> later;
+    for (HomeTile x : t) {
+        x.doc++;
+        later.Append(x);
+    }
+    later.Append(MakeHomeTile(0, 0, "new.pdf", 1));
+    utassert(str::Eq(HomeOrderTemp(later), "5.0 0.0 2.0 6.0 1.0 6.2 4.0 3.0 7.0"));
+
+    // a copy without an order goes right after its document's tile with one
+    Vec<HomeTile> copies = t;
+    copies.Append(MakeHomeTile(2, 3, "c.pdf", 3));
+    utassert(str::Eq(HomeOrderTemp(copies), "4.0 1.0 5.0 0.0 5.2 3.0 2.0 2.3 6.0"));
+
+    // Sort automatically
+    for (HomeTile& x : t) {
+        x.order = 0;
+    }
+    utassert(HomeOrderIsAutomatic(t));
+    utassert(str::Eq(HomeOrderTemp(t), "4.0 1.0 5.0 5.2 2.0 0.0 3.0 6.0"));
+
+    // the drop rule itself
+    utassert(HomeDropPins(2, false, 0) && HomeDropPins(2, false, 2) && !HomeDropPins(2, false, 3));
+    utassert(HomeDropPins(2, true, 2) && !HomeDropPins(2, true, 3));
+    utassert(HomeDropPins(0, true, 0) && !HomeDropPins(0, true, 1) && !HomeDropPins(0, false, 0));
+}
+
+static void TestHomeGrid() {
+    // at 100%: 212 x 150 tiles, 38 and 58 pixel gaps, margins 40 (sides, bottom) and 50 (top)
+    HomeGridMetrics m = HomeGridMetricsAt100(1400, 900);
+    utassert(HomeColsThatFit(m) == 5 && HomeRowsThatFit(m) == 4);
+    HomeGrid g = LayoutHomeGrid(m, 12);
+    utassert(g.cols == 5 && g.rows == 3 && g.shown == 12);
+    g = LayoutHomeGrid(m, 3);
+    utassert(g.cols == 5 && g.rows == 1 && g.shown == 3);
+    // no room to widen: the last ones are hidden
+    g = LayoutHomeGrid(m, 25);
+    utassert(g.cols == 5 && g.rows == 4 && g.shown == 20);
+
+    m = HomeGridMetricsAt100(2000, 900);
+    utassert(HomeColsThatFit(m) == 7);
+    g = LayoutHomeGrid(m, 12);
+    // up to 5 columns, centred
+    utassert(g.cols == 5 && g.rows == 3 && g.x == 40 + (2000 - 1212 - 80) / 2);
+    // the rows reach the bottom: just as many columns as needed
+    g = LayoutHomeGrid(m, 22);
+    utassert(g.cols == 6 && g.rows == 4 && g.shown == 22);
+    g = LayoutHomeGrid(m, 40);
+    utassert(g.cols == 7 && g.rows == 4 && g.shown == 28);
+    g = LayoutHomeGrid(m, 0);
+    utassert(g.rows == 0 && g.shown == 0);
+
+    // too short for a row
+    m = HomeGridMetricsAt100(1400, 200);
+    g = LayoutHomeGrid(m, 5);
+    utassert(g.rows == 0 && g.shown == 0);
+    // narrower than one tile: one column
+    m = HomeGridMetricsAt100(200, 900);
+    utassert(HomeColsThatFit(m) == 1);
+
+    // the history cap: 1.5 times what fits on 7680 x 4320 at 100% (30 x 20)
+    m = HomeGridMetricsAt100(7680, 4320);
+    utassert(HomeColsThatFit(m) == 30 && HomeRowsThatFit(m) == 20);
+    utassert(HomeHistoryCap() == 900);
+
+    // at 200% everything doubles: the same grid in twice the pixels
+    HomeGridMetrics m2 = HomeGridMetricsAt100(2800, 1800);
+    m2.gridTop *= 2;
+    m2.marginLeft *= 2;
+    m2.marginRight *= 2;
+    m2.marginBottom *= 2;
+    m2.tileDx *= 2;
+    m2.tileDy *= 2;
+    m2.spaceX *= 2;
+    m2.spaceY *= 2;
+    g = LayoutHomeGrid(m2, 25);
+    utassert(g.cols == 5 && g.rows == 4 && g.shown == 20);
+}
+
+static void TestTilePinSettings() {
+    // a document without copies keeps its pin and order in FileStates
+    FileState* fs = (FileState*)DeserializeStruct(&gFileStateInfo, "FilePath = a.pdf\nIsPinned = true\n");
+    utassert(fs->isPinned && fs->tileOrder == 0);
+    utassert(IsDocCopyPinned(fs, 0) && DocCopyTileOrder(fs, 0) == 0);
+    {
+        // no TileOrder line while it is 0
+        AutoFree s((char*)SerializeStruct(&gFileStateInfo, fs).data());
+        utassert(!str::Find(s, "TileOrder"));
+    }
+    SetDocCopyTileOrder(fs, 0, 3);
+    SetDocCopyPinned(fs, 0, false);
+    utassert(!fs->isPinned && fs->tileOrder == 3);
+    {
+        AutoFree s((char*)SerializeStruct(&gFileStateInfo, fs).data());
+        utassert(str::Find(s, "TileOrder = 3"));
+        FileState* back = (FileState*)DeserializeStruct(&gFileStateInfo, s);
+        utassert(back->tileOrder == 3 && !back->isPinned);
+        FreeStruct(&gFileStateInfo, back);
+    }
+
+    // with copies, each tile has its own; the document is pinned while any tile is
+    AddTestDocCopy(fs, 0, 1, 0);
+    AddTestDocCopy(fs, 2, 5, 0);
+    utassert(!IsDocCopyPinned(fs, 0) && !IsDocCopyPinned(fs, 2));
+    SetDocCopyPinned(fs, 2, true);
+    SetDocCopyTileOrder(fs, 2, 1);
+    utassert(fs->isPinned && IsDocCopyPinned(fs, 2) && !IsDocCopyPinned(fs, 0) && DocCopyTileOrder(fs, 2) == 1);
+    AutoFree s((char*)SerializeStruct(&gFileStateInfo, fs).data());
+    // the copy's own lines, and none for the copy without a pin or an order
+    utassert(str::Find(s, "IsPinned = true") && str::Find(s, "TileOrder = 1"));
+    FreeStruct(&gFileStateInfo, fs);
+    fs = (FileState*)DeserializeStruct(&gFileStateInfo, s);
+    utassert(fs->isPinned && IsDocCopyPinned(fs, 2) && !IsDocCopyPinned(fs, 0) && DocCopyTileOrder(fs, 2) == 1);
+    ReconcileDocCopyPins(fs);
+    utassert(IsDocCopyPinned(fs, 2) && !IsDocCopyPinned(fs, 0));
+    SetDocCopyPinned(fs, 2, false);
+    utassert(!fs->isPinned);
+
+    // an older version kept the document's pin but dropped those of its copies
+    fs->isPinned = true;
+    ReconcileDocCopyPins(fs);
+    utassert(IsDocCopyPinned(fs, 0) && IsDocCopyPinned(fs, 2));
+    // ... or unpinned the document
+    fs->isPinned = false;
+    ReconcileDocCopyPins(fs);
+    utassert(!IsDocCopyPinned(fs, 0) && !IsDocCopyPinned(fs, 2));
+    FreeStruct(&gFileStateInfo, fs);
+}
+
 int main(int, char**) {
     printf("Running unit tests\n");
 
@@ -1069,6 +1300,9 @@ int main(int, char**) {
     TestFileStateWriters();
     TestDocCopies();
     TestDocCopySettings();
+    TestHomeOrder();
+    TestHomeGrid();
+    TestTilePinSettings();
 
     int res = utassert_print_results();
     DestroyTempAllocator();

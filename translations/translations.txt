@@ -3513,6 +3513,79 @@ tw:單頁檢視(&S)
 uk:Одна сторінка
 uz:Bitta sahifa
 vn:&Trang Đơn
+:&Sort automatically
+af:&Sorteer outomaties
+am:&Դասավորել ինքնաշխատ
+ar:&فرز تلقائي
+az:Avtomatik &sırala
+bg:&Автоматично сортиране
+bn:স্বয়ংক্রিয়ভাবে &সাজান
+br:&Ordenar automaticamente
+bs:&Sortiraj automatski
+by:&Сартаваць аўтаматычна
+ca-xv:&Ordena automàticament
+ca:&Ordena automàticament
+cn:自动排序(&S)
+co:&Assurtà autumaticamente
+cy:&Trefnu'n awtomatig
+cz:&Seřadit automaticky
+de:&Automatisch sortieren
+dk:&Sortér automatisk
+el:Αυτόματη &ταξινόμηση
+es:&Ordenar automáticamente
+et:&Sordi automaatselt
+eu:&Ordenatu automatikoki
+fa:مرتب‌سازی &خودکار
+fi:&Lajittele automaattisesti
+fo:&Raða sjálvvirkið
+fr:&Trier automatiquement
+fy-nl:&Automatysk sortearje
+ga:&Sórtáil go huathoibríoch
+gl:&Ordenar automaticamente
+he:&מיין אוטומטית
+hi:स्वचालित रूप से &क्रमबद्ध करें
+hr:&Automatski poredaj
+hu:&Automatikus rendezés
+id:&Urutkan otomatis
+it:&Ordina automaticamente
+ja:自動で並べ替え(&S)
+jv:&Urutake otomatis
+ka:ავტომატურად &დალაგება
+kr:자동 정렬(&S)
+ku:ڕیزکردنی &خۆکار
+kw:&Restra yn awtomatek
+lt:&Rikiuoti automatiškai
+lv:&Kārtot automātiski
+mk:&Автоматско подредување
+ml:സ്വയമേവ &അടുക്കുക
+mm:အလိုအလျောက် &စီရန်
+my:&Isih secara automatik
+ne:स्वचालित रूपमा &क्रमबद्ध गर्नुहोस्
+nl:&Automatisch sorteren
+nn:&Sorter automatisk
+no:&Sorter automatisk
+pa:ਆਪਣੇ-ਆਪ &ਕ੍ਰਮਬੱਧ ਕਰੋ
+pl:&Sortuj automatycznie
+pt:&Ordenar automaticamente
+ro:&Sortează automat
+ru:&Сортировать автоматически
+sat:ᱟᱡ ᱛᱮ &ᱥᱟᱡᱟᱣ ᱢᱮ
+si:ස්වයංක්‍රීයව &පෙළගස්වන්න
+sk:&Zoradiť automaticky
+sl:&Samodejno razvrsti
+sn:&Ronga otomatiki
+sp-rs:&Sortiraj automatski
+sq:&Rendit automatikisht
+sr-rs:&Сортирај аутоматски
+sv:&Sortera automatiskt
+ta:தானாக &வரிசைப்படுத்து
+th:&เรียงลำดับอัตโนมัติ
+tl:&Awtomatikong ayusin
+tr:&Otomatik sırala
+tw:自動排序(&S)
+uk:&Сортувати автоматично
+uz:&Avtomatik saralash
+vn:&Sắp xếp tự động
 :&Stamp
 am:&Կնիք
 ar:خ&تم
@@ -5930,6 +6003,152 @@ tw:所有支援的文件
 uk:Всі документи, що підтримуються
 uz:Hamma qo'llanadigan hujjatlar
 vn:Tất cả các định dạng được hỗ trợ
+:Also clear pinned documents?
+af:Wis ook vasgespelde dokumente?
+am:Մաքրե՞լ նաև գամված փաստաթղթերը
+ar:هل تريد أيضًا مسح المستندات المثبتة؟
+az:Bərkidilmiş sənədlər də təmizlənsin?
+bg:Да се изчистят ли и закачените документи?
+bn:পিন করা নথিগুলিও মুছবেন?
+br:Limpar também os documentos fixados?
+bs:Obrisati i pričvršćene dokumente?
+by:Ачысціць таксама замацаваныя дакументы?
+ca-xv:Voleu esborrar també els documents marcats?
+ca:Voleu esborrar també els documents marcats?
+cn:同时清除已固定的文档？
+co:Viutà dinù i ducumenti spirlati?
+cy:Clirio dogfennau wedi'u pinio hefyd?
+cz:Vymazat i připnuté dokumenty?
+de:Auch angeheftete Dokumente löschen?
+dk:Ryd også fastgjorte dokumenter?
+el:Εκκαθάριση και των καρφιτσωμένων εγγράφων;
+es:¿Borrar también los documentos fijados?
+et:Kas kustutada ka kinnitatud dokumendid?
+eu:Ainguratutako agiriak ere garbitu?
+fa:سندهای سنجاق‌شده هم پاک شوند؟
+fi:Tyhjennetäänkö myös kiinnitetyt asiakirjat?
+fo:Rudda eisini fest skjøl?
+fr:Effacer aussi les documents épinglés ?
+fy-nl:Ek fêstsette dokuminten wiskje?
+ga:Na cáipéisí greamaithe a ghlanadh freisin?
+gl:Limpar tamén os documentos marcados?
+he:לנקות גם קבצים מוצמדים?
+hi:पिन किए गए दस्तावेज़ भी साफ़ करें?
+hr:Obrisati i pričvršćene dokumente?
+hu:A rögzített dokumentumokat is törli?
+id:Hapus juga dokumen yang di-pin?
+it:Cancellare anche i documenti fissati?
+ja:ピン留めしたドキュメントもクリアしますか？
+jv:Busek uga dokumen sing di-pin?
+ka:გასუფთავდეს მიმაგრებული დოკუმენტებიც?
+kr:고정된 문서도 지울까요?
+ku:بەڵگەنامە دیاریکراوەکانیش بسڕدرێنەوە؟
+kw:Klerhe ynwedh an skrivennow pynnys?
+lt:Išvalyti ir pažymėtus dokumentus?
+lv:Notīrīt arī piespraustos dokumentus?
+mk:Да се исчистат и закачените документи?
+ml:പിൻ ചെയ്ത ഡോക്യുമെന്റുകളും മായ്ക്കണോ?
+mm:တွဲထားသော စာရွက်စာတမ်းများကိုလည်း ရှင်းလင်းမလား?
+my:Kosongkan juga dokumen yang dipin?
+ne:टाँसिएका कागजातहरू पनि मेटाउने?
+nl:Ook vastgepinde documenten wissen?
+nn:Tømma òg festa dokument?
+no:Tømme også festede dokumenter?
+pa:ਪਿੰਨ ਕੀਤੇ ਦਸਤਾਵੇਜ਼ ਵੀ ਸਾਫ਼ ਕਰਨੇ ਹਨ?
+pl:Wyczyścić też przypięte dokumenty?
+pt:Limpar também os documentos fixados?
+ro:Ștergeți și documentele fixate?
+ru:Очистить также закреплённые документы?
+sat:ᱞᱟᱴᱷᱟ ᱟᱠᱟᱱ ᱫᱚᱞᱤᱞᱠᱚ ᱦᱚᱸ ᱥᱟᱯᱷᱟ ᱟᱢ?
+si:පින් කළ ලේඛනද මකන්නද?
+sk:Vymazať aj pripnuté dokumenty?
+sl:Počistim tudi pritrjene dokumente?
+sn:Bvisa zvakare magwaro akabatwa?
+sp-rs:Obrisati i prikačene dokumente?
+sq:Të pastrohen edhe dokumentet e fiksuara?
+sr-rs:Обрисати и прикачене документе?
+sv:Rensa även fästa dokument?
+ta:குத்திவைத்த கோப்புகளையும் அழிக்கவா?
+th:ล้างเอกสารที่ปักหมุดด้วยหรือไม่?
+tl:I-clear din ang mga naka-pin na dokumento?
+tr:Tutturulmuş belgeler de temizlensin mi?
+tw:同時清除已釘選的文件？
+uk:Очистити також закріплені документи?
+uz:Mahkamlangan hujjatlar ham tozalansinmi?
+vn:Xóa cả các tập tin đã ghim?
+:Also clear thumbnails of pinned documents?
+af:Wis ook duimnaels van vasgespelde dokumente?
+am:Մաքրե՞լ նաև գամված փաստաթղթերի մանրապատկերները
+ar:هل تريد أيضًا مسح الصور المصغرة للمستندات المثبتة؟
+az:Bərkidilmiş sənədlərin eskizləri də təmizlənsin?
+bg:Да се изчистят ли и миниатюрите на закачените документи?
+bn:পিন করা নথিগুলির থাম্বনেইলও মুছবেন?
+br:Limpar também as miniaturas dos documentos fixados?
+bs:Obrisati i sličice pričvršćenih dokumenata?
+by:Ачысціць таксама эскізы замацаваных дакументаў?
+ca-xv:Voleu esborrar també les miniatures dels documents marcats?
+ca:Voleu esborrar també les miniatures dels documents marcats?
+cn:同时清除已固定文档的缩略图？
+co:Viutà dinù e vignette di i ducumenti spirlati?
+cy:Clirio lluniau bach dogfennau wedi'u pinio hefyd?
+cz:Vymazat i miniatury připnutých dokumentů?
+de:Auch die Miniaturansichten angehefteter Dokumente löschen?
+dk:Ryd også miniaturer af fastgjorte dokumenter?
+el:Εκκαθάριση και των μικρογραφιών των καρφιτσωμένων εγγράφων;
+es:¿Borrar también las miniaturas de los documentos fijados?
+et:Kas kustutada ka kinnitatud dokumentide pisipildid?
+eu:Ainguratutako agirien koadro txikiak ere garbitu?
+fa:تصاویر بند انگشتی سندهای سنجاق‌شده هم پاک شوند؟
+fi:Tyhjennetäänkö myös kiinnitettyjen asiakirjojen pikkukuvat?
+fo:Rudda eisini smámyndir av festum skjølum?
+fr:Effacer aussi les vignettes des documents épinglés ?
+fy-nl:Ek de miniatuerôfbyldingen fan fêstsette dokuminten wiskje?
+ga:Mionsamhlacha na gcáipéisí greamaithe a ghlanadh freisin?
+gl:Limpar tamén as miniaturas dos documentos marcados?
+he:לנקות גם את התמונות הממוזערות של קבצים מוצמדים?
+hi:पिन किए गए दस्तावेज़ों के थंबनेल भी साफ़ करें?
+hr:Obrisati i minijature pričvršćenih dokumenata?
+hu:A rögzített dokumentumok miniatűrjeit is törli?
+id:Hapus juga thumbnail dokumen yang di-pin?
+it:Cancellare anche le anteprime dei documenti fissati?
+ja:ピン留めしたドキュメントのサムネイルもクリアしますか？
+jv:Busek uga gambar cilik dokumen sing di-pin?
+ka:გასუფთავდეს მიმაგრებული დოკუმენტების მინიატურებიც?
+kr:고정된 문서의 썸네일도 지울까요?
+ku:وێنۆچکەی بەڵگەنامە دیاریکراوەکانیش بسڕدرێنەوە؟
+kw:Klerhe ynwedh skeusednow byhan an skrivennow pynnys?
+lt:Išvalyti ir pažymėtų dokumentų miniatiūras?
+lv:Notīrīt arī piesprausto dokumentu sīktēlus?
+mk:Да се исчистат и сликите за преглед на закачените документи?
+ml:പിൻ ചെയ്ത ഡോക്യുമെന്റുകളുടെ ലഘുചിത്രങ്ങളും മായ്ക്കണോ?
+mm:တွဲထားသော စာရွက်စာတမ်းများ၏ ပုံသေးများကိုလည်း ရှင်းလင်းမလား?
+my:Kosongkan juga imej kecil dokumen yang dipin?
+ne:टाँसिएका कागजातहरूका थम्बनेलहरू पनि मेटाउने?
+nl:Ook de miniaturen van vastgepinde documenten wissen?
+nn:Tømma òg miniatyrbilete av festa dokument?
+no:Tømme også miniatyrbilder av festede dokumenter?
+pa:ਪਿੰਨ ਕੀਤੇ ਦਸਤਾਵੇਜ਼ਾਂ ਦੇ ਥੰਬਨੇਲ ਵੀ ਸਾਫ਼ ਕਰਨੇ ਹਨ?
+pl:Wyczyścić też miniatury przypiętych dokumentów?
+pt:Limpar também as miniaturas dos documentos fixados?
+ro:Ștergeți și miniaturile documentelor fixate?
+ru:Очистить также миниатюры закреплённых документов?
+sat:ᱞᱟᱴᱷᱟ ᱟᱠᱟᱱ ᱫᱚᱞᱤᱞᱠᱚᱣᱟᱜ ᱛᱷᱤᱢᱵᱽᱱᱮᱞᱠᱚ ᱦᱚᱸ ᱥᱟᱯᱷᱟ ᱟᱢ?
+si:පින් කළ ලේඛනවල සිඟිති රූපද මකන්නද?
+sk:Vymazať aj náhľady pripnutých dokumentov?
+sl:Počistim tudi sličice pritrjenih dokumentov?
+sn:Bvisa zvakare mifananidzo midiki yemagwaro akabatwa?
+sp-rs:Obrisati i sličice prikačenih dokumenata?
+sq:Të pastrohen edhe miniaturat e dokumenteve të fiksuara?
+sr-rs:Обрисати и сличице прикачених докумената?
+sv:Rensa även miniatyrbilder för fästa dokument?
+ta:குத்திவைத்த கோப்புகளின் சிறு படங்களையும் அழிக்கவா?
+th:ล้างภาพขนาดย่อของเอกสารที่ปักหมุดด้วยหรือไม่?
+tl:I-clear din ang mga thumbnail ng mga naka-pin na dokumento?
+tr:Tutturulmuş belgelerin küçük resimleri de temizlensin mi?
+tw:同時清除已釘選文件的縮圖？
+uk:Очистити також мініатюри закріплених документів?
+uz:Mahkamlangan hujjatlarning miniatyuralari ham tozalansinmi?
+vn:Xóa cả hình thu nhỏ của các tập tin đã ghim?
 :Annotations
 am:Ծանոթագրություններ
 ar:توضيحات
@@ -8624,6 +8843,152 @@ ru:Очистить Историю
 sk:Vymazať históriu
 sr-rs:Очисти историју
 tw:清除歷程記錄
+:Clear history
+af:Wis geskiedenis
+am:Մաքրել պատմությունը
+ar:مسح السجل
+az:Tarixçəni təmizlə
+bg:Изчисти хронологията
+bn:ইতিহাস মুছুন
+br:Limpar histórico
+bs:Obriši historiju
+by:Ачысціць гісторыю
+ca-xv:Esborrar l'historial
+ca:Esborra l'historial
+cn:清除历史记录
+co:Viutà a cronolugia
+cy:Clirio hanes
+cz:Vymazat historii
+de:Verlauf löschen
+dk:Ryd historik
+el:Εκκαθάριση ιστορικού
+es:Borrar historial
+et:Kustuta ajalugu
+eu:Garbitu historia
+fa:پاک کردن تاریخچه
+fi:Tyhjennä historia
+fo:Rudda søgu
+fr:Effacer l'historique
+fy-nl:Skiednis wiskje
+ga:Glan an stair
+gl:Limpar historial
+he:נקה היסטוריה
+hi:इतिहास साफ़ करें
+hr:Obriši povijest
+hu:Előzmények törlése
+id:Hapus riwayat
+it:Cancella cronologia
+ja:履歴をクリア
+jv:Busek riwayat
+ka:ისტორიის გასუფთავება
+kr:기록 지우기
+ku:سڕینەوەی مێژوو
+kw:Klerhe istori
+lt:Išvalyti istoriją
+lv:Notīrīt vēsturi
+mk:Исчисти ја историјата
+ml:ചരിത്രം മായ്ക്കുക
+mm:မှတ်တမ်း ရှင်းလင်းရန်
+my:Kosongkan sejarah
+ne:इतिहास मेटाउनुहोस्
+nl:Geschiedenis wissen
+nn:Tøm historikk
+no:Tøm historikk
+pa:ਇਤਿਹਾਸ ਸਾਫ਼ ਕਰੋ
+pl:Wyczyść historię
+pt:Limpar histórico
+ro:Șterge istoricul
+ru:Очистить историю
+sat:ᱱᱟᱜᱟᱢ ᱥᱟᱯᱷᱟ ᱢᱮ
+si:ඉතිහාසය මකන්න
+sk:Vymazať históriu
+sl:Počisti zgodovino
+sn:Bvisa nhoroondo
+sp-rs:Obriši istoriju
+sq:Pastro historikun
+sr-rs:Обриши историју
+sv:Rensa historik
+ta:வரலாற்றை அழி
+th:ล้างประวัติ
+tl:I-clear ang history
+tr:Geçmişi temizle
+tw:清除歷程記錄
+uk:Очистити історію
+uz:Tarixni tozalash
+vn:Xóa lịch sử
+:Clear history?
+af:Wis geskiedenis?
+am:Մաքրե՞լ պատմությունը
+ar:مسح السجل؟
+az:Tarixçə təmizlənsin?
+bg:Да се изчисти ли хронологията?
+bn:ইতিহাস মুছবেন?
+br:Limpar o histórico?
+bs:Obrisati historiju?
+by:Ачысціць гісторыю?
+ca-xv:Voleu esborrar l'historial?
+ca:Voleu esborrar l'historial?
+cn:清除历史记录？
+co:Viutà a cronolugia?
+cy:Clirio'r hanes?
+cz:Vymazat historii?
+de:Verlauf löschen?
+dk:Ryd historikken?
+el:Εκκαθάριση ιστορικού;
+es:¿Borrar el historial?
+et:Kas kustutada ajalugu?
+eu:Historia garbitu?
+fa:تاریخچه پاک شود؟
+fi:Tyhjennetäänkö historia?
+fo:Rudda søguna?
+fr:Effacer l'historique ?
+fy-nl:Skiednis wiskje?
+ga:An stair a ghlanadh?
+gl:Limpar o historial?
+he:לנקות את ההיסטוריה?
+hi:इतिहास साफ़ करें?
+hr:Obrisati povijest?
+hu:Törli az előzményeket?
+id:Hapus riwayat?
+it:Cancellare la cronologia?
+ja:履歴をクリアしますか？
+jv:Busek riwayat?
+ka:გასუფთავდეს ისტორია?
+kr:기록을 지울까요?
+ku:مێژوو بسڕدرێتەوە؟
+kw:Klerhe an istori?
+lt:Išvalyti istoriją?
+lv:Notīrīt vēsturi?
+mk:Да се исчисти историјата?
+ml:ചരിത്രം മായ്ക്കണോ?
+mm:မှတ်တမ်းကို ရှင်းလင်းမလား?
+my:Kosongkan sejarah?
+ne:इतिहास मेटाउने?
+nl:Geschiedenis wissen?
+nn:Tømma historikken?
+no:Tømme historikken?
+pa:ਇਤਿਹਾਸ ਸਾਫ਼ ਕਰਨਾ ਹੈ?
+pl:Wyczyścić historię?
+pt:Limpar o histórico?
+ro:Ștergeți istoricul?
+ru:Очистить историю?
+sat:ᱱᱟᱜᱟᱢ ᱥᱟᱯᱷᱟ ᱟᱢ?
+si:ඉතිහාසය මකන්නද?
+sk:Vymazať históriu?
+sl:Počistim zgodovino?
+sn:Bvisa nhoroondo?
+sp-rs:Obrisati istoriju?
+sq:Të pastrohet historiku?
+sr-rs:Обрисати историју?
+sv:Rensa historiken?
+ta:வரலாற்றை அழிக்கவா?
+th:ล้างประวัติหรือไม่?
+tl:I-clear ang history?
+tr:Geçmiş temizlensin mi?
+tw:清除歷程記錄？
+uk:Очистити історію?
+uz:Tarix tozalansinmi?
+vn:Xóa lịch sử?
 :Clear thumbnails
 af:Wis duimnaels
 am:Մաքրել մանրապատկերները
@@ -19683,6 +20048,79 @@ tw:確定(&O)
 uk:Гаразд
 uz:OK
 vn:Đồng ý
+:Only unpinned
+af:Slegs nie-vasgespelde
+am:Միայն չգամվածները
+ar:غير المثبتة فقط
+az:Yalnız bərkidilməmişlər
+bg:Само незакачените
+bn:শুধু পিন না করা
+br:Só os não fixados
+bs:Samo nepričvršćene
+by:Толькі незамацаваныя
+ca-xv:Només els no marcats
+ca:Només els no marcats
+cn:仅未固定的
+co:Solu quelli micca spirlati
+cy:Dim ond rhai heb eu pinio
+cz:Jen nepřipnuté
+de:Nur nicht angeheftete
+dk:Kun ikke-fastgjorte
+el:Μόνο τα μη καρφιτσωμένα
+es:Solo los no fijados
+et:Ainult kinnitamata
+eu:Ainguratu gabeak soilik
+fa:فقط سنجاق‌نشده‌ها
+fi:Vain kiinnittämättömät
+fo:Bara ikki fest
+fr:Seulement les non épinglés
+fy-nl:Allinnich net fêstsette
+ga:Na cinn neamhghreamaithe amháin
+gl:Só os non marcados
+he:רק לא מוצמדים
+hi:केवल अनपिन किए गए
+hr:Samo nepričvršćene
+hu:Csak a nem rögzítetteket
+id:Hanya yang tidak di-pin
+it:Solo quelli non fissati
+ja:ピン留めしていないもののみ
+jv:Mung sing ora di-pin
+ka:მხოლოდ მიუმაგრებელი
+kr:고정되지 않은 것만
+ku:تەنها دیارینەکراوەکان
+kw:An re anpynnys hepken
+lt:Tik nepažymėtus
+lv:Tikai nepiespraustos
+mk:Само незакачените
+ml:പിൻ ചെയ്യാത്തവ മാത്രം
+mm:မတွဲထားသောအရာများသာ
+my:Hanya yang tidak dipin
+ne:टाँस नगरिएका मात्र
+nl:Alleen niet-vastgepinde
+nn:Berre ikkje-festa
+no:Bare ikke-festede
+pa:ਸਿਰਫ਼ ਅਣਪਿੰਨ ਕੀਤੇ
+pl:Tylko nieprzypięte
+pt:Só os não fixados
+ro:Doar cele nefixate
+ru:Только незакреплённые
+sat:ᱮᱠᱮᱱ ᱵᱟᱝ ᱞᱟᱴᱷᱟ ᱟᱠᱟᱱᱠᱚ
+si:පින් නොකළ ඒවා පමණක්
+sk:Len nepripnuté
+sl:Samo nepritrjene
+sn:Asina kubatwa chete
+sp-rs:Samo neprikačene
+sq:Vetëm të pafiksuarat
+sr-rs:Само неприкачене
+sv:Endast ej fästa
+ta:குத்திவைக்காதவை மட்டும்
+th:เฉพาะที่ไม่ได้ปักหมุด
+tl:Ang mga hindi naka-pin lamang
+tr:Yalnızca tutturulmamışlar
+tw:僅未釘選的
+uk:Лише незакріплені
+uz:Faqat mahkamlanmaganlar
+vn:Chỉ những mục chưa ghim
 :Opacity:
 am:Մգություն.
 ar:الإعتام:
@@ -24841,6 +25279,79 @@ tw:儲存變更到現有的 PDF 檔
 uk:Зберегти зміни в поточний PDF
 uz:O‘zgarishlarni mavjud PDF-ga saqlash
 vn:Lưu thay đổi và thoát PDF
+:Save history
+af:Stoor geskiedenis
+am:Պահել պատմությունը
+ar:حفظ السجل
+az:Tarixçəni saxla
+bg:Запазвай хронологията
+bn:ইতিহাস সংরক্ষণ করুন
+br:Salvar histórico
+bs:Spremaj historiju
+by:Захоўваць гісторыю
+ca-xv:Guardar l'historial
+ca:Desa l'historial
+cn:保存历史记录
+co:Arregistrà a cronolugia
+cy:Cadw hanes
+cz:Ukládat historii
+de:Verlauf speichern
+dk:Gem historik
+el:Αποθήκευση ιστορικού
+es:Guardar historial
+et:Salvesta ajalugu
+eu:Gorde historia
+fa:ذخیره‌ی تاریخچه
+fi:Tallenna historia
+fo:Goym søgu
+fr:Enregistrer l'historique
+fy-nl:Skiednis bewarje
+ga:Sábháil an stair
+gl:Gardar historial
+he:שמור היסטוריה
+hi:इतिहास सहेजें
+hr:Spremaj povijest
+hu:Előzmények mentése
+id:Simpan riwayat
+it:Salva cronologia
+ja:履歴を保存する
+jv:Simpen riwayat
+ka:ისტორიის შენახვა
+kr:기록 저장
+ku:پاشەکەوتکردنی مێژوو
+kw:Gwitha istori
+lt:Saugoti istoriją
+lv:Saglabāt vēsturi
+mk:Зачувувај историја
+ml:ചരിത്രം സംരക്ഷിക്കുക
+mm:မှတ်တမ်း သိမ်းဆည်းရန်
+my:Simpan sejarah
+ne:इतिहास सुरक्षित गर्नुहोस्
+nl:Geschiedenis opslaan
+nn:Lagra historikk
+no:Lagre historikk
+pa:ਇਤਿਹਾਸ ਸੰਭਾਲੋ
+pl:Zapisuj historię
+pt:Guardar histórico
+ro:Salvează istoricul
+ru:Сохранять историю
+sat:ᱱᱟᱜᱟᱢ ᱥᱟᱺᱪᱟᱣ ᱢᱮ
+si:ඉතිහාසය සුරකින්න
+sk:Ukladať históriu
+sl:Shranjuj zgodovino
+sn:Chengetedza nhoroondo
+sp-rs:Čuvaj istoriju
+sq:Ruaj historikun
+sr-rs:Чувај историју
+sv:Spara historik
+ta:வரலாற்றைச் சேமி
+th:บันทึกประวัติ
+tl:I-save ang history
+tr:Geçmişi kaydet
+tw:儲存歷程記錄
+uk:Зберігати історію
+uz:Tarixni saqlash
+vn:Lưu lịch sử
 :Save thumbnails
 af:Stoor duimnaels
 am:Պահել մանրապատկերները
@@ -30809,6 +31320,79 @@ sv:Ja
 tr:Evet
 tw:是
 uz:Ha
+:Yes, all
+af:Ja, almal
+am:Այո, բոլորը
+ar:نعم، الكل
+az:Bəli, hamısı
+bg:Да, всички
+bn:হ্যাঁ, সব
+br:Sim, todos
+bs:Da, sve
+by:Так, усе
+ca-xv:Sí, tots
+ca:Sí, tots
+cn:是，全部
+co:Sì, tutti
+cy:Iawn, y cyfan
+cz:Ano, vše
+de:Ja, alle
+dk:Ja, alle
+el:Ναι, όλα
+es:Sí, todo
+et:Jah, kõik
+eu:Bai, denak
+fa:بلی، همه
+fi:Kyllä, kaikki
+fo:Ja, øll
+fr:Oui, tout
+fy-nl:Ja, alles
+ga:Tá, iad uile
+gl:Si, todo
+he:כן, הכול
+hi:हाँ, सभी
+hr:Da, sve
+hu:Igen, mindet
+id:Ya, semua
+it:Sì, tutto
+ja:はい、すべて
+jv:Yo, kabeh
+ka:დიახ, ყველა
+kr:예, 모두
+ku:بەڵێ، هەمووی
+kw:Ya, oll
+lt:Taip, viską
+lv:Jā, visu
+mk:Да, сè
+ml:അതെ, എല്ലാം
+mm:ဟုတ်ကဲ့၊ အားလုံး
+my:Ya, semua
+ne:हुन्छ, सबै
+nl:Ja, alles
+nn:Ja, alt
+no:Ja, alle
+pa:ਹਾਂ, ਸਾਰੇ
+pl:Tak, wszystko
+pt:Sim, todos
+ro:Da, tot
+ru:Да, все
+sat:ᱦᱚᱭ, ᱡᱚᱛᱚ
+si:ඔව්, සියල්ල
+sk:Áno, všetko
+sl:Da, vse
+sn:Hongu, ese
+sp-rs:Da, sve
+sq:Po, të gjitha
+sr-rs:Да, све
+sv:Ja, allt
+ta:ஆம், அனைத்தும்
+th:ใช่ ทั้งหมด
+tl:Oo, lahat
+tr:Evet, tümü
+tw:是，全部
+uk:Так, усе
+uz:Ha, hammasi
+vn:Đồng ý, tất cả
 :You have the latest version.
 af:Jy Het Die Nuutste Uitgawe.
 am:Սա վերջին տարբերակն է։

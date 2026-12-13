@@ -45,6 +45,10 @@ static TempStr GetLastViewPathTemp(const char* filePath, int copyId) {
     return str::FormatTemp("%s-v%d.png", base, copyId);
 }
 
+TempStr GetLastViewPicturePathTemp(const char* filePath, int copyId) {
+    return GetLastViewPathTemp(filePath, copyId);
+}
+
 // --- pictures held in memory
 
 struct LastViewEntry {
@@ -366,6 +370,9 @@ void RecordTabInDocCopies(WindowTab* tab, FileState* fs, bool writesFileState) {
             } else {
                 CopyPlaceToDocCopy(fs, first);
             }
+            // the document's tile becomes copy 0's
+            first->isPinned = fs->isPinned;
+            first->tileOrder = fs->tileOrder;
             fs->copies->Append(first);
         }
         int dropIdx = DocCopyToDrop(fs, tab->useStamp);
@@ -379,8 +386,11 @@ void RecordTabInDocCopies(WindowTab* tab, FileState* fs, bool writesFileState) {
             UnlinkViews(path, dropped->id);
             DeleteLastViewPicture(path, dropped->id);
             DeleteDocCopy(dropped);
+            SyncDocPinFromCopies(fs);
         }
         c = NewDocCopy(NewDocCopyId(fs));
+        // a copy of a pinned document starts pinned, next to the document's other tiles
+        c->isPinned = fs->isPinned;
         fs->copies->Append(c);
         // a picture left by an earlier copy with the same id
         DeleteLastViewPicture(path, c->id);
@@ -421,6 +431,7 @@ void RemoveDocCopy(FileState* fs, int copyId) {
     UnlinkViews(fs->filePath, copyId);
     DeleteLastViewPicture(fs->filePath, copyId);
     DeleteDocCopy(c);
+    SyncDocPinFromCopies(fs);
 }
 
 int DocCopyTileCount(FileState* fs) {
@@ -441,6 +452,7 @@ void SanitizeDocCopies(Vec<FileState*>* fileStates) {
             fs->copies->RemoveAt(idx);
             DeleteDocCopy(c);
         }
+        ReconcileDocCopyPins(fs);
     }
 }
 

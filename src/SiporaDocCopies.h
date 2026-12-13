@@ -151,3 +151,76 @@ inline void CopyPlaceFromDocCopy(const DocCopy* from, FileState* to) {
     to->rotation = from->rotation;
     to->displayR2L = from->displayR2L;
 }
+
+// --- start page tiles: one per copy; a pin and an order belong to a tile
+
+// true if the copy's tile is pinned (FileStates -> IsPinned without entries)
+inline bool IsDocCopyPinned(const FileState* fs, int id) {
+    if (!fs->copies || fs->copies->Size() == 0) {
+        return fs->isPinned;
+    }
+    DocCopy* c = FindDocCopy(fs, id);
+    return c && c->isPinned;
+}
+
+// the position the copy's tile was given by dragging, 0 for none
+inline int DocCopyTileOrder(const FileState* fs, int id) {
+    if (!fs->copies || fs->copies->Size() == 0) {
+        return fs->tileOrder;
+    }
+    DocCopy* c = FindDocCopy(fs, id);
+    return c ? c->tileOrder : 0;
+}
+
+// With entries, the document counts as pinned while any of its tiles is (older
+// versions and the history limits only read FileStates -> IsPinned).
+inline void SyncDocPinFromCopies(FileState* fs) {
+    if (!fs->copies || fs->copies->Size() == 0) {
+        return;
+    }
+    bool any = false;
+    for (DocCopy* c : *fs->copies) {
+        any = any || c->isPinned;
+    }
+    fs->isPinned = any;
+}
+
+inline void SetDocCopyPinned(FileState* fs, int id, bool pinned) {
+    if (!fs->copies || fs->copies->Size() == 0) {
+        fs->isPinned = pinned;
+        return;
+    }
+    DocCopy* c = FindDocCopy(fs, id);
+    if (c) {
+        c->isPinned = pinned;
+    }
+    SyncDocPinFromCopies(fs);
+}
+
+inline void SetDocCopyTileOrder(FileState* fs, int id, int order) {
+    if (!fs->copies || fs->copies->Size() == 0) {
+        fs->tileOrder = order;
+        return;
+    }
+    DocCopy* c = FindDocCopy(fs, id);
+    if (c) {
+        c->tileOrder = order;
+    }
+}
+
+// After loading: a file rewritten by an older version keeps the document's pin
+// but not those of its copies; a pinned document then has all its tiles pinned.
+inline void ReconcileDocCopyPins(FileState* fs) {
+    if (!fs->copies || fs->copies->Size() == 0) {
+        return;
+    }
+    bool any = false;
+    for (DocCopy* c : *fs->copies) {
+        any = any || c->isPinned;
+    }
+    if (any != fs->isPinned) {
+        for (DocCopy* c : *fs->copies) {
+            c->isPinned = fs->isPinned;
+        }
+    }
+}

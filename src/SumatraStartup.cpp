@@ -2301,8 +2301,7 @@ ContinueOpenWindow:
         logf("not restoring a session because the same exe is already running and tabs are disabled\n");
     }
 
-    showStartPage = !restoreSession && flags.fileNames.Size() == 0 && gGlobalPrefs->rememberOpenedFiles &&
-                    gGlobalPrefs->showStartPage;
+    showStartPage = !restoreSession && flags.fileNames.Size() == 0 && gGlobalPrefs->showStartPage;
 
     // ShGetFileInfoW triggers ASAN deep in Windows code so probably not my fault
     if (showStartPage) {

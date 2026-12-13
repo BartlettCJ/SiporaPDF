@@ -290,6 +290,47 @@
   `CHANGELOG.md`, `docs/md/Privacy.md`, `docs/md/How-we-store-settings.md`,
   `docs/md/Advanced-options-settings.md` and `docs/manual.dat` describe the pictures, copies and settings.
 
+## Start page: groups, dragging, layout and history controls
+
+- `src/SiporaHomeOrder.h` (new, header only) holds the pure rules: the order of the tiles (pinned, then up to
+  `kHomeFrequentMaxDocs` documents scoring at least `kHomeFrequentMinScore` on the weekly-halving `OpenCount`, then
+  the rest newest first, with a hand-set `TileOrder` kept within each group), where a dragged tile lands and whether
+  the drop pins it, and the grid (up to five centred columns, widening when the rows reach the bottom, then hiding
+  the oldest tiles). `HomeHistoryCap()` is 1.5 times the tiles that fit on a 7680x4320 screen at 100%.
+- `src/SiporaHomePage.cpp` and `src/SiporaHomePage.h` (new) collect the tiles from the history (one per copy;
+  only pinned tiles while `RememberOpenedFiles` is off), sort automatically, pin a single tile, and run a tile drag
+  (pointer capture, drop slot, drop, cancel on Esc or lost capture).
+- `src/HomePage.cpp`: the start page section lays out the grid from `SiporaHomeOrder.h`, draws the drag placeholder
+  and the dragged tile last at the pointer, and gives each tile its pinned or shadowed look. The start page no
+  longer needs `RememberOpenedFiles`. `src/SiporaHomeThumbnails.cpp`/`.h` draw the shadow, pin mark and
+  placeholder, lay out the **Save history** and **Clear history** controls beside the thumbnail ones (stacked when the
+  window is narrow), and ask the Clear thumbnails and Clear history questions in a TaskDialog.
+- `src/CanvasAboutUI.cpp` starts, follows and ends a tile drag from the mouse messages (`WM_LBUTTONDOWN`,
+  `WM_MOUSEMOVE`, `WM_LBUTTONUP`, `WM_CAPTURECHANGED`), shows the move cursor while dragging, and handles the two new
+  links. `src/MainWindow.h`/`.cpp` hold the window's drag state. `src/SumatraPDF.cpp` cancels a drag on Esc.
+- `src/Menu.cpp` adds the menu of the start page's empty space with **Sort automatically**
+  (`CmdSiporaSortAutomatically` in `src/Commands.h`), and **Pin Document** on a tile pins that tile only.
+  `src/SumatraStartup.cpp` shows the start page also while `RememberOpenedFiles` is off.
+- Settings: `cmd/gen-settings.ts` and `src/Settings.h` add `FileStates -> TileOrder` and
+  `FileStates -> Copies -> IsPinned`/`TileOrder`, all written only when set. `src/utils/SettingsUtil.cpp`/`.h`
+  extend `omitEmpty` to `false` booleans and `0` integers. `src/SiporaDocCopies.h` keeps a document's `IsPinned`
+  in step with its copies' pins and pins all copies of a document pinned by an older version;
+  `src/SiporaLastView.cpp`/`.h` carry the pins when copies are recorded or removed.
+- `src/FileHistory.cpp`/`.h`: the history limit is `HomeHistoryCap()` documents not counting pinned ones (it was
+  1000 in all), the missing-file check covers every entry the start page can show, and `ForgetRecentlyClosedDocument`
+  drops a cleared document from the reopen list.
+- `src/SumatraPDF.cpp`: documents go to the Windows recent list through `AddToShellRecentDocs`, which does nothing
+  while `RememberOpenedFiles` is off; file dialogs then pass `OFN_DONTADDTORECENT`. For **Clear history**,
+  `src/SiporaHomeThumbnails.cpp` removes its documents from the list through `IApplicationDestinations`. The Options
+  dialog clears the history only when
+  **Remember opened files** changes from on to off.
+- `premake5.files.lua`, `cmd/build-with-mingw.ts` and the `vs2022` and `vs2026` project and filter files for
+  `SumatraPDF` and `SumatraPDF-dll` include the new files. `src/tools/test_util.cpp` tests the order, drop, grid and
+  cap rules and the settings round trip of the new fields.
+- `translations/translations-good.txt` and `translations/translations.txt` add the eight new strings in all 72
+  languages. `CHANGELOG.md`, `docs/md/Privacy.md`, `docs/md/Advanced-options-settings.md` and `docs/manual.dat`
+  describe the behaviour and settings.
+
 ## Shared security and stability fixes
 
 - `src/AppTools.cpp`, `src/PdfSync.cpp` and `src/SearchAndDDE.cpp` validate inverse-search paths and preserve editor template quoting.

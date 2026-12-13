@@ -53,6 +53,7 @@ static void SafeDeleteTabsCtrl(TabsCtrl* tabsCtrl) {
 }
 #include "Theme.h"
 #include "Canvas.h"
+#include "SiporaHomePage.h"
 
 #include "utils/Log.h"
 
@@ -133,6 +134,7 @@ MainWindow::~MainWindow() {
 
     delete linkHandler;
     delete buffer;
+    DeleteHomeDragState(this);
     delete tabSelectionHistory;
     DeleteCaption(caption);
     DeleteVecMembers(staticLinks);

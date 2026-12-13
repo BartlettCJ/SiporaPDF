@@ -38,6 +38,23 @@ version.
 - The start page's menu for a document has **Reopen previous location**, which opens it where it was last read even
   when it would otherwise open with the default view (`UseDefaultState`, or `RememberStatePerDocument` off, for
   documents read since SiporaPDF started). It is greyed out when no place is known.
+- The start page puts pinned documents first, then the ones you have opened most lately (at least three opens, with
+  each week halving the count, five documents at most), then the rest, newest first. Pinned tiles lie flat with a pin
+  mark in the corner; the others cast a shadow.
+- Start page tiles can be dragged into any order. Dropping a tile next to a pinned one pins it, and dragging a pinned
+  tile further into the unpinned ones unpins it; while you drag, the tile shows how it will land, flat with a pin mark
+  or with a shadow. Once you have arranged the unpinned tiles, a new document joins at their front and a reopened one
+  keeps its place. **Sort automatically**, on the menu of the page's empty space, goes back to the automatic order.
+  Each view of a document that was open in several windows has its own tile, pin and place in the order, and they
+  stay together unless you drag them apart.
+- The start page fills the window: up to five columns, then wider when the rows reach the bottom, and the oldest
+  documents are left out when it is full, without scrolling. The tiles grow with the UI scale. SiporaPDF now keeps up
+  to 900 documents in its history besides the pinned ones, which are never dropped.
+- **Save history** and **Clear history** sit at the top of the start page. **Save history** is **Remember opened
+  files**: while it is off the start page shows only pinned documents, and opened documents are not added to Windows'
+  recent items. **Clear history** removes the documents with their places, settings and pictures, and takes them off
+  the taskbar's recent list; open documents stay open. When documents are pinned, it asks whether to clear those too,
+  and **Clear thumbnails** asks the same about their thumbnails.
 
 ## SiporaPDF v1.042
 

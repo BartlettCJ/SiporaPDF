@@ -223,4 +223,6 @@ constexpr int CmdUltraScaleAuto = CmdUltraReview + 1;
 constexpr int CmdSiporaPasteOpen = CmdUltraScaleAuto + 1;
 // Start page tile menu: opens the document at the tile's remembered place.
 constexpr int CmdSiporaReopenPreviousLocation = CmdSiporaPasteOpen + 1;
-static_assert(CmdSiporaReopenPreviousLocation < CmdFirstCustom);
+// Start page menu on empty space: returns the tiles to the automatic order.
+constexpr int CmdSiporaSortAutomatically = CmdSiporaReopenPreviousLocation + 1;
+static_assert(CmdSiporaSortAutomatically < CmdFirstCustom);

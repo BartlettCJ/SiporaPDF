@@ -35,6 +35,8 @@
 #include "DarkModeSubclass.h"
 #include "SiporaHomeThumbnails.h"
 #include "SiporaLastView.h"
+#include "SiporaHomeOrder.h"
+#include "SiporaHomePage.h"
 #include "utils/Log.h"
 
 #ifndef ABOUT_USE_LESS_COLORS
@@ -742,7 +744,7 @@ void DrawAboutPage(MainWindow* win, HDC hdc) {
     Rect rc = ClientRect(win->hwndCanvas);
     UpdateAboutLayoutInfo(win->hwndCanvas, hdc, &rc);
     DrawAbout(win->hwndCanvas, hdc, rc, win->staticLinks);
-    if (HasPermission(Perm::SavePreferences | Perm::DiskAccess) && gGlobalPrefs->rememberOpenedFiles) {
+    if (HasPermission(Perm::SavePreferences | Perm::DiskAccess)) {
         Rect rect = DrawHideFrequentlyReadLink(win->hwndCanvas, hdc, _TRA("Show frequently read"));
         auto sl = new StaticLink(rect, kLinkShowList);
         win->staticLinks.Append(sl);
@@ -751,16 +753,13 @@ void DrawAboutPage(MainWindow* win, HDC hdc) {
 
 /* alternate static page to display when no document is loaded */
 
-constexpr int kThumbsMaxCols = 5;
-constexpr int kThumbsSeparatorDy = 2;
 constexpr int kThumbsBorderDx = 1;
-#define kThumbsMarginLeft DpiScale(hdc, 40)
-#define kThumbsMarginRight DpiScale(hdc, 40)
-#define kThumbsMarginTop DpiScale(hdc, 50)
-#define kThumbsMarginBottom DpiScale(hdc, 40)
-#define kThumbsSpaceBetweenX DpiScale(hdc, 38)
-#define kThumbsSpaceBetweenY DpiScale(hdc, 58)
-#define kThumbsBottomBoxDy DpiScale(hdc, 50)
+#define kThumbsMarginLeft DpiScale(hdc, kHomeMarginLeft)
+#define kThumbsMarginRight DpiScale(hdc, kHomeMarginRight)
+#define kThumbsMarginTop DpiScale(hdc, kHomeMarginTop)
+#define kThumbsMarginBottom DpiScale(hdc, kHomeMarginBottom)
+#define kThumbsSpaceBetweenX DpiScale(hdc, kHomeSpaceX)
+#define kThumbsSpaceBetweenY DpiScale(hdc, kHomeSpaceY)
 
 struct ThumbnailLayout {
     Rect rcPage;
@@ -773,6 +772,12 @@ struct ThumbnailLayout {
     Rect rcTile;
     int copyId = 0;
     RenderedBitmap* lastView = nullptr;
+    // drawn lying flat with the pin mark, else with a shadow
+    bool pinnedLook = false;
+    // where a dragged tile would be dropped (no document)
+    bool placeholder = false;
+    // the tile being dragged, drawn under the pointer
+    bool dragged = false;
 };
 
 struct HomePageLayout {
@@ -803,17 +808,101 @@ HomePageLayout::~HomePageLayout() {
 
 constexpr int kOpenDocumentYShift = 7;
 
-void LayoutHomePage(HomePageLayout& l) {
-    Vec<FileState*> fileStates;
-    if (gGlobalPrefs->homePageSortByFrequentlyRead) {
-        gFileHistory.GetFrequencyOrder(fileStates);
-    } else {
-        gFileHistory.GetRecentlyOpenedOrder(fileStates);
+static HomeGridMetrics GetHomeGridMetrics(HDC hdc, Rect rc, int gridTop) {
+    HomeGridMetrics m;
+    m.clientDx = rc.dx;
+    m.clientDy = rc.dy;
+    m.gridTop = gridTop;
+    m.marginLeft = kThumbsMarginLeft;
+    m.marginRight = kThumbsMarginRight;
+    m.marginBottom = kThumbsMarginBottom;
+    m.tileDx = DpiScale(hdc, kHomeTileDx);
+    m.tileDy = DpiScale(hdc, kHomeTileDy);
+    m.spaceX = kThumbsSpaceBetweenX;
+    m.spaceY = kThumbsSpaceBetweenY;
+    return m;
+}
+
+// Sets up one tile showing `tile` in the picture area rcTile: its thumbnail (or
+// last-view picture while hovered) and label.
+static void LayoutTile(HomePageLayout& l, ThumbnailLayout& thumb, const HomeTileRef& tile, Rect rcTile, bool hover) {
+    auto hdc = l.hdc;
+    bool isRtl = IsUIRtl();
+    FileState* fs = tile.fs;
+    thumb.fs = fs;
+    thumb.copyId = tile.copyId;
+    thumb.pinnedLook = tile.pinned;
+    thumb.rcTile = rcTile;
+    Rect rcPage = rcTile;
+    RenderedBitmap* thumbImg = gGlobalPrefs->saveThumbnails ? LoadThumbnail(fs) : nullptr;
+    if (thumbImg) {
+        Size szThumb = thumbImg->GetSize();
+        if (szThumb.dx != rcTile.dx || szThumb.dy != rcTile.dy) {
+            rcPage.dy = std::min(rcTile.dy, szThumb.dy * rcTile.dx / std::max(1, szThumb.dx));
+            rcPage.y += rcTile.dy - rcPage.dy;
+        }
+        thumb.szThumb = szThumb;
     }
+    // all the tiles of the document under the pointer show their last views
+    const char* hoverPath = l.win->homeHoverPath.Get();
+    if (hover && hoverPath && str::EqI(hoverPath, fs->filePath)) {
+        thumb.lastView = GetLastViewPicture(fs, thumb.copyId);
+    }
+    if (thumb.lastView) {
+        rcPage = FitLastViewInTile(rcTile, thumb.lastView->GetSize());
+    }
+    thumb.rcPage = rcPage;
+    int iconSpace = DpiScale(hdc, 20);
+    Rect rcText(rcTile.x + iconSpace, rcTile.y + rcTile.dy + DpiScale(hdc, 8), rcTile.dx - iconSpace, iconSpace);
+    if (isRtl) {
+        rcText.x -= iconSpace;
+    }
+    thumb.rcText = rcText;
+}
+
+void LayoutHomePage(HomePageLayout& l) {
     auto hwnd = l.hwnd;
     auto hdc = l.hdc;
     auto rc = l.rc;
     auto win = l.win;
+
+    // the tiles in display order; while one is dragged, the others with a
+    // placeholder (-1) where it would be dropped
+    Vec<HomeTileRef> tiles;
+    GetHomeTilesInOrder(tiles);
+    HomeDragState* drag = GetHomeDragState(win);
+    drag->areas.Reset();
+    drag->paths.Reset();
+    drag->copies.Reset();
+    int draggedIdx = -1;
+    if (drag->dragging) {
+        for (int i = 0; i < tiles.Size(); i++) {
+            if (str::EqI(tiles[i].fs->filePath, drag->dragPath) && tiles[i].copyId == drag->dragCopy) {
+                draggedIdx = i;
+                break;
+            }
+        }
+        if (draggedIdx < 0) {
+            CancelHomeTileDrag(win);
+        }
+    }
+    Vec<int> entries;
+    for (int i = 0; i < tiles.Size(); i++) {
+        if (i != draggedIdx) {
+            entries.Append(i);
+        }
+    }
+    if (draggedIdx >= 0) {
+        int pinnedOthers = 0;
+        for (int i : entries) {
+            if (tiles[i].pinned) {
+                pinnedOthers++;
+            }
+        }
+        drag->slot = limitValue(drag->slot, 0, entries.Size());
+        drag->dropPins = HomeDropPins(pinnedOthers, tiles[draggedIdx].pinned, drag->slot);
+        entries.InsertAt(drag->slot, -1);
+    }
 
     bool isRtl = IsUIRtl();
     HFONT fontText = CreateSimpleFont(hdc, "Segoe UI", 14);
@@ -826,29 +915,22 @@ void LayoutHomePage(HomePageLayout& l) {
         r.y = 0;
         r.SetSize(sz);
     }
-
     l.rcLine = {0, sz.dy, rc.dx, 0};
-
-    Rect& titleBox = l.rcAppWithVer;
-    rc.SubTB(titleBox.dy, 0);
-
-    int dx =
-        (rc.dx - kThumbsMarginLeft - kThumbsMarginRight + kThumbsSpaceBetweenX) / (kThumbnailDx + kThumbsSpaceBetweenX);
-    int thumbsCols = limitValue(dx, 1, kThumbsMaxCols);
-    int dy =
-        (rc.dy - kThumbsMarginTop - kThumbsMarginBottom + kThumbsSpaceBetweenY) / (kThumbnailDy + kThumbsSpaceBetweenY);
-    int thumbsRows = std::min(dy, kFileHistoryMaxFrequent / thumbsCols);
-    int x = rc.x + kThumbsMarginLeft +
-            (rc.dx - thumbsCols * kThumbnailDx - (thumbsCols - 1) * kThumbsSpaceBetweenX - kThumbsMarginLeft -
-             kThumbsMarginRight) /
-                2;
     rc.y = 0;
-    Point ptOff(x, rc.y + kThumbsMarginTop);
-    if (ptOff.x < DpiScale(hdc, kInnerPadding)) {
-        ptOff.x = DpiScale(hdc, kInnerPadding);
-    } else if (fileStates.size() == 0) {
-        ptOff.x = kThumbsMarginLeft;
-    }
+
+    HomeGridMetrics metrics = GetHomeGridMetrics(hdc, rc, rc.y + kThumbsMarginTop);
+    int nEntries = entries.Size();
+    HomeGrid grid = LayoutHomeGrid(metrics, nEntries);
+    auto gridLeft = [&](const HomeGrid& g) {
+        int x = g.x;
+        if (x < DpiScale(hdc, kInnerPadding)) {
+            x = DpiScale(hdc, kInnerPadding);
+        } else if (nEntries == 0) {
+            x = kThumbsMarginLeft;
+        }
+        return x;
+    };
+    Point ptOff(gridLeft(grid), metrics.gridTop);
 
     const char* txt = _TRA("Recently Opened");
     if (gGlobalPrefs->homePageSortByFrequentlyRead) {
@@ -858,131 +940,126 @@ void LayoutHomePage(HomePageLayout& l) {
     l.freqRead = hdr;
     hdr->isRtl = isRtl;
     Size txtSize = hdr->GetIdealSize(true);
-
-    Rect rcHdr(ptOff.x, rc.y + (kThumbsMarginTop - txtSize.dy) / 2, txtSize.dx, txtSize.dy);
-    if (isRtl) {
-        rcHdr.x = rc.dx - ptOff.x - rcHdr.dx;
-    }
-    hdr->SetBounds(rcHdr);
+    Size hdrSize = txtSize;
 
     /* "Open a document" link next to header */
     l.himlOpen = (HIMAGELIST)SendMessageW(win->hwndToolbar, TB_GETIMAGELIST, 0, 0);
-    Rect rcIconOpen(0, 0, 0, 0);
-    ImageList_GetIconSize(l.himlOpen, &rcIconOpen.dx, &rcIconOpen.dy);
+    Rect iconOpenSize(0, 0, 0, 0);
+    ImageList_GetIconSize(l.himlOpen, &iconOpenSize.dx, &iconOpenSize.dy);
 
     txt = _TRA("Open a document...");
     auto openDoc = new VirtWndText(hwnd, txt, fontText);
     openDoc->isRtl = isRtl;
     openDoc->withUnderline = true;
-    txtSize = openDoc->GetIdealSize(true);
-
+    Size openSize = openDoc->GetIdealSize(true);
     int openDocSpacing = DpiScale(hdc, 16);
-    rcIconOpen.x = rcHdr.x + rcHdr.dx + openDocSpacing;
-    rcIconOpen.y = rcHdr.y + rcHdr.dy - rcIconOpen.dy - kOpenDocumentYShift + 3;
-    if (isRtl) {
-        rcIconOpen.x = rcHdr.x - openDocSpacing - rcIconOpen.dx;
-    }
-    l.rcIconOpen = rcIconOpen;
 
-    Rect rcOpenDoc(rcIconOpen.x + rcIconOpen.dx + 3, rcHdr.y + rcHdr.dy - txtSize.dy - kOpenDocumentYShift, txtSize.dx,
-                   txtSize.dy);
-    if (isRtl) {
-        rcOpenDoc.x = rcIconOpen.x - rcOpenDoc.dx - 3;
-    }
-    openDoc->SetBounds(rcOpenDoc);
+    // the header line starts at the grid's leading edge
+    Rect rcHdr, rcIconOpen, rcOpenDoc;
+    auto layoutHeader = [&]() {
+        rcHdr = Rect(ptOff.x, rc.y + (kThumbsMarginTop - hdrSize.dy) / 2, hdrSize.dx, hdrSize.dy);
+        if (isRtl) {
+            rcHdr.x = rc.dx - ptOff.x - rcHdr.dx;
+        }
+        rcIconOpen = iconOpenSize;
+        rcIconOpen.x = rcHdr.x + rcHdr.dx + openDocSpacing;
+        rcIconOpen.y = rcHdr.y + rcHdr.dy - rcIconOpen.dy - kOpenDocumentYShift + 3;
+        if (isRtl) {
+            rcIconOpen.x = rcHdr.x - openDocSpacing - rcIconOpen.dx;
+        }
+        rcOpenDoc = Rect(rcIconOpen.x + rcIconOpen.dx + 3, rcHdr.y + rcHdr.dy - openSize.dy - kOpenDocumentYShift,
+                         openSize.dx, openSize.dy);
+        if (isRtl) {
+            rcOpenDoc.x = rcIconOpen.x - rcOpenDoc.dx - 3;
+        }
+    };
+    layoutHeader();
 
-    rcOpenDoc = rcOpenDoc.Union(rcIconOpen);
     {
-        // "Save thumbnails" and "Clear thumbnails" end at the right edge of the grid, after
-        // "Open a document...". Without room on the header row, they get a row of their own
-        // under the header and the grid moves down. Positions are measured from the leading
+        // The controls end at the right edge of the grid, after "Open a document...".
+        // Without room on the header row, they get a row of their own under the
+        // header and the grid moves down. Positions are measured from the leading
         // edge and mirrored for right-to-left layouts.
         Size ctl = MeasureThumbnailControls(hdc, fontText);
-        int gridDx = thumbsCols * kThumbnailDx + (thumbsCols - 1) * kThumbsSpaceBetweenX;
-        int openEnd = isRtl ? rc.dx - rcOpenDoc.x : rcOpenDoc.x + rcOpenDoc.dx;
-        int start = std::max(ptOff.x + gridDx - ctl.dx, openEnd + DpiScale(hdc, 24));
-        int ctlY = rcHdr.y + rcHdr.dy - txtSize.dy - kOpenDocumentYShift;
-        int ctlDy = txtSize.dy;
+        auto gridDx = [&](const HomeGrid& g) { return g.cols * metrics.tileDx + (g.cols - 1) * metrics.spaceX; };
+        Rect openArea = rcOpenDoc.Union(rcIconOpen);
+        int openEnd = isRtl ? rc.dx - openArea.x : openArea.x + openArea.dx;
+        int start = std::max(ptOff.x + gridDx(grid) - ctl.dx, openEnd + DpiScale(hdc, 24));
+        int ctlY = rcHdr.y + rcHdr.dy - openSize.dy - kOpenDocumentYShift;
+        int ctlDy = openSize.dy;
+        bool stacked = false;
         if (start + ctl.dx > rc.dx - DpiScale(hdc, kInnerPadding)) {
-            start = ptOff.x;
             ctlY = rcHdr.y + rcHdr.dy + DpiScale(hdc, 6);
+            // too narrow for both pairs on one row: one above the other
+            if (2 * DpiScale(hdc, kInnerPadding) + ctl.dx > rc.dx) {
+                stacked = true;
+                ctl = MeasureThumbnailControls(hdc, fontText, true);
+            }
             ctlDy = ctl.dy;
             int gridY = ctlY + ctlDy + DpiScale(hdc, 16);
-            if (gridY > ptOff.y) {
-                ptOff.y = gridY;
-                int rows = (rc.dy - ptOff.y - kThumbsMarginBottom + kThumbsSpaceBetweenY) /
-                           (kThumbnailDy + kThumbsSpaceBetweenY);
-                thumbsRows = limitValue(rows, 0, thumbsRows);
+            if (gridY > metrics.gridTop) {
+                metrics.gridTop = gridY;
+                grid = LayoutHomeGrid(metrics, nEntries);
+                ptOff = Point(gridLeft(grid), metrics.gridTop);
+                layoutHeader();
             }
+            // from the grid's leading edge, or further back if they would not fit there
+            int pad = DpiScale(hdc, kInnerPadding);
+            start = std::max(pad, std::min(ptOff.x, rc.dx - pad - ctl.dx));
         }
         int ctlX = isRtl ? rc.dx - start - ctl.dx : start;
-        l.thumbControls = LayoutThumbnailControls(win, hdc, fontText, ctlX, ctlY, ctlDy, isRtl);
+        l.thumbControls = LayoutThumbnailControls(win, hdc, fontText, ctlX, ctlY, ctlDy, isRtl, stacked);
     }
+    hdr->SetBounds(rcHdr);
+    openDoc->SetBounds(rcOpenDoc);
+    l.rcIconOpen = rcIconOpen;
+    rcOpenDoc = rcOpenDoc.Union(rcIconOpen);
     rcOpenDoc.Inflate(10, 10);
     l.openDoc = openDoc;
     auto sl = new StaticLink(rcOpenDoc, kLinkOpenFile);
     win->staticLinks.Append(sl);
 
-    // one tile per copy of a document
-    Vec<FileState*> tileStates;
-    Vec<int> tileCopies;
-    for (FileState* fs : fileStates) {
-        AppendDocCopyTiles(fs, tileStates, tileCopies);
-    }
-    int nFiles = tileStates.Size();
-    for (int row = 0; row < thumbsRows; row++) {
-        for (int col = 0; col < thumbsCols; col++) {
-            if (row * thumbsCols + col >= nFiles) {
-                // no more files to display
-                thumbsRows = col > 0 ? row + 1 : row;
-                break;
-            }
-            int idx = row * thumbsCols + col;
-            ThumbnailLayout& thumb = *l.thumbnails.AppendBlanks(1);
-            FileState* fs = tileStates.at(idx);
-            thumb.fs = fs;
-            thumb.copyId = tileCopies.at(idx);
-
-            Rect rcPage(ptOff.x + col * (kThumbnailDx + kThumbsSpaceBetweenX),
-                        ptOff.y + row * (kThumbnailDy + kThumbsSpaceBetweenY), kThumbnailDx, kThumbnailDy);
-            if (isRtl) {
-                rcPage.x = rc.dx - rcPage.x - rcPage.dx;
-            }
-            Rect rcTile = rcPage;
-            thumb.rcTile = rcTile;
-            RenderedBitmap* thumbImg = gGlobalPrefs->saveThumbnails ? LoadThumbnail(fs) : nullptr;
-            if (thumbImg) {
-                Size szThumb = thumbImg->GetSize();
-                if (szThumb.dx != kThumbnailDx || szThumb.dy != kThumbnailDy) {
-                    rcPage.dy = szThumb.dy * kThumbnailDx / szThumb.dx;
-                    rcPage.y += kThumbnailDy - rcPage.dy;
-                }
-                thumb.szThumb = szThumb;
-            }
-            // the area under the pointer does not change with the picture shown
-            Rect rcArea = rcTile.Union(rcPage);
-            // all the tiles of the document under the pointer show their last views
-            const char* hover = win->homeHoverPath.Get();
-            if (hover && str::EqI(hover, fs->filePath)) {
-                thumb.lastView = GetLastViewPicture(fs, thumb.copyId);
-            }
-            if (thumb.lastView) {
-                rcPage = FitLastViewInTile(rcTile, thumb.lastView->GetSize());
-            }
-            thumb.rcPage = rcPage;
-            int iconSpace = DpiScale(hdc, 20);
-            Rect rcText(rcTile.x + iconSpace, rcTile.y + rcTile.dy + 3, rcTile.dx - iconSpace, iconSpace);
-            if (isRtl) {
-                rcText.x -= iconSpace;
-            }
-            thumb.rcText = rcText;
-            char* path = fs->filePath;
-            thumb.sl = new StaticLink(rcText.Union(rcArea), path, path);
-            thumb.sl->copyId = thumb.copyId;
-            win->staticLinks.Append(thumb.sl);
+    // the tiles shown, in reading order; the rest are hidden until there is room
+    for (int e = 0; e < grid.shown; e++) {
+        int row = e / grid.cols;
+        int col = e % grid.cols;
+        Rect rcTile(ptOff.x + col * (metrics.tileDx + metrics.spaceX),
+                    metrics.gridTop + row * (metrics.tileDy + metrics.spaceY), metrics.tileDx, metrics.tileDy);
+        if (isRtl) {
+            rcTile.x = rc.dx - rcTile.x - rcTile.dx;
         }
+        ThumbnailLayout& thumb = *l.thumbnails.AppendBlanks(1);
+        int idx = entries[e];
+        if (idx < 0) {
+            thumb.placeholder = true;
+            thumb.rcTile = rcTile;
+            thumb.rcPage = rcTile;
+            drag->areas.Append(rcTile);
+            drag->paths.Append(nullptr);
+            drag->copies.Append(-1);
+            continue;
+        }
+        const HomeTileRef& tile = tiles[idx];
+        LayoutTile(l, thumb, tile, rcTile, draggedIdx < 0);
+        // the area under the pointer does not change with the picture shown
+        Rect area = thumb.rcText.Union(rcTile.Union(thumb.rcPage));
+        char* path = tile.fs->filePath;
+        thumb.sl = new StaticLink(area, path, path);
+        thumb.sl->copyId = thumb.copyId;
+        win->staticLinks.Append(thumb.sl);
+        drag->areas.Append(area);
+        drag->paths.Append(path);
+        drag->copies.Append(thumb.copyId);
     }
 
+    if (draggedIdx >= 0) {
+        // the dragged tile follows the pointer, in the look it would have if dropped here
+        ThumbnailLayout& thumb = *l.thumbnails.AppendBlanks(1);
+        Rect rcTile(drag->pt.x - drag->grab.x, drag->pt.y - drag->grab.y, metrics.tileDx, metrics.tileDy);
+        LayoutTile(l, thumb, tiles[draggedIdx], rcTile, false);
+        thumb.pinnedLook = drag->dropPins;
+        thumb.dragged = true;
+    }
 }
 
 static void GetFileStateIcon(FileState* fs) {
@@ -997,12 +1074,56 @@ static void GetFileStateIcon(FileState* fs) {
     fs->iconIdx = sfi.iIcon;
 }
 
+static void DrawTile(HDC hdc, const ThumbnailLayout& thumb, HFONT fontText, bool isRtl) {
+    if (thumb.placeholder) {
+        DrawTilePlaceholder(hdc, thumb.rcTile);
+        return;
+    }
+    FileState* fs = thumb.fs;
+    const Rect& page = thumb.rcPage;
+    int corner = TileCornerDiameter(hdc);
+
+    // unpinned tiles are loose cards with a shadow; pinned ones lie flat
+    if (!thumb.pinnedLook) {
+        DrawTileShadow(hdc, page, thumb.dragged);
+    }
+    GetFileStateIcon(fs);
+    RenderedBitmap* thumbImg = gGlobalPrefs->saveThumbnails ? LoadThumbnail(fs) : nullptr;
+    if (thumb.lastView) {
+        DrawLastViewTile(hdc, page, thumb.lastView);
+        RoundRect(hdc, page.x, page.y, page.x + page.dx, page.y + page.dy, corner, corner);
+    } else if (!thumbImg) {
+        // no picture: a plain tile with the file type's icon instead of an empty frame
+        DrawFileTypeTile(hdc, page, fs->iconIdx);
+    } else {
+        HRGN clip = CreateRoundRectRgn(page.x, page.y, page.x + page.dx, page.y + page.dy, corner, corner);
+        SelectClipRgn(hdc, clip);
+        // note: we used to invert bitmaps in dark theme but that doesn't
+        // make sense for thumbnails
+        thumbImg->Blit(hdc, page);
+        SelectClipRgn(hdc, nullptr);
+        DeleteObject(clip);
+        RoundRect(hdc, page.x, page.y, page.x + page.dx, page.y + page.dy, corner, corner);
+    }
+    if (thumb.pinnedLook) {
+        DrawTilePinMark(hdc, page, isRtl);
+    }
+
+    const Rect& rect = thumb.rcText;
+    char* path = fs->filePath;
+    TempStr fileName = path::GetBaseNameTemp(path);
+    UINT fmt = DT_SINGLELINE | DT_END_ELLIPSIS | DT_NOPREFIX | (isRtl ? DT_RIGHT : DT_LEFT);
+    HdcDrawText(hdc, fileName, rect, fmt, fontText);
+
+    const Rect& tile = thumb.rcTile;
+    int x = isRtl ? tile.x + tile.dx - DpiScale(hdc, 16) : tile.x;
+    ImageList_Draw(fs->himl, fs->iconIdx, hdc, x, rect.y, ILD_TRANSPARENT);
+}
+
 static void DrawHomePageLayout(const HomePageLayout& l) {
     bool isRtl = IsUIRtl();
     auto hdc = l.hdc;
     auto win = l.win;
-    auto textColor = ThemeWindowTextColor();
-    auto backgroundColor = ThemeMainWindowBackgroundColor();
 
     {
         Rect rc = ClientRect(win->hwndCanvas);
@@ -1034,46 +1155,12 @@ static void DrawHomePageLayout(const HomePageLayout& l) {
     l.freqRead->Paint(hdc);
     DrawThumbnailControls(hdc, l.thumbControls, fontText, isRtl);
     SelectObject(hdc, GetStockBrush(NULL_BRUSH));
+    SelectObject(hdc, penThumbBorder);
+    SetTextColor(hdc, ThemeWindowTextColor());
 
+    // the dragged tile comes last, on top
     for (const ThumbnailLayout& thumb : l.thumbnails) {
-        FileState* fs = thumb.fs;
-        const Rect& page = thumb.rcPage;
-
-        GetFileStateIcon(fs);
-        RenderedBitmap* thumbImg = gGlobalPrefs->saveThumbnails ? LoadThumbnail(fs) : nullptr;
-        if (thumb.lastView) {
-            DrawLastViewTile(hdc, page, thumb.lastView);
-            RoundRect(hdc, page.x, page.y, page.x + page.dx, page.y + page.dy, 10, 10);
-        } else if (!thumbImg) {
-            // no picture: a plain tile with the file type's icon instead of an empty frame
-            DrawFileTypeTile(hdc, page, fs->iconIdx);
-        } else {
-            HRGN clip = CreateRoundRectRgn(page.x, page.y, page.x + page.dx, page.y + page.dy, 10, 10);
-            SelectClipRgn(hdc, clip);
-            // note: we used to invert bitmaps in dark theme but that doesn't
-            // make sense for thumbnails
-            RenderedBitmap* clone = nullptr; // state->thumbnail->Clone();
-            if (clone) {
-                UpdateBitmapColors(clone->GetBitmap(), textColor, backgroundColor);
-                clone->Blit(hdc, page);
-                delete clone;
-            } else {
-                thumbImg->Blit(hdc, page);
-            }
-            SelectClipRgn(hdc, nullptr);
-            DeleteObject(clip);
-            RoundRect(hdc, page.x, page.y, page.x + page.dx, page.y + page.dy, 10, 10);
-        }
-
-        const Rect& rect = thumb.rcText;
-        char* path = fs->filePath;
-        TempStr fileName = path::GetBaseNameTemp(path);
-        UINT fmt = DT_SINGLELINE | DT_END_ELLIPSIS | DT_NOPREFIX | (isRtl ? DT_RIGHT : DT_LEFT);
-        HdcDrawText(hdc, fileName, rect, fmt, fontText);
-
-        const Rect& tile = thumb.rcTile;
-        int x = isRtl ? tile.x + tile.dx - DpiScale(hdc, 16) : tile.x;
-        ImageList_Draw(fs->himl, fs->iconIdx, hdc, x, rect.y, ILD_TRANSPARENT);
+        DrawTile(hdc, thumb, fontText, isRtl);
     }
 
     color = ThemeWindowLinkColor();
@@ -1092,7 +1179,6 @@ static void DrawHomePageLayout(const HomePageLayout& l) {
         auto sl = new StaticLink(rcFreqRead, kLinkHideList);
         win->staticLinks.Append(sl);
     }
-
 }
 
 void DrawHomePage(MainWindow* win, HDC hdc) {

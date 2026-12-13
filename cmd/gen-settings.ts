@@ -40,7 +40,7 @@ interface Field {
   Internal: boolean;
   CName: string;
   LegacyName?: string;
-  // an empty array is not written (FieldInfo::omitEmpty)
+  // an empty array, a 0 integer or a false boolean is not written (FieldInfo::omitEmpty)
   OmitEmpty?: boolean;
   Expert: boolean;
   DocComment: string;
@@ -423,6 +423,10 @@ const docCopy: Field[] = [
   mkField("Zoom", Str, "fit page", "same as FileStates -> Zoom"),
   mkField("Rotation", Int, 0, "same as FileStates -> Rotation"),
   mkField("DisplayR2L", Bool, false, "same as FileStates -> DisplayR2L"),
+  setOmitEmpty(mkField("IsPinned", Bool, false, "this copy's tile is pinned on the start page")),
+  setOmitEmpty(
+    mkField("TileOrder", Int, 0, "position of this copy's tile set by dragging (see FileStates -> TileOrder)"),
+  ),
   setInternal(
     mkField(
       "LastUse",
@@ -442,6 +446,15 @@ const fileSettings: Field[] = [
     false,
     'a document can be "pinned" to the Frequently Read list so that it ' +
       "isn't displaced by recently opened documents",
+  ),
+  setOmitEmpty(
+    mkField(
+      "TileOrder",
+      Int,
+      0,
+      "position of the document's tile on the start page set by dragging, from 1, within the pinned or the " +
+        "unpinned tiles; 0 when placed automatically; written only when not 0",
+    ),
   ),
   setDoc(
     mkField(

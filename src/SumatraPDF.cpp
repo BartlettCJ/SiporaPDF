@@ -97,6 +97,8 @@
 #include "SiporaReadingState.h"
 #include "SiporaDocCopies.h"
 #include "SiporaLastView.h"
+#include "SiporaHomePage.h"
+#include "SiporaHomeThumbnails.h"
 
 #include "utils/Log.h"
 
@@ -2125,9 +2127,10 @@ MainWindow* LoadDocumentFinish(LoadArgs* args) {
     }
 
     // Add the file also to Windows' recently used documents (this doesn't
-    // happen automatically on drag&drop, reopening from history, etc.)
+    // happen automatically on drag&drop, reopening from history, etc.),
+    // unless history is not being saved
     if (CanAccessDisk() && !gPluginMode && !IsStressTesting()) {
-        AddPathToRecentDocs(fullPath);
+        AddToShellRecentDocs(fullPath);
     }
 
     return win;
@@ -2786,6 +2789,9 @@ bool SaveAnnotationsToMaybeNewPdfFile(WindowTab* tab) {
     // ofn.lpstrInitialDir = initDir;
     ofn.lpstrDefExt = L".pdf";
     ofn.Flags = OFN_OVERWRITEPROMPT | OFN_PATHMUSTEXIST | OFN_HIDEREADONLY;
+    if (!gGlobalPrefs->rememberOpenedFiles) {
+        ofn.Flags |= OFN_DONTADDTORECENT;
+    }
 
     bool ok = GetSaveFileNameW(&ofn);
     if (!ok) {
@@ -3361,6 +3367,9 @@ static void SaveCurrentFileAs(MainWindow* win) {
     }
     ofn.lpstrDefExt = ToWStrTemp(defExt);
     ofn.Flags = OFN_OVERWRITEPROMPT | OFN_PATHMUSTEXIST | OFN_HIDEREADONLY;
+    if (!gGlobalPrefs->rememberOpenedFiles) {
+        ofn.Flags |= OFN_DONTADDTORECENT;
+    }
     // note: explicitly not setting lpstrInitialDir so that the OS
     // picks a reasonable default (in particular, we don't want this
     // in plugin mode, which is likely the main reason for saving as...)
@@ -3531,6 +3540,9 @@ static void RenameCurrentFile(MainWindow* win) {
     ofn.lpstrInitialDir = initDir;
     ofn.lpstrDefExt = defExtW + 1;
     ofn.Flags = OFN_OVERWRITEPROMPT | OFN_PATHMUSTEXIST | OFN_HIDEREADONLY;
+    if (!gGlobalPrefs->rememberOpenedFiles) {
+        ofn.Flags |= OFN_DONTADDTORECENT;
+    }
 
     ok = GetSaveFileNameW(&ofn);
     if (!ok) {
@@ -3609,6 +3621,9 @@ static void CreateLnkShortcut(MainWindow* win) {
     ofn.nFilterIndex = 1;
     ofn.lpstrDefExt = L"lnk";
     ofn.Flags = OFN_OVERWRITEPROMPT | OFN_PATHMUSTEXIST | OFN_HIDEREADONLY;
+    if (!gGlobalPrefs->rememberOpenedFiles) {
+        ofn.Flags |= OFN_DONTADDTORECENT;
+    }
 
     if (!GetSaveFileNameW(&ofn)) {
         return;
@@ -3826,6 +3841,10 @@ static void OpenFile(MainWindow* win) {
     ofn.lpstrFilter = GetFileFilterTemp();
     ofn.nFilterIndex = 1;
     ofn.Flags = OFN_PATHMUSTEXIST | OFN_FILEMUSTEXIST | OFN_HIDEREADONLY | OFN_ALLOWMULTISELECT | OFN_EXPLORER;
+    if (!gGlobalPrefs->rememberOpenedFiles) {
+        // Save history is off: not in the taskbar's Recent list either
+        ofn.Flags |= OFN_DONTADDTORECENT;
+    }
 
     // OFN_ENABLEHOOK disables the new Open File dialog under Windows Vista
     // and later, so don't use it and just allocate enough memory to contain
@@ -4218,6 +4237,7 @@ static void ShowOptionsDialog(HWND hwnd) {
     }
 
     bool extendedCacheWasEnabled = ExtendedCacheEnabled();
+    bool rememberedOpenedFiles = gGlobalPrefs->rememberOpenedFiles;
     if (IDOK != Dialog_Settings(hwnd, gGlobalPrefs)) {
         return;
     }
@@ -4225,7 +4245,8 @@ static void ShowOptionsDialog(HWND hwnd) {
         ApplyExtendedCacheToWindows();
     }
 
-    if (!gGlobalPrefs->rememberOpenedFiles) {
+    // only when turned off here: pinned documents kept while it was off stay
+    if (rememberedOpenedFiles && !gGlobalPrefs->rememberOpenedFiles) {
         gFileHistory.Clear(true);
         DeleteThumbnailCacheDirectory();
         ForgetLastViewPictures();
@@ -4744,6 +4765,7 @@ static bool FrameOnKeydown(MainWindow* win, WPARAM key, LPARAM lp) {
 
     if (VK_ESCAPE == key) {
         CancelDrag(win);
+        CancelHomeTileDrag(win);
         return true;
     }
 

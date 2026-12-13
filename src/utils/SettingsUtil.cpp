@@ -418,6 +418,18 @@ static void SerializeUnknownFields(str::Str& out, SquareTreeNode* node, int inde
     }
 }
 
+// true for a false Bool or a 0 Int (fields with omitEmpty are then not written)
+static bool IsZeroScalar(const u8* base, const FieldInfo& field) {
+    const u8* fieldPtr = base + field.offset;
+    if (SettingType::Bool == field.type) {
+        return !*(bool*)fieldPtr;
+    }
+    if (SettingType::Int == field.type) {
+        return *(int*)fieldPtr == 0;
+    }
+    return false;
+}
+
 static void SerializeStructRec(str::Str& out, const StructInfo* info, const void* data, SquareTreeNode* prevNode,
                                int indent = 0) {
     const u8* base = (const u8*)data;
@@ -467,6 +479,10 @@ static void SerializeStructRec(str::Str& out, const StructInfo* info, const void
             }
             out.Append("\r\n");
         } else {
+            if (field.omitEmpty && IsZeroScalar(base, field)) {
+                MarkFieldKnown(prevNode, fieldName, field.type);
+                continue;
+            }
             size_t offset = out.size();
             Indent(out, indent);
             out.Append(fieldName);

@@ -1,8 +1,10 @@
-/* SiporaPDF start page thumbnail controls. License: GPLv3. */
+/* SiporaPDF start page controls and tile drawing. License: GPLv3. */
 
 #include "utils/BaseUtil.h"
 #include "utils/ScopedWin.h"
 #include "utils/Dpi.h"
+#include "utils/DirIter.h"
+#include "utils/FileUtil.h"
 #include "utils/WinUtil.h"
 
 #include <commoncontrols.h>
@@ -15,13 +17,15 @@
 #include "FileThumbnails.h"
 #include "AppSettings.h"
 #include "MainWindow.h"
+#include "SumatraConfig.h"
 #include "Theme.h"
 #include "Translations.h"
+#include "SiporaDocCopies.h"
 #include "SiporaHomeThumbnails.h"
 #include "SiporaLastView.h"
 
-// the corner radius of thumbnails on the start page
-constexpr int kTileCornerRadius = 10;
+// the corner diameter of tiles at 100%
+constexpr int kTileCornerDiameter = 10;
 
 static COLORREF BlendColor(COLORREF from, COLORREF to, int percent) {
     int r = GetRValue(from) + (GetRValue(to) - GetRValue(from)) * percent / 100;
@@ -30,12 +34,19 @@ static COLORREF BlendColor(COLORREF from, COLORREF to, int percent) {
     return RGB(r, g, b);
 }
 
-// the fill of file type tiles and of the Clear thumbnails button
+// the fill of file type tiles and of the buttons
 static COLORREF TileColor() {
     return BlendColor(ThemeMainWindowBackgroundColor(), ThemeWindowTextColor(), 7);
 }
 
-struct ThumbnailControlsMetrics {
+int TileCornerDiameter(HDC hdc) {
+    return DpiScale(hdc, kTileCornerDiameter);
+}
+
+// --- the controls
+
+// a tick box with its label, and a button
+struct ControlPairMetrics {
     Size boxText;
     int boxSize = 0;
     int boxGap = 0;
@@ -44,91 +55,145 @@ struct ThumbnailControlsMetrics {
     int total = 0;
 };
 
-static ThumbnailControlsMetrics GetThumbnailControlsMetrics(HDC hdc, HFONT font) {
-    ThumbnailControlsMetrics m;
-    m.boxText = HdcMeasureText(hdc, _TRA("Save thumbnails"), font);
-    Size buttonText = HdcMeasureText(hdc, _TRA("Clear thumbnails"), font);
+static ControlPairMetrics GetPairMetrics(HDC hdc, HFONT font, const char* boxText, const char* buttonText) {
+    ControlPairMetrics m;
+    m.boxText = HdcMeasureText(hdc, boxText, font);
+    Size button = HdcMeasureText(hdc, buttonText, font);
     m.boxSize = DpiScale(hdc, 13);
     m.boxGap = DpiScale(hdc, 6);
-    m.buttonDx = buttonText.dx + 2 * DpiScale(hdc, 10);
-    m.buttonDy = buttonText.dy + 2 * DpiScale(hdc, 3);
-    m.total = m.boxSize + m.boxGap + m.boxText.dx + DpiScale(hdc, 24) + m.buttonDx;
+    m.buttonDx = button.dx + 2 * DpiScale(hdc, 10);
+    m.buttonDy = button.dy + 2 * DpiScale(hdc, 3);
+    m.total = m.boxSize + m.boxGap + m.boxText.dx + DpiScale(hdc, 12) + m.buttonDx;
     return m;
 }
 
-Size MeasureThumbnailControls(HDC hdc, HFONT font) {
-    ThumbnailControlsMetrics m = GetThumbnailControlsMetrics(hdc, font);
-    return {m.total, std::max(m.buttonDy, m.boxText.dy)};
+static ControlPairMetrics HistoryMetrics(HDC hdc, HFONT font) {
+    return GetPairMetrics(hdc, font, _TRA("Save history"), _TRA("Clear history"));
 }
 
-ThumbnailControls LayoutThumbnailControls(MainWindow* win, HDC hdc, HFONT font, int left, int y, int dy, bool isRtl) {
-    ThumbnailControls c;
-    ThumbnailControlsMetrics m = GetThumbnailControlsMetrics(hdc, font);
-    Size boxText = m.boxText;
-    int boxSize = m.boxSize;
-    int boxGap = m.boxGap;
-    int buttonDx = m.buttonDx;
-    int buttonDy = m.buttonDy;
-    int total = m.total;
-    int cy = y + dy / 2;
+static ControlPairMetrics ThumbnailMetrics(HDC hdc, HFONT font) {
+    return GetPairMetrics(hdc, font, _TRA("Save thumbnails"), _TRA("Clear thumbnails"));
+}
 
-    // in left-to-right order: tick box, its label, button; mirrored for right-to-left
+static int PairGap(HDC hdc) {
+    return DpiScale(hdc, 28);
+}
+
+static int ControlLineDy(const ControlPairMetrics& h, const ControlPairMetrics& t) {
+    return std::max(std::max(h.buttonDy, h.boxText.dy), std::max(t.buttonDy, t.boxText.dy));
+}
+
+static int StackGap(HDC hdc) {
+    return DpiScale(hdc, 8);
+}
+
+Size MeasureThumbnailControls(HDC hdc, HFONT font, bool stacked) {
+    ControlPairMetrics h = HistoryMetrics(hdc, font);
+    ControlPairMetrics t = ThumbnailMetrics(hdc, font);
+    int dy = ControlLineDy(h, t);
+    if (stacked) {
+        return {std::max(h.total, t.total), 2 * dy + StackGap(hdc)};
+    }
+    return {h.total + PairGap(hdc) + t.total, dy};
+}
+
+// lays out one pair from `left`, centred on the line at cy: tick box, label, button
+// (mirrored for right-to-left)
+static void LayoutPair(const ControlPairMetrics& m, int left, int cy, bool isRtl, Rect& box, Rect& label,
+                       Rect& button) {
     if (!isRtl) {
-        c.box = Rect(left, cy - boxSize / 2, boxSize, boxSize);
-        c.boxLabel = Rect(left + boxSize + boxGap, cy - boxText.dy / 2, boxText.dx, boxText.dy);
-        c.button = Rect(left + total - buttonDx, cy - buttonDy / 2, buttonDx, buttonDy);
+        box = Rect(left, cy - m.boxSize / 2, m.boxSize, m.boxSize);
+        label = Rect(left + m.boxSize + m.boxGap, cy - m.boxText.dy / 2, m.boxText.dx, m.boxText.dy);
+        button = Rect(left + m.total - m.buttonDx, cy - m.buttonDy / 2, m.buttonDx, m.buttonDy);
     } else {
-        c.button = Rect(left, cy - buttonDy / 2, buttonDx, buttonDy);
-        c.box = Rect(left + total - boxSize, cy - boxSize / 2, boxSize, boxSize);
-        c.boxLabel = Rect(c.box.x - boxGap - boxText.dx, cy - boxText.dy / 2, boxText.dx, boxText.dy);
+        button = Rect(left, cy - m.buttonDy / 2, m.buttonDx, m.buttonDy);
+        box = Rect(left + m.total - m.boxSize, cy - m.boxSize / 2, m.boxSize, m.boxSize);
+        label = Rect(box.x - m.boxGap - m.boxText.dx, cy - m.boxText.dy / 2, m.boxText.dx, m.boxText.dy);
+    }
+}
+
+ThumbnailControls LayoutThumbnailControls(MainWindow* win, HDC hdc, HFONT font, int left, int y, int dy, bool isRtl,
+                                          bool stacked) {
+    ThumbnailControls c;
+    ControlPairMetrics h = HistoryMetrics(hdc, font);
+    ControlPairMetrics t = ThumbnailMetrics(hdc, font);
+    if (stacked) {
+        // the history pair above the thumbnails pair, both from the leading edge
+        int lineDy = ControlLineDy(h, t);
+        int dx = std::max(h.total, t.total);
+        int histLeft = isRtl ? left + dx - h.total : left;
+        int thumbLeft = isRtl ? left + dx - t.total : left;
+        LayoutPair(h, histLeft, y + lineDy / 2, isRtl, c.historyBox, c.historyBoxLabel, c.historyButton);
+        LayoutPair(t, thumbLeft, y + lineDy + StackGap(hdc) + lineDy / 2, isRtl, c.box, c.boxLabel, c.button);
+    } else {
+        int cy = y + dy / 2;
+        // in reading order: the history pair, then the thumbnails pair
+        int histLeft = isRtl ? left + t.total + PairGap(hdc) : left;
+        int thumbLeft = isRtl ? left : left + h.total + PairGap(hdc);
+        LayoutPair(h, histLeft, cy, isRtl, c.historyBox, c.historyBoxLabel, c.historyButton);
+        LayoutPair(t, thumbLeft, cy, isRtl, c.box, c.boxLabel, c.button);
     }
 
+    int pad = DpiScale(hdc, 4);
+    Rect histArea = c.historyBox.Union(c.historyBoxLabel);
+    histArea.Inflate(pad, pad);
+    win->staticLinks.Append(new StaticLink(histArea, kLinkSaveHistory));
+    win->staticLinks.Append(new StaticLink(c.historyButton, kLinkClearHistory));
     Rect boxArea = c.box.Union(c.boxLabel);
-    boxArea.Inflate(DpiScale(hdc, 4), DpiScale(hdc, 4));
+    boxArea.Inflate(pad, pad);
     win->staticLinks.Append(new StaticLink(boxArea, kLinkSaveThumbnails));
     win->staticLinks.Append(new StaticLink(c.button, kLinkClearThumbnails));
     return c;
 }
 
-void DrawThumbnailControls(HDC hdc, const ThumbnailControls& c, HFONT font, bool isRtl) {
-    COLORREF textColor = ThemeWindowTextColor();
-    SetBkMode(hdc, TRANSPARENT);
-    SetTextColor(hdc, textColor);
-
-    // tick box: a square outline, with a tick when thumbnails are saved
+static void DrawTickBox(HDC hdc, const Rect& b, bool ticked, COLORREF textColor) {
     {
         AutoDeletePen pen(CreatePen(PS_SOLID, std::max(1, DpiScale(hdc, 1)), textColor));
         ScopedSelectPen selPen(hdc, pen);
         ScopedSelectObject selBrush(hdc, GetStockBrush(NULL_BRUSH));
-        const Rect& b = c.box;
         Rectangle(hdc, b.x, b.y, b.x + b.dx, b.y + b.dy);
     }
-    if (gGlobalPrefs->saveThumbnails) {
+    if (ticked) {
         AutoDeletePen pen(CreatePen(PS_SOLID, std::max(2, DpiScale(hdc, 2)), textColor));
         ScopedSelectPen selPen(hdc, pen);
-        const Rect& b = c.box;
         POINT tick[3] = {{b.x + b.dx * 22 / 100, b.y + b.dy * 52 / 100},
                          {b.x + b.dx * 42 / 100, b.y + b.dy * 72 / 100},
                          {b.x + b.dx * 78 / 100, b.y + b.dy * 30 / 100}};
         Polyline(hdc, tick, 3);
     }
-    uint fmt = DT_SINGLELINE | DT_VCENTER | DT_NOPREFIX | (isRtl ? DT_RIGHT : DT_LEFT);
-    HdcDrawText(hdc, _TRA("Save thumbnails"), c.boxLabel, fmt, font);
+}
 
-    // button: a filled rounded rectangle with an outline
+// a filled rounded rectangle with an outline, and its text
+static void DrawButton(HDC hdc, const Rect& r, const char* text, HFONT font, COLORREF textColor) {
     {
         COLORREF border = BlendColor(ThemeMainWindowBackgroundColor(), textColor, 45);
         AutoDeletePen pen(CreatePen(PS_SOLID, std::max(1, DpiScale(hdc, 1)), border));
         AutoDeleteBrush brush(CreateSolidBrush(TileColor()));
         ScopedSelectPen selPen(hdc, pen);
         ScopedSelectObject selBrush(hdc, brush);
-        const Rect& r = c.button;
         int radius = DpiScale(hdc, 6);
         RoundRect(hdc, r.x, r.y, r.x + r.dx, r.y + r.dy, radius, radius);
     }
-    fmt = DT_SINGLELINE | DT_VCENTER | DT_CENTER | DT_NOPREFIX;
-    HdcDrawText(hdc, _TRA("Clear thumbnails"), c.button, fmt, font);
+    uint fmt = DT_SINGLELINE | DT_VCENTER | DT_CENTER | DT_NOPREFIX;
+    HdcDrawText(hdc, text, r, fmt, font);
 }
+
+void DrawThumbnailControls(HDC hdc, const ThumbnailControls& c, HFONT font, bool isRtl) {
+    COLORREF textColor = ThemeWindowTextColor();
+    SetBkMode(hdc, TRANSPARENT);
+    SetTextColor(hdc, textColor);
+    uint fmt = DT_SINGLELINE | DT_VCENTER | DT_NOPREFIX | (isRtl ? DT_RIGHT : DT_LEFT);
+
+    DrawTickBox(hdc, c.historyBox, gGlobalPrefs->rememberOpenedFiles, textColor);
+    HdcDrawText(hdc, _TRA("Save history"), c.historyBoxLabel, fmt, font);
+    DrawButton(hdc, c.historyButton, _TRA("Clear history"), font, textColor);
+
+    DrawTickBox(hdc, c.box, gGlobalPrefs->saveThumbnails, textColor);
+    HdcDrawText(hdc, _TRA("Save thumbnails"), c.boxLabel, fmt, font);
+    DrawButton(hdc, c.button, _TRA("Clear thumbnails"), font, textColor);
+}
+
+// --- tiles
 
 void DrawFileTypeTile(HDC hdc, const Rect& tile, int iconIdx) {
     {
@@ -137,7 +202,8 @@ void DrawFileTypeTile(HDC hdc, const Rect& tile, int iconIdx) {
         AutoDeleteBrush brush(CreateSolidBrush(fill));
         ScopedSelectPen selPen(hdc, pen);
         ScopedSelectObject selBrush(hdc, brush);
-        RoundRect(hdc, tile.x, tile.y, tile.x + tile.dx, tile.y + tile.dy, kTileCornerRadius, kTileCornerRadius);
+        int corner = TileCornerDiameter(hdc);
+        RoundRect(hdc, tile.x, tile.y, tile.x + tile.dx, tile.y + tile.dy, corner, corner);
     }
     if (iconIdx < 0) {
         return;
@@ -164,6 +230,91 @@ void DrawFileTypeTile(HDC hdc, const Rect& tile, int iconIdx) {
     list->Release();
 }
 
+static void AddRoundRect(Gdiplus::GraphicsPath& path, float x, float y, float dx, float dy, float d) {
+    d = std::min(d, std::min(dx, dy));
+    if (d <= 0) {
+        path.AddRectangle(Gdiplus::RectF(x, y, dx, dy));
+        return;
+    }
+    path.AddArc(x, y, d, d, 180, 90);
+    path.AddArc(x + dx - d, y, d, d, 270, 90);
+    path.AddArc(x + dx - d, y + dy - d, d, d, 0, 90);
+    path.AddArc(x, y + dy - d, d, d, 90, 90);
+    path.CloseFigure();
+}
+
+static Gdiplus::Color GdipColor(COLORREF c, int alpha) {
+    return Gdiplus::Color((BYTE)alpha, GetRValue(c), GetGValue(c), GetBValue(c));
+}
+
+// a dark shadow on light backgrounds, a light one on dark backgrounds (where a dark
+// one would not show)
+static bool IsDarkBackground() {
+    COLORREF bg = ThemeMainWindowBackgroundColor();
+    int lum = (GetRValue(bg) * 299 + GetGValue(bg) * 587 + GetBValue(bg) * 114) / 1000;
+    return lum < 128;
+}
+
+void DrawTileShadow(HDC hdc, const Rect& tile, bool lifted) {
+    bool dark = IsDarkBackground();
+    COLORREF col = dark ? ThemeWindowTextColor() : RGB(0, 0, 0);
+    int off = DpiScale(hdc, lifted ? 6 : 3);
+    int blur = std::max(2, DpiScale(hdc, lifted ? 9 : 6));
+    // the shadow builds up from layers, darkest under the tile
+    int layerAlpha = (dark ? 70 : 90) / blur;
+    float corner = (float)TileCornerDiameter(hdc);
+    Gdiplus::Graphics g(hdc);
+    g.SetSmoothingMode(Gdiplus::SmoothingModeAntiAlias);
+    Gdiplus::SolidBrush brush(GdipColor(col, std::max(1, layerAlpha)));
+    for (int i = blur; i >= 0; i--) {
+        Gdiplus::GraphicsPath path;
+        float x = (float)(tile.x + off - i);
+        float y = (float)(tile.y + off - i);
+        AddRoundRect(path, x, y, (float)(tile.dx + 2 * i), (float)(tile.dy + 2 * i), corner + 2 * i);
+        g.FillPath(&brush, &path);
+    }
+}
+
+void DrawTilePinMark(HDC hdc, const Rect& tile, bool isRtl) {
+    COLORREF bg = ThemeMainWindowBackgroundColor();
+    COLORREF fg = ThemeWindowTextColor();
+    float d = (float)DpiScale(hdc, 22);
+    float margin = (float)DpiScale(hdc, 5);
+    float x = isRtl ? tile.x + margin : tile.x + tile.dx - margin - d;
+    float y = tile.y + margin;
+    Gdiplus::Graphics g(hdc);
+    g.SetSmoothingMode(Gdiplus::SmoothingModeAntiAlias);
+    Gdiplus::SolidBrush disc(GdipColor(bg, 255));
+    Gdiplus::Pen outline(GdipColor(fg, 255), std::max(1.f, (float)DpiScale(hdc, 1)));
+    g.FillEllipse(&disc, x, y, d, d);
+    g.DrawEllipse(&outline, x, y, d, d);
+
+    // a pushpin, head to the top right, drawn pointing down and turned 45 degrees
+    float s = d / 2;
+    g.TranslateTransform(x + s, y + s);
+    g.RotateTransform(45);
+    Gdiplus::SolidBrush ink(GdipColor(fg, 255));
+    g.FillRectangle(&ink, -0.32f * s, -0.72f * s, 0.64f * s, 0.18f * s);
+    g.FillRectangle(&ink, -0.17f * s, -0.56f * s, 0.34f * s, 0.46f * s);
+    g.FillRectangle(&ink, -0.42f * s, -0.14f * s, 0.84f * s, 0.16f * s);
+    Gdiplus::Pen needle(GdipColor(fg, 255), std::max(1.f, 0.13f * s));
+    g.DrawLine(&needle, 0.f, 0.f, 0.f, 0.74f * s);
+}
+
+void DrawTilePlaceholder(HDC hdc, const Rect& tile) {
+    COLORREF fg = ThemeWindowTextColor();
+    Gdiplus::Graphics g(hdc);
+    g.SetSmoothingMode(Gdiplus::SmoothingModeAntiAlias);
+    float w = std::max(1.f, (float)DpiScale(hdc, 2));
+    Gdiplus::Pen pen(GdipColor(fg, 160), w);
+    pen.SetDashStyle(Gdiplus::DashStyleDash);
+    Gdiplus::GraphicsPath path;
+    float inset = w / 2;
+    AddRoundRect(path, tile.x + inset, tile.y + inset, tile.dx - 2 * inset, tile.dy - 2 * inset,
+                 (float)TileCornerDiameter(hdc));
+    g.DrawPath(&pen, &path);
+}
+
 Rect FitLastViewInTile(const Rect& tile, Size pic) {
     if (pic.IsEmpty()) {
         return tile;
@@ -180,7 +331,8 @@ void DrawLastViewTile(HDC hdc, const Rect& rc, RenderedBitmap* pic) {
         return;
     }
     Size sz = pic->GetSize();
-    HRGN clip = CreateRoundRectRgn(rc.x, rc.y, rc.x + rc.dx, rc.y + rc.dy, kTileCornerRadius, kTileCornerRadius);
+    int corner = TileCornerDiameter(hdc);
+    HRGN clip = CreateRoundRectRgn(rc.x, rc.y, rc.x + rc.dx, rc.y + rc.dy, corner, corner);
     SelectClipRgn(hdc, clip);
     HGDIOBJ prev = SelectObject(dc, pic->GetBitmap());
     int prevMode = SetStretchBltMode(hdc, HALFTONE);
@@ -203,6 +355,202 @@ static void RedrawHomePages() {
     }
 }
 
+// --- the taskbar's Recent list
+
+enum class ShellRecentOp {
+    Add,
+    Remove,
+    RemoveAll,
+};
+
+// Every change SiporaPDF makes to the taskbar's Recent list goes through here.
+static void UpdateShellRecentDocs(ShellRecentOp op, const char* path) {
+    if (op == ShellRecentOp::Add) {
+        AddPathToRecentDocs(path);
+        return;
+    }
+    IApplicationDestinations* dest = nullptr;
+    HRESULT hr = CoCreateInstance(CLSID_ApplicationDestinations, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&dest));
+    if (FAILED(hr) || !dest) {
+        return;
+    }
+    dest->SetAppID(kAppUserModelId);
+    if (op == ShellRecentOp::RemoveAll) {
+        dest->RemoveAllDestinations();
+    } else {
+        IShellItem* item = nullptr;
+        if (SUCCEEDED(SHCreateItemFromParsingName(ToWStrTemp(path), nullptr, IID_PPV_ARGS(&item))) && item) {
+            dest->RemoveDestination(item);
+            item->Release();
+        }
+    }
+    dest->Release();
+}
+
+void AddToShellRecentDocs(const char* path) {
+    if (!gGlobalPrefs->rememberOpenedFiles) {
+        return;
+    }
+    UpdateShellRecentDocs(ShellRecentOp::Add, path);
+}
+
+// --- clearing
+
+enum class ClearChoice {
+    Cancel,
+    All,
+    OnlyUnpinned,
+};
+
+constexpr int kBtnIdAll = 101;
+constexpr int kBtnIdOnlyUnpinned = 102;
+constexpr int kBtnIdClear = 103;
+
+// A question with buttons at the bottom right, Cancel last; Esc cancels.
+// `threeWay`: [Yes, all] [Only unpinned] [Cancel], with Only unpinned the default;
+// else [`clearText`] [Cancel].
+static ClearChoice AskClear(HWND hwnd, const char* question, bool threeWay, const char* clearText) {
+    TASKDIALOG_BUTTON buttons[3];
+    int n = 0;
+    if (threeWay) {
+        buttons[n].nButtonID = kBtnIdAll;
+        buttons[n++].pszButtonText = ToWStrTemp(_TRA("Yes, all"));
+        buttons[n].nButtonID = kBtnIdOnlyUnpinned;
+        buttons[n++].pszButtonText = ToWStrTemp(_TRA("Only unpinned"));
+    } else {
+        buttons[n].nButtonID = kBtnIdClear;
+        buttons[n++].pszButtonText = ToWStrTemp(clearText);
+    }
+    buttons[n].nButtonID = IDCANCEL;
+    buttons[n++].pszButtonText = ToWStrTemp(_TRA("Cancel"));
+
+    DWORD flags = TDF_ALLOW_DIALOG_CANCELLATION | TDF_POSITION_RELATIVE_TO_WINDOW;
+    if (trans::IsCurrLangRtl()) {
+        flags |= TDF_RTL_LAYOUT;
+    }
+    TASKDIALOGCONFIG cfg{};
+    cfg.cbSize = sizeof(cfg);
+    cfg.hwndParent = hwnd;
+    cfg.dwFlags = flags;
+    cfg.pszWindowTitle = ToWStrTemp(kAppName);
+    cfg.pszMainInstruction = ToWStrTemp(question);
+    cfg.cButtons = n;
+    cfg.pButtons = buttons;
+    cfg.nDefaultButton = threeWay ? kBtnIdOnlyUnpinned : kBtnIdClear;
+    int pressed = IDCANCEL;
+    if (FAILED(TaskDialogIndirect(&cfg, &pressed, nullptr, nullptr))) {
+        return ClearChoice::Cancel;
+    }
+    switch (pressed) {
+        case kBtnIdAll:
+        case kBtnIdClear:
+            return ClearChoice::All;
+        case kBtnIdOnlyUnpinned:
+            return ClearChoice::OnlyUnpinned;
+    }
+    return ClearChoice::Cancel;
+}
+
+static Vec<FileState*>* HistoryStates() {
+    return gFileHistory.states;
+}
+
+static bool HasPinnedDocument() {
+    Vec<FileState*>* states = HistoryStates();
+    if (!states) {
+        return false;
+    }
+    for (FileState* fs : *states) {
+        if (fs->isPinned) {
+            return true;
+        }
+    }
+    return false;
+}
+
+// the copies of a document whose tiles are pinned
+static void PinnedCopyIds(FileState* fs, Vec<int>& ids) {
+    int n = DocCopyCount(fs);
+    for (int i = 0; i < n; i++) {
+        int id = DocCopyIdAt(fs, i);
+        if (IsDocCopyPinned(fs, id)) {
+            ids.Append(id);
+        }
+    }
+}
+
+// the thumbnails and last-view pictures that belong to pinned tiles
+static void PinnedPictures(StrVec& paths) {
+    Vec<FileState*>* states = HistoryStates();
+    if (!states) {
+        return;
+    }
+    for (FileState* fs : *states) {
+        if (!fs->isPinned) {
+            continue;
+        }
+        TempStr thumb = GetThumbnailPathTemp(fs->filePath);
+        if (thumb) {
+            paths.Append(thumb);
+        }
+        Vec<int> ids;
+        PinnedCopyIds(fs, ids);
+        for (int id : ids) {
+            TempStr pic = GetLastViewPicturePathTemp(fs->filePath, id);
+            if (pic) {
+                paths.Append(pic);
+            }
+        }
+    }
+}
+
+static bool PinnedDocumentsHavePictures() {
+    StrVec paths;
+    PinnedPictures(paths);
+    for (char* p : paths) {
+        if (file::Exists(p)) {
+            return true;
+        }
+    }
+    return false;
+}
+
+// deletes every picture in the thumbnail folder except those of pinned tiles
+static void ClearUnpinnedThumbnails() {
+    StrVec keep;
+    PinnedPictures(keep);
+    TempStr dir = GetThumbnailCacheDirTemp();
+    StrVec toDelete;
+    if (dir && dir::Exists(dir)) {
+        DirIter di{dir};
+        for (DirIterEntry* de : di) {
+            bool kept = false;
+            for (char* k : keep) {
+                if (str::EqI(k, de->filePath)) {
+                    kept = true;
+                    break;
+                }
+            }
+            if (!kept) {
+                toDelete.Append(de->filePath);
+            }
+        }
+    }
+    for (char* p : toDelete) {
+        file::Delete(p);
+    }
+    ForgetLastViewPictures();
+    Vec<FileState*>* states = HistoryStates();
+    if (states) {
+        for (FileState* fs : *states) {
+            if (!fs->isPinned) {
+                delete fs->thumbnail;
+                fs->thumbnail = nullptr;
+            }
+        }
+    }
+}
+
 void ToggleSaveThumbnails() {
     gGlobalPrefs->saveThumbnails = !gGlobalPrefs->saveThumbnails;
     SaveSettings();
@@ -213,11 +561,131 @@ void ClearThumbnails() {
     // also deletes the last-view pictures, kept in the same folder
     DeleteThumbnailCacheDirectory();
     ForgetLastViewPictures();
-    if (gFileHistory.states) {
-        for (FileState* fs : *gFileHistory.states) {
+    Vec<FileState*>* states = HistoryStates();
+    if (states) {
+        for (FileState* fs : *states) {
             delete fs->thumbnail;
             fs->thumbnail = nullptr;
         }
     }
+    RedrawHomePages();
+}
+
+void OnClearThumbnails(MainWindow* win) {
+    if (!PinnedDocumentsHavePictures()) {
+        ClearThumbnails();
+        return;
+    }
+    ClearChoice choice = AskClear(win->hwndFrame, _TRA("Also clear thumbnails of pinned documents?"), true, nullptr);
+    if (choice == ClearChoice::All) {
+        ClearThumbnails();
+    } else if (choice == ClearChoice::OnlyUnpinned) {
+        ClearUnpinnedThumbnails();
+        RedrawHomePages();
+    }
+}
+
+// Forgets a document's places, settings and pictures. A document with favorites
+// keeps a hidden entry holding only them, as Remove From History does.
+static bool ForgetDocument(Vec<FileState*>* states, int idx) {
+    FileState* fs = states->at(idx);
+    TempStr path = str::DupTemp(fs->filePath);
+    DeleteThumbnailForFile(path);
+    DeleteLastViewPictures(path);
+    ForgetRecentlyClosedDocument(path);
+    if (fs->favorites->size() == 0) {
+        states->RemoveAt(idx);
+        DeleteFileState(fs);
+        return true;
+    }
+    FileState* fresh = NewFileState(path);
+    std::swap(fresh->favorites, fs->favorites);
+    std::swap(*fresh, *fs);
+    fs->isMissing = true;
+    fs->useDefaultState = true;
+    DeleteFileState(fresh);
+    return false;
+}
+
+static void ClearHistoryNow(bool onlyUnpinned) {
+    Vec<FileState*>* states = HistoryStates();
+    StrVec removed;
+    if (states) {
+        for (int i = states->Size() - 1; i >= 0; i--) {
+            FileState* fs = states->at(i);
+            if (onlyUnpinned && fs->isPinned) {
+                // a document with a pinned tile stays; its unpinned copies go
+                int n = DocCopyCount(fs);
+                Vec<int> drop;
+                for (int k = 0; k < n; k++) {
+                    int id = DocCopyIdAt(fs, k);
+                    if (!IsDocCopyPinned(fs, id)) {
+                        drop.Append(id);
+                    }
+                }
+                for (int id : drop) {
+                    RemoveDocCopy(fs, id);
+                }
+                continue;
+            }
+            removed.Append(fs->filePath);
+            ForgetDocument(states, i);
+        }
+    }
+    if (onlyUnpinned) {
+        for (char* path : removed) {
+            UpdateShellRecentDocs(ShellRecentOp::Remove, path);
+        }
+    } else {
+        UpdateShellRecentDocs(ShellRecentOp::RemoveAll, nullptr);
+        // also pictures left by documents no longer in the history
+        DeleteThumbnailCacheDirectory();
+        ForgetLastViewPictures();
+    }
+}
+
+static bool HasHistory() {
+    Vec<FileState*>* states = HistoryStates();
+    return states && states->Size() > 0;
+}
+
+// the Clear history question; Cancel if the user cancels
+static ClearChoice AskClearHistory(MainWindow* win) {
+    if (HasPinnedDocument()) {
+        return AskClear(win->hwndFrame, _TRA("Also clear pinned documents?"), true, nullptr);
+    }
+    return AskClear(win->hwndFrame, _TRA("Clear history?"), false, _TRA("Clear history"));
+}
+
+void OnClearHistory(MainWindow* win) {
+    if (!HasHistory()) {
+        UpdateShellRecentDocs(ShellRecentOp::RemoveAll, nullptr);
+        return;
+    }
+    ClearChoice choice = AskClearHistory(win);
+    if (choice == ClearChoice::Cancel) {
+        return;
+    }
+    ClearHistoryNow(choice == ClearChoice::OnlyUnpinned);
+    SaveSettings();
+    RedrawHomePages();
+}
+
+void OnToggleSaveHistory(MainWindow* win) {
+    if (!gGlobalPrefs->rememberOpenedFiles) {
+        gGlobalPrefs->rememberOpenedFiles = true;
+        SaveSettings();
+        RedrawHomePages();
+        return;
+    }
+    if (HasHistory()) {
+        ClearChoice choice = AskClearHistory(win);
+        if (choice == ClearChoice::Cancel) {
+            return;
+        }
+        ClearHistoryNow(choice == ClearChoice::OnlyUnpinned);
+    }
+    gGlobalPrefs->rememberOpenedFiles = false;
+    SaveSettings();
     RedrawHomePages();
 }

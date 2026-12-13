@@ -36,6 +36,8 @@ extern FileHistory gFileHistory;
 int RecentlyCloseDocumentsCount();
 void RememberRecentlyClosedDocument(const char* path);
 char* PopRecentlyClosedDocument();
+// removes a document from the list of recently closed documents
+void ForgetRecentlyClosedDocument(const char* path);
 void RemoveNonExistentFilesAsync();
 bool DocumentPathExists(const char* path);
 void CleanUpThumbnailCache();

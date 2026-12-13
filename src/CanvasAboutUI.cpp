@@ -27,6 +27,7 @@
 #include "HomePage.h"
 #include "SiporaHomeThumbnails.h"
 #include "SiporaLastView.h"
+#include "SiporaHomePage.h"
 #include "Translations.h"
 #include "Theme.h"
 
@@ -38,7 +39,8 @@ static void OnPaintAbout(MainWindow* win) {
     win->bufferCtrl = nullptr;
     GlobalPrefs* prefs = gGlobalPrefs;
     bool hasPerms = HasPermission(Perm::SavePreferences | Perm::DiskAccess);
-    bool drawHome = hasPerms && prefs->rememberOpenedFiles && prefs->showStartPage;
+    // shown also while Save history is off, so that it can be turned on again there
+    bool drawHome = hasPerms && prefs->showStartPage;
     if (drawHome) {
         DrawHomePage(win, bufDC);
     } else {
@@ -57,7 +59,11 @@ static void OnMouseLeftButtonDownAbout(MainWindow* win, int x, int y, WPARAM) {
 
     // remember a link under so that on mouse up we only activate
     // link if mouse up is on the same link as mouse down
-    win->urlOnLastButtonDown.SetCopy(GetStaticLinkAtTemp(win->staticLinks, x, y, nullptr));
+    StaticLink* link = nullptr;
+    win->urlOnLastButtonDown.SetCopy(GetStaticLinkAtTemp(win->staticLinks, x, y, &link));
+    // a document tile may be dragged to another place
+    bool onTile = link && link->copyId >= 0;
+    HomeDragButtonDown(win, x, y, onTile ? link->target : nullptr, onTile ? link->copyId : 0);
 }
 
 static bool IsLink(const char* url) {
@@ -91,7 +97,10 @@ static void SetHomeHover(MainWindow* win, const char* path) {
     }
 }
 
-static void OnMouseMoveAbout(MainWindow* win, int x, int y) {
+static void OnMouseMoveAbout(MainWindow* win, int x, int y, WPARAM wp) {
+    if (HomeDragMouseMove(win, x, y, (wp & MK_LBUTTON) != 0)) {
+        return;
+    }
     StaticLink* link = nullptr;
     const char* path = nullptr;
     if (GetStaticLinkAtTemp(win->staticLinks, x, y, &link) && link->copyId >= 0) {
@@ -106,6 +115,10 @@ static void OnMouseMoveAbout(MainWindow* win, int x, int y) {
 }
 
 static void OnMouseLeftButtonUpAbout(MainWindow* win, int x, int y, WPARAM) {
+    if (HomeDragButtonUp(win, x, y)) {
+        win->urlOnLastButtonDown.Set(nullptr);
+        return;
+    }
     StaticLink* link = nullptr;
     char* url = GetStaticLinkAtTemp(win->staticLinks, x, y, &link);
     char* prevUrl = win->urlOnLastButtonDown;
@@ -128,7 +141,11 @@ static void OnMouseLeftButtonUpAbout(MainWindow* win, int x, int y, WPARAM) {
     } else if (str::Eq(url, kLinkSaveThumbnails)) {
         ToggleSaveThumbnails();
     } else if (str::Eq(url, kLinkClearThumbnails)) {
-        ClearThumbnails();
+        OnClearThumbnails(win);
+    } else if (str::Eq(url, kLinkSaveHistory)) {
+        OnToggleSaveHistory(win);
+    } else if (str::Eq(url, kLinkClearHistory)) {
+        OnClearHistory(win);
     } else if (IsLink(url)) {
         SumatraLaunchBrowser(url);
     } else {
@@ -158,6 +175,10 @@ static void OnMouseRightButtonUpAbout(MainWindow* win, int x, int y, WPARAM) {
 }
 
 static LRESULT OnSetCursorAbout(MainWindow* win, HWND hwnd) {
+    if (IsHomeTileDragging(win)) {
+        SetCursorCached(IDC_SIZEALL);
+        return TRUE;
+    }
     Point pt = HwndGetCursorPos(hwnd);
     if (!pt.IsEmpty()) {
         StaticLink* link;
@@ -210,11 +231,18 @@ LRESULT WndProcCanvasAbout(MainWindow* win, HWND hwnd, UINT msg, WPARAM wp, LPAR
             return 0;
 
         case WM_MOUSEMOVE:
-            OnMouseMoveAbout(win, x, y);
+            OnMouseMoveAbout(win, x, y, wp);
             return 0;
 
         case WM_MOUSELEAVE:
             SetHomeHover(win, nullptr);
+            return 0;
+
+        case WM_CAPTURECHANGED:
+            // another window took the mouse during a drag
+            if ((HWND)lp != hwnd) {
+                CancelHomeTileDrag(win);
+            }
             return 0;
 
         case WM_PAINT:

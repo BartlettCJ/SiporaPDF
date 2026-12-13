@@ -28,6 +28,8 @@ RenderedBitmap* GetLastViewPicture(FileState* fs, int copyId);
 // true if any copy of the document has a last-view picture
 bool HasLastViewPicture(FileState* fs);
 void DeleteLastViewPicture(const char* path, int copyId);
+// where the last-view picture of a copy of a document is stored
+TempStr GetLastViewPicturePathTemp(const char* filePath, int copyId);
 // deletes the pictures of every copy of a document
 void DeleteLastViewPictures(const char* path);
 // drops the pictures held in memory (after their files were deleted)
