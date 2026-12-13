@@ -4,6 +4,7 @@
 #include "utils/BaseUtil.h"
 #include "utils/WinDynCalls.h"
 #include "utils/WinUtil.h"
+#include "utils/Dpi.h"
 
 #include "wingui/UIModels.h"
 #include "wingui/Layout.h"
