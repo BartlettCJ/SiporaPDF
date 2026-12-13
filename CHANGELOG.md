@@ -29,6 +29,13 @@ version.
   unchanged (`-all-users` selects all users).
 - If you decline the administrator prompt, the installer says how to install for your account only.
 
+### Languages
+
+- All 72 interface languages are complete again. SiporaPDF's own additions are now translated: the page cache map
+  and its states, missed-page review, the spread overview, the UI scale menu, the cache recovery timers, the
+  installer's and uninstaller's messages, and the messages for DRM-protected and reflowable (KFX) Kindle books.
+- Translations that named SumatraPDF, such as the installer's buttons and the uninstall prompt, now name SiporaPDF.
+
 ## First public release: SiporaPDF v1.031
 
 This first release is based on SumatraPDF 3.6.1 and the fixes made since on SumatraPDF's 3.6 maintenance branch (up

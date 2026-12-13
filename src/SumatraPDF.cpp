@@ -1744,7 +1744,7 @@ void ShowErrorLoadingNotification(MainWindow* win, const char* path, bool noSave
     AutoFreeStr reason(TakeOpenFailureReason(path));
     if (reason) {
         TempStr error = str::FormatTemp(_TRA("Error loading %s"), path::GetBaseNameTemp(path));
-        nargs.msg = str::FormatTemp("%s: %s", error, reason.Get());
+        nargs.msg = str::FormatTemp("%s: %s", error, _TRA(reason.Get()));
         nargs.timeoutMs = 1000 * 10;
     }
     ShowNotification(nargs);

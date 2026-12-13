@@ -166,7 +166,7 @@ static bool CreateAppShortcut(int csidl, const char* installedExePath) {
     logf("CreateAppShortcut(csidl=%d), path=%s\n", csidl, shortcutPath);
     if (!IsSafeInstallFile(shortcutPath) ||
         (file::Exists(shortcutPath) && !str::EqI(ReadInstalledShortcutTarget(shortcutPath), installedExePath))) {
-        NotifyFailed("A shortcut with the SiporaPDF name already points to a different application.");
+        NotifyFailed(_TRA("A shortcut with the SiporaPDF name already points to a different application."));
         return false;
     }
     return CreateShortcut(shortcutPath, installedExePath);
@@ -212,9 +212,9 @@ static void InstallerThread(Flags* cli) {
 
     AutoCloseHandle lock(AcquireSiporaSetupLock());
     if (!lock.IsValid()) {
-        NotifyFailed("Another SiporaPDF setup operation is active.");
+        NotifyFailed(_TRA("Another SiporaPDF setup operation is active."));
     } else if (!PrepareInstallDirectory(dir, allUsers)) {
-        NotifyFailed("Choose an empty folder or the existing SiporaPDF installation for this scope.");
+        NotifyFailed(_TRA("Choose an empty folder or the existing SiporaPDF installation for this scope."));
     } else if (ExtractInstallerFiles(dir)) {
         TempStr installedExePath = path::JoinTemp(dir, kExeName);
         bool ok = WriteUninstallerRegistryInfo(key, allUsers, dir);
@@ -224,7 +224,7 @@ static void InstallerThread(Flags* cli) {
         }
         gInstallFailed = !ok;
         if (!ok) {
-            NotifyFailed("Failed to register the SiporaPDF installation. Retry setup in the same folder.");
+            NotifyFailed(_TRA("Failed to register the SiporaPDF installation. Retry setup in the same folder."));
         }
     }
 
@@ -356,8 +356,8 @@ static void OnButtonInstall(InstallerWnd* wnd) {
         if (RestartElevatedForAllUsers(cli)) {
             ::ExitProcess(0);
         }
-        SetMsg("Installing for all users needs administrator permission. To install just for you, open Options and "
-               "untick Install for all users.",
+        SetMsg(_TRA("Installing for all users needs administrator permission. To install just for you, open Options "
+                    "and untick Install for all users."),
                COLOR_MSG_FAILED);
         HwndRepaintNow(gHwndFrame);
         wnd->btnInstall->SetIsEnabled(true);
@@ -797,7 +797,7 @@ static bool CreateInstallerWnd(Flags* cli) {
         }
     }
 
-    TempStr title = str::DupTemp("SiporaPDF Installer");
+    TempStr title = str::DupTemp(_TRA("SiporaPDF Installer"));
     DWORD exStyle = 0;
     if (trans::IsCurrLangRtl()) {
         exStyle = WS_EX_LAYOUTRTL;
@@ -935,7 +935,7 @@ bool ExtractInstallerFiles(char* dir) {
 
     ok = CopySelfToDir(dir);
     if (!ok) {
-        NotifyFailed("Could not copy the SiporaPDF executable. Close SiporaPDF and try again.");
+        NotifyFailed(_TRA("Could not copy the SiporaPDF executable. Close SiporaPDF and try again."));
         return false;
     }
     ProgressStep();

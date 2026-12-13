@@ -54,16 +54,16 @@ static void UninstallerThread() {
 
     AutoCloseHandle lock(AcquireSiporaSetupLock());
     if (!lock.IsValid()) {
-        NotifyFailed("Another SiporaPDF setup operation is active.");
+        NotifyFailed(_TRA("Another SiporaPDF setup operation is active."));
     } else if (!IsOwnedInstallDirectory(dir, allUsers) || !IsSafeInstallFile(exe) || !IsSafeInstallFile(dll)) {
-        NotifyFailed("Could not verify ownership of the SiporaPDF installation.");
+        NotifyFailed(_TRA("Could not verify ownership of the SiporaPDF installation."));
     } else if (!DeleteOwnedInstallFile(exe)) {
-        NotifyFailed("Could not remove the installed files. Close SiporaPDF and try again.");
+        NotifyFailed(_TRA("Could not remove the installed files. Close SiporaPDF and try again."));
     } else if (!DeleteOwnedInstallFile(dll)) {
         if (!file::Copy(exe, GetSelfExePathTemp(), true)) {
             log("Could not restore the installed SiporaPDF executable after a failed uninstall.\n");
         }
-        NotifyFailed("Could not remove the installed files. Close SiporaPDF and try again.");
+        NotifyFailed(_TRA("Could not remove the installed files. Close SiporaPDF and try again."));
     } else {
         HKEY hive = allUsers ? HKEY_LOCAL_MACHINE : HKEY_CURRENT_USER;
         bool ok = RemoveAppShortcuts(allUsers, exe);
@@ -83,7 +83,7 @@ static void UninstallerThread() {
             // Windows removes the folder only if it is empty.
             RemoveDirectoryW(ToWStrTemp(dir));
         } else {
-            NotifyFailed("Could not finish cleaning up the SiporaPDF installation.");
+            NotifyFailed(_TRA("Could not finish cleaning up the SiporaPDF installation."));
         }
         success = ok;
     }
@@ -116,7 +116,7 @@ void OnUninstallationFinished() {
     gButtonExit = CreateDefaultButton(gHwndFrame, _TRA("Close"), isRtl);
     gButtonExit->onClick = MkFunc0Void(OnButtonExit);
     gMsgError = gFirstError;
-    SetMsg(success ? "SiporaPDF has been uninstalled." : "SiporaPDF uninstallation failed.",
+    SetMsg(success ? _TRA("SiporaPDF has been uninstalled.") : _TRA("SiporaPDF uninstallation failed."),
            success ? COLOR_MSG_OK : COLOR_MSG_FAILED);
     HwndRepaintNow(gHwndFrame);
 
@@ -139,7 +139,7 @@ static bool UninstallerOnWmCommand(WPARAM wp) {
 #define kInstallerWindowClassName L"SUMATRA_PDF_INSTALLER_FRAME"
 
 static void CreateUninstallerWindow() {
-    TempStr title = str::DupTemp("SiporaPDF Uninstaller");
+    TempStr title = str::DupTemp(_TRA("SiporaPDF Uninstaller"));
     int x = CW_USEDEFAULT;
     int y = CW_USEDEFAULT;
     int dx = GetInstallerWinDx();
@@ -153,7 +153,7 @@ static void CreateUninstallerWindow() {
     HwndResizeClientSize(gHwndFrame, dx, dy);
 
     auto isRtl = IsUIRtl();
-    gButtonUninstaller = CreateDefaultButton(gHwndFrame, "Uninstall SiporaPDF", isRtl);
+    gButtonUninstaller = CreateDefaultButton(gHwndFrame, _TRA("Uninstall SiporaPDF"), isRtl);
     gButtonUninstaller->onClick = MkFunc0Void(OnButtonUninstall);
 }
 
@@ -282,7 +282,7 @@ static int RunApp() {
 static int ReportUninstallFailure(const char* message) {
     logf("%s\n", message);
     if (!gCli->silent) {
-        MsgBox(nullptr, message, "SiporaPDF uninstallation failed", MB_ICONEXCLAMATION | MB_OK);
+        MsgBox(nullptr, _TRA(message), _TRA("SiporaPDF uninstallation failed"), MB_ICONEXCLAMATION | MB_OK);
     }
     return 1;
 }
@@ -299,11 +299,11 @@ static int StartTemporaryUninstaller() {
         if (LaunchElevated(ownPath, GetUninstallArgsTemp(false))) {
             return 0;
         }
-        return ReportUninstallFailure("Could not start the SiporaPDF uninstaller with administrator access.");
+        return ReportUninstallFailure(_TRN("Could not start the SiporaPDF uninstaller with administrator access."));
     }
     TempStr dir = CreateSiporaUninstallerTempDir();
     if (!dir) {
-        return ReportUninstallFailure("Could not create a temporary folder for the SiporaPDF uninstaller.");
+        return ReportUninstallFailure(_TRN("Could not create a temporary folder for the SiporaPDF uninstaller."));
     }
     TempStr copy = path::JoinTemp(dir, SIPORA_UNINSTALLER_FILE);
     HANDLE worker = nullptr;
@@ -317,7 +317,7 @@ static int StartTemporaryUninstaller() {
     }
     DeleteFileW(ToWStrTemp(copy));
     RemoveDirectoryW(ToWStrTemp(dir));
-    return ReportUninstallFailure("Could not start the temporary SiporaPDF uninstaller.");
+    return ReportUninstallFailure(_TRN("Could not start the temporary SiporaPDF uninstaller."));
 }
 
 static bool ScheduleTempCopyDeletion() {
@@ -358,7 +358,7 @@ int RunUninstaller() {
     bool temporary = str::EqI(name, SIPORA_UNINSTALLER_FILE) && gCli->installDir &&
                      IsSiporaUninstallerTempDir(ownDir);
     if (!temporary && !str::EqI(name, kExeName)) {
-        return ReportUninstallFailure("Run the uninstaller from the installed SiporaPDF executable.");
+        return ReportUninstallFailure(_TRN("Run the uninstaller from the installed SiporaPDF executable."));
     }
     defer {
         if (temporary && !ScheduleTempCopyDeletion()) {
@@ -370,20 +370,20 @@ int RunUninstaller() {
     }
     const char* dir = temporary ? gCli->installDir : ownDir;
     if (!IsOwnedInstallDirectory(dir, gCli->allUsers)) {
-        return ReportUninstallFailure("Could not verify ownership of the SiporaPDF installation.");
+        return ReportUninstallFailure(_TRN("Could not verify ownership of the SiporaPDF installation."));
     }
     if (!temporary) {
         str::ReplaceWithCopy(&gCli->installDir, dir);
         return StartTemporaryUninstaller();
     }
     if (gCli->allUsers && !IsProcessRunningElevated()) {
-        return ReportUninstallFailure("Administrator access is required to uninstall SiporaPDF for all users.");
+        return ReportUninstallFailure(_TRN("Administrator access is required to uninstall SiporaPDF for all users."));
     }
     const char* logPath = gCli->log ? GetInstallerLogPath() : nullptr;
     if (logPath) {
         StartLogToFile(logPath, true);
     }
-    gDefaultMsg = "Are you sure you want to uninstall SiporaPDF?";
+    gDefaultMsg = _TRA("Are you sure you want to uninstall SiporaPDF?");
     DWORD parentPid = 0;
     TempStr parentPath = GetParentProcessPath(&parentPid);
     if (parentPid && str::EqI(parentPath, path::JoinTemp(dir, kExeName))) {

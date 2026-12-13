@@ -25,6 +25,7 @@
 #include "EngineMupdf.h"
 #include "EngineAll.h"
 #include "SiporaOpenError.h"
+#include "Translations.h"
 
 #include "utils/Log.h"
 
@@ -359,9 +360,10 @@ bool OpenKpf(fz_context* ctx, const char* path, EngineMupdfSource* src) {
 
 } // namespace
 
-static const char* kKfxMessage =
-    "This Kindle Create file holds a reflowable (KFX) book. Only print replica files, which contain a PDF, can be "
-    "opened.";
+// Translated where it is shown (SumatraPDF.cpp). Kept on one line so the string extraction sees it.
+// clang-format off
+static const char* kKfxMessage = _TRN("This Kindle Create file holds a reflowable (KFX) book. Only print replica files, which contain a PDF, can be opened.");
+// clang-format on
 
 EngineBase* CreateEngineMupdfFromKpf(const char* path, PasswordUI* pwdUI) {
     {

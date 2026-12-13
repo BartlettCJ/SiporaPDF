@@ -20,6 +20,7 @@
 #include "EngineAll.h"
 #include "SiporaKf8.h"
 #include "SiporaOpenError.h"
+#include "Translations.h"
 
 #include "utils/Log.h"
 
@@ -118,7 +119,8 @@ static bool OpenKf8(fz_context* ctx, const char* path, EngineMupdfSource* src) {
     return true;
 }
 
-static const char* kDrmMessage = "This Kindle book is protected by DRM.";
+// Translated where it is shown (SumatraPDF.cpp).
+static const char* kDrmMessage = _TRN("This Kindle book is protected by DRM.");
 
 EngineBase* CreateEngineMupdfFromKf8(const char* path, int displayDPI, PasswordUI* pwdUI, bool* isDrm) {
     *isDrm = false;

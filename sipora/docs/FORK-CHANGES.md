@@ -79,6 +79,18 @@
 - `src/UpdateCheck.h` uses the current product name in the updater comment.
 - `docs/md/Idle-recovery.md`, `docs/md/Missed-pages.md`, `docs/md/Page-cache.md` and `docs/md/UI-scale.md` show the current settings names.
 
+## Interface translations
+
+- `src/Installer.cpp` and `src/Uninstaller.cpp` mark the installer's and uninstaller's own messages, window titles
+  and the Uninstall button for translation with `_TRA`, and `_TRN` where a message is passed on before display. The
+  wording is unchanged. Usage text and the invalid-payload message stay in English, as upstream's do.
+- `translations/translations-good.txt` and `translations/translations.txt` add the fork's strings in all 72 languages,
+  carry the translations of strings renamed from SumatraPDF to SiporaPDF over to the new keys, and correct five
+  existing translations that still named SumatraPDF (Macedonian and Polish "&About", three Hebrew installer
+  messages). Upstream's entries for the old SumatraPDF keys are kept, so later upstream merges stay simple.
+- The Kindle messages for DRM-protected books and reflowable Kindle Create files have translation entries; the
+  source strings in `src/SiporaKf8Epub.cpp` and `src/SiporaKpf.cpp` are marked separately.
+
 ## Manual follow-ups
 
 - `docs/md/Keyboard-shortcuts.md` documents spread overview, missed-page review and the Shift+wheel behavior.
