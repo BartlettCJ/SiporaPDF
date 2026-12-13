@@ -4,6 +4,19 @@ SiporaPDF's version numbers have the form `vX.XXX`. Each build advances the numb
 can skip numbers. `SiporaPDF.exe -version` prints the version, the build revision, the SumatraPDF base and the MuPDF
 version.
 
+## Next release
+
+### Installer
+
+- A new look: the SiporaPDF banner on an ivory page in place of SumatraPDF's yellow page and coloured letters, in
+  the installer and the uninstaller.
+- The installer window now installs for all users by default, in `%ProgramFiles%\SiporaPDF`, and Windows asks for
+  administrator permission. Windows 11 lists SiporaPDF under **Settings > Apps > Default apps** only for an
+  installation for all users. To install for your Windows account only, open **Options** and untick **Install for
+  all users**. An existing installation for your account only is updated where it is, and command-line installs are
+  unchanged (`-all-users` selects all users).
+- If you decline the administrator prompt, the installer says how to install for your account only.
+
 ## First public release: SiporaPDF v1.031
 
 This first release is based on SumatraPDF 3.6.1 and the fixes made since on SumatraPDF's 3.6 maintenance branch (up

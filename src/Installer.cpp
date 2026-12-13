@@ -28,6 +28,7 @@
 #include "SumatraPDF.h"
 #include "AppTools.h"
 #include "Installer.h"
+#include "SiporaInstall.h"
 #include "SiporaInstallerArt.h"
 #include "SumatraConfig.h"
 #include "Translations.h"
@@ -355,6 +356,10 @@ static void OnButtonInstall(InstallerWnd* wnd) {
         if (RestartElevatedForAllUsers(cli)) {
             ::ExitProcess(0);
         }
+        SetMsg("Installing for all users needs administrator permission. To install just for you, open Options and "
+               "untick Install for all users.",
+               COLOR_MSG_FAILED);
+        HwndRepaintNow(gHwndFrame);
         wnd->btnInstall->SetIsEnabled(true);
         return;
     }
@@ -635,7 +640,8 @@ static void CreateInstallerWindowControls(InstallerWnd* wnd, Flags* cli) {
     {
         const char* s = _TRA("Install for all users");
         bool isChecked = cli->allUsers;
-        if (isChecked) {
+        // Show the options when the scope came from the command line, not for the default.
+        if (isChecked && gCli->allUsers) {
             showOptions = true;
         }
         wnd->checkboxForAllUsers = CreateCheckbox(hwnd, s, isChecked);
@@ -967,6 +973,13 @@ int RunInstaller() {
         }
     }
     if (!OpenEmbeddedFilesArchive()) return 1;
+
+    // An interactive installation without a scope or folder on the command line starts as an install for all users.
+    bool interactive = !gCli->silent && !gCli->fastInstall && !gCli->runInstallNow;
+    if (interactive && !gCli->allUsers && !gCli->installDir) {
+        gCliNew.allUsers = SiporaDefaultInstallForAllUsers(GetRegisteredInstallDirTemp(false) != nullptr,
+                                                           GetRegisteredInstallDirTemp(true) != nullptr);
+    }
 
     gCliNew.installDir = str::Dup(gCli->installDir);
     if (!gCliNew.installDir) {

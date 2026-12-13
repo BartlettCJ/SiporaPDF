@@ -29,3 +29,10 @@ inline const char* SiporaInstallMarkerPrefix(bool allUsers) {
 inline TempStr SiporaProgIdTemp(const char* extension) {
     return str::JoinTemp(kAppName, extension);
 }
+
+// Scope an interactive installation starts with. Installing for all users is the default because Windows 11's
+// Settings > Default apps does not list applications installed for one user only. An existing installation for
+// this user only keeps its scope, so that an update replaces it rather than adding a second copy.
+inline bool SiporaDefaultInstallForAllUsers(bool installedForUser, bool installedForAllUsers) {
+    return installedForAllUsers || !installedForUser;
+}

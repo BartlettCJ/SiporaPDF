@@ -121,6 +121,7 @@
 - `src/utils/LzmaSimpleArchive.cpp` validates member paths before extraction and publishes entries only after the archive passes validation. `src/tools/test_util.cpp` covers the Windows name rules.
 - `src/Installer.h` and `src/InstallerCommon.cpp` define and create protected staging directories for temporary uninstall workers.
 - `src/Uninstaller.cpp` launches the worker from protected staging, schedules its removal and preserves a retry path when an installed file is locked.
+- `src/Installer.cpp` starts an interactive installation without a scope or folder on the command line as an install for all users, because Windows 11's Default apps page does not list per-user installations; an existing per-user installation keeps its scope (`SiporaDefaultInstallForAllUsers` in `src/SiporaInstall.h`, covered by `src/tools/test_util.cpp`). The options panel opens by itself only for `-all-users`, and a declined elevation prompt shows how to install for one user.
 - `src/utils/WinUtil.cpp` quotes the executable path in the non-elevated launch fallback. `src/ExternalViewers.cpp` resolves configured executable paths and quotes the document argument for viewer commands without a template.
 
 ## Document-format hardening
@@ -254,7 +255,7 @@
 | src/Flags.cpp | Remove retired switches and scope instance reuse. |
 | src/Flags.h | Remove state for retired switches. |
 | src/HomePage.cpp | Display build provenance and link to project, upstream credit and bundled notices. |
-| src/Installer.cpp | Use owned installation paths, a restricted payload and scope-specific shortcuts. Finalize setup logs before opening them in interactive mode. Use the SiporaPDF window colours. |
+| src/Installer.cpp | Use owned installation paths, a restricted payload and scope-specific shortcuts. Finalize setup logs before opening them in interactive mode. Use the SiporaPDF window colours. Default interactive installs to all users. |
 | src/Installer.h | Declare the scoped setup and ownership APIs. |
 | src/InstallerCommon.cpp | Enforce directory ownership and allocate unique setup staging paths. Draw the SiporaPDF artwork in place of the letter logo. |
 | src/Menu.cpp | Remove dormant service menu items. |

@@ -1,6 +1,6 @@
 # Installer command-line arguments
 
-Run the installer supplied with your release, for example `SiporaPDF-v1.023-64-install.exe` for x64. A per-user installation defaults to `%LOCALAPPDATA%\Programs\SiporaPDF`. The installer uses an empty folder or the existing SiporaPDF installation for that scope.
+Run the installer supplied with your release, for example `SiporaPDF-v1.023-64-install.exe` for x64. Started without arguments, the installer window offers an installation for all users in `%ProgramFiles%\SiporaPDF`, or keeps an existing installation for the current user only where it is. With command-line arguments, setup installs for the current user in `%LOCALAPPDATA%\Programs\SiporaPDF` unless you pass `-all-users`. The installer uses an empty folder or the existing SiporaPDF installation for that scope.
 
 - `-s` or `-silent` runs setup without the installer window.
 - `-d <directory>` or `-install-dir <directory>` selects a per-user installation folder.

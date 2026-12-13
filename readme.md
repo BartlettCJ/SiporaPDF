@@ -56,8 +56,10 @@ The full list is in [CHANGELOG.md](CHANGELOG.md). In short:
 
 Download SiporaPDF from the [Releases page](https://github.com/BartlettCJ/SiporaPDF/releases). Each release has:
 
-- an **installer**, which installs SiporaPDF for your Windows account (no administrator rights needed), or for all
-  users if you choose **Install for all users**, and lists it under **Open with** for the file types it reads;
+- an **installer**, which installs SiporaPDF for all users of the computer (Windows asks for administrator
+  permission) and lists it under **Open with** and in **Settings > Apps > Default apps** for the file types it reads.
+  To install it for your Windows account only, without administrator rights, open **Options** and untick **Install
+  for all users**;
 - a **portable ZIP**: unpack it anywhere and run `SiporaPDF.exe`;
 - the **source code** for that release, and a file of SHA-256 checksums.
 
@@ -76,7 +78,9 @@ SiporaPDF has its own program name (`SiporaPDF.exe`), installation folder, setti
 registration, so the two viewers do not share or overwrite anything.
 
 - The installer adds SiporaPDF as a choice for the file types it reads, but does not change your default apps. To
-  make it your PDF viewer, choose it in **Settings > Apps > Default apps** in Windows.
+  make it your PDF viewer, choose it in **Settings > Apps > Default apps** in Windows. Windows lists it there only
+  for an installation for all users; see [Set as default PDF viewer](docs/md/Set-as-default-PDF-viewer.md) for the
+  other cases.
 - Settings are kept in `%LOCALAPPDATA%\SiporaPDF\SiporaPDF-settings.txt`. When a `SiporaPDF-settings.txt` file sits
   beside `SiporaPDF.exe`, as in a portable copy, the settings stay in that folder instead.
 - The settings format is the same as SumatraPDF's, so you can start from a copy of your SumatraPDF settings file,

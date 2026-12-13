@@ -40,6 +40,10 @@ void MaybeDelayedWarningNotification(const char*, ...) {
 }
 
 static void TestSiporaIdentity() {
+    utassert(SiporaDefaultInstallForAllUsers(false, false));
+    utassert(SiporaDefaultInstallForAllUsers(false, true));
+    utassert(SiporaDefaultInstallForAllUsers(true, true));
+    utassert(!SiporaDefaultInstallForAllUsers(true, false));
     utassert(IsSiporaInstallPath(R"(C:\Apps\SiporaPDF)"));
     utassert(IsSiporaInstallPath(R"(d:\Portable Apps\SiporaPDF)"));
     utassert(!IsSiporaInstallPath(nullptr));
