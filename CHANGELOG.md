@@ -4,7 +4,7 @@ SiporaPDF's version numbers have the form `vX.XXX`. Each build advances the numb
 can skip numbers. `SiporaPDF.exe -version` prints the version, the build revision, the SumatraPDF base and the MuPDF
 version.
 
-## SiporaPDF v1.036
+## SiporaPDF v1.037
 
 ### Kindle books
 
@@ -40,6 +40,8 @@ version.
 
 - **Open Directory In Explorer**: when Windows cannot pass the file to the default file manager, SiporaPDF now falls
   back to opening Explorer with the file selected. SumatraPDF 3.6.1 had this check reversed, so nothing opened.
+- The program icon at the left of the tab bar is sized for the monitor the window is on and for the UI scale, like
+  the menu button beside it. It used to keep the main monitor's size, so it looked small on a 4K screen.
 
 ## First public release: SiporaPDF v1.031
 

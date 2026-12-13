@@ -14,6 +14,7 @@
 
 ## UI scale and branding
 
+- `src/Caption.cpp` draws the app icon in the caption at `DpiScale(16)` (the window's monitor and the UI scale), loaded with `LoadIconWithScaleDown`, instead of the class small icon at the primary monitor's size.
 - `src/utils/Dpi.cpp` and `src/utils/Dpi.h` provide per-monitor automatic and fixed UI scaling. `src/AppSettings.cpp` and `src/AppSettings.h` scale application, menu and tree fonts for the window's monitor.
 - `src/Tabs.cpp`, `src/Favorites.cpp` and `src/TableOfContents.cpp` use the window-aware fonts for tabs and navigation trees.
 - `src/SumatraConfig.h` identifies SiporaPDF to the Windows taskbar. `src/SumatraPDF.rc` and `src/resource.h` wire up branded icons and resources, and `src/HomePage.cpp` draws the About header.

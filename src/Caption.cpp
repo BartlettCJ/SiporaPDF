@@ -15,6 +15,7 @@
 #include "ProgressUpdateUI.h"
 #include "Annotation.h"
 #include "SumatraPDF.h"
+#include "SumatraConfig.h"
 #include "MainWindow.h"
 #include "Caption.h"
 #include "Tabs.h"
@@ -573,12 +574,26 @@ static void DrawCaptionButton(DRAWITEMSTRUCT* item, MainWindow* win) {
         }
     } else if (button == CB_SYSTEM_MENU) {
         PaintCaptionBackground(memDC, win, false);
-        int xIcon = GetSystemMetrics(SM_CXSMICON);
-        int yIcon = GetSystemMetrics(SM_CYSMICON);
-        HICON hIcon = (HICON)GetClassLongPtr(win->hwndFrame, GCLP_HICONSM);
-        int x = (rButton.dx - xIcon) / 2;
-        int y = (rButton.dy - yIcon) / 2;
-        DrawIconEx(memDC, x, y, hIcon, xIcon, yIcon, 0, nullptr, DI_NORMAL);
+        // Sized like the caption buttons, for the window's monitor and the UI scale; the class's small icon has the
+        // primary monitor's size. Loaded at that size so it stays sharp.
+        static HICON scaledIcon = nullptr;
+        static int scaledIconDy = 0;
+        int iconDy = std::min(DpiScale(win->hwndFrame, 16), rButton.dy);
+        if (iconDy != scaledIconDy) {
+            if (scaledIcon) {
+                DestroyIcon(scaledIcon);
+                scaledIcon = nullptr;
+            }
+            scaledIconDy = iconDy;
+            WCHAR* iconName = MAKEINTRESOURCEW(GetAppIconID());
+            if (FAILED(LoadIconWithScaleDown(GetModuleHandleW(nullptr), iconName, iconDy, iconDy, &scaledIcon))) {
+                scaledIcon = nullptr;
+            }
+        }
+        HICON hIcon = scaledIcon ? scaledIcon : (HICON)GetClassLongPtr(win->hwndFrame, GCLP_HICONSM);
+        int x = (rButton.dx - iconDy) / 2;
+        int y = (rButton.dy - iconDy) / 2;
+        DrawIconEx(memDC, x, y, hIcon, iconDy, iconDy, 0, nullptr, DI_NORMAL);
     }
 
     buffer.Flush(item->hDC);
