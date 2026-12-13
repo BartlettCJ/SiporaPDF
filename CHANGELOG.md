@@ -4,7 +4,7 @@ SiporaPDF's version numbers have the form `vX.XXX`. Each build advances the numb
 can skip numbers. `SiporaPDF.exe -version` prints the version, the build revision, the SumatraPDF base and the MuPDF
 version.
 
-## Next release
+## SiporaPDF v1.036
 
 ### Kindle books
 
@@ -35,6 +35,11 @@ version.
   and its states, missed-page review, the spread overview, the UI scale menu, the cache recovery timers, the
   installer's and uninstaller's messages, and the messages for DRM-protected and reflowable (KFX) Kindle books.
 - Translations that named SumatraPDF, such as the installer's buttons and the uninstall prompt, now name SiporaPDF.
+
+### Fixes
+
+- **Open Directory In Explorer**: when Windows cannot pass the file to the default file manager, SiporaPDF now falls
+  back to opening Explorer with the file selected. SumatraPDF 3.6.1 had this check reversed, so nothing opened.
 
 ## First public release: SiporaPDF v1.031
 

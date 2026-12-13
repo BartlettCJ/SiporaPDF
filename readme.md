@@ -2,15 +2,15 @@
 
 ![SiporaPDF: a high-performance fork of SumatraPDF](gfx/SiporaPDF-about-hidpi.png)
 
-SiporaPDF is a free document viewer for 64-bit Windows. It opens PDF, EPUB, MOBI, FictionBook, comic book archives,
-DjVu, XPS, CHM and image files, and it is built for reading long and graphically demanding documents: pages are
-rendered in advance ahead of you and cached for an extended period afterwards, so turning the page is usually instant,
-and it keeps track of pages that went past before they were drawn.
+SiporaPDF is a free document viewer for 64-bit Windows. It opens PDF, EPUB, Kindle (MOBI and AZW3), FictionBook, comic
+book archives, DjVu, XPS, CHM and image files, and it is built for reading long and graphically demanding documents:
+pages are rendered in advance ahead of you and cached for an extended period afterwards, so turning the page is
+usually instant, and it keeps track of pages that went past before they were drawn.
 
-SiporaPDF is a fork of [SumatraPDF](https://www.sumatrapdfreader.org/), based on the SumatraPDF 3.6.1 release and
-the fixes made since on its 3.6 maintenance branch. SiporaPDF adds key performance enhancements and brings its
-libraries up to date, highlights are: **vastly faster pre-caching of pages, enhanced 4K support, printers' spread
-view, JPEG XL and RAR 5 support, security enhancements, no ads or telemetry.** Forked originally for the author's
+SiporaPDF is a fork of [SumatraPDF](https://www.sumatrapdfreader.org/), based on the SumatraPDF 3.6.1 release and the
+fixes made since on its 3.6 maintenance branch. SiporaPDF adds key performance enhancements and brings its libraries
+up to date, highlights are: **vastly faster pre-caching of pages, enhanced 4K support, printers' spread view, Kindle
+KF8, JPEG XL and RAR 5 support, security enhancements, no ads or telemetry.** Forked originally for the author's
 professional requirements, released as a non-commercial project to help anyone else working at speed with large and
 complex publications.
 
