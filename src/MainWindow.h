@@ -56,6 +56,9 @@ struct StaticLink {
     Rect rect;
     char* target = nullptr;
     char* tooltip = nullptr;
+    // for a document tile on the start page: the copy of the document it shows
+    // (see SiporaDocCopies.h), else -1
+    int copyId = -1;
 
     explicit StaticLink(Rect rect, const char* target, const char* infotip = nullptr);
     StaticLink() = default;
@@ -149,6 +152,13 @@ struct MainWindow {
     bool isMenuHidden = false; // not persisted at shutdown
 
     DoubleBuffer* buffer = nullptr;
+    // the document view `buffer` last showed, and whether no page of that frame
+    // was still waiting for its first rendering (for last-view pictures)
+    DocController* bufferCtrl = nullptr;
+    bool bufferComplete = false;
+    // the start page document whose tiles show their last views (the pointer is
+    // over one of them)
+    AutoFreeStr homeHoverPath;
 
     MouseAction mouseAction = MouseAction::None;
     bool dragRightClick = false; // if true, drag was initiated with right mouse click

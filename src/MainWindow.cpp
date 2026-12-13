@@ -282,6 +282,7 @@ void MainWindow::UpdateCanvasSize() {
     // about the change of the canvas size
     delete buffer;
     buffer = new DoubleBuffer(hwndCanvas, canvasRc);
+    bufferCtrl = nullptr;
 
     if (IsDocLoaded()) {
         // the display model needs to know the full size (including scroll bars)

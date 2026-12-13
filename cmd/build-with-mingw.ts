@@ -1160,6 +1160,7 @@ const sumatraFiles: FileGroup[] = [
       "SiporaPasteOpen.*",
       "SiporaPastePaths.*",
       "SiporaHomeThumbnails.*",
+      "SiporaLastView.*",
       "PdfCreator.*",
       "PalmDbReader.*",
     ],

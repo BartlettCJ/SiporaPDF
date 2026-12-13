@@ -34,6 +34,7 @@
 #include "TableOfContents.h"
 #include "Tabs.h"
 #include "Translations.h"
+#include "SiporaLastView.h"
 
 #include "utils/Log.h"
 
@@ -195,11 +196,15 @@ static void MaybeMigrateTab(WindowTab* tab, MainWindow* newWin) {
     WindowTab* newTab = new WindowTab(newWin);
     newTab->SetFilePath(tab->filePath);
     newTab->useStamp = tab->useStamp;
+    newTab->copyId = tab->copyId;
     newWin->currentTabTemp = AddTabToWindow(newWin, newTab);
     newWin->ctrl = nullptr;
     LoadArgs args(tab->filePath, newWin);
     args.forceReuse = true;
     args.noSavePrefs = true;
+    // the view keeps its own place (recorded by RemoveTab) in its new window
+    args.copyId = tab->copyId;
+    args.openAtCopy = true;
     LoadDocument(&args);
     delete tab;
 
@@ -518,6 +523,8 @@ void SaveCurrentWindowTab(MainWindow* win) {
         UpdateTocExpansionState(tab->tocState, win->tocTreeView, tocTree);
     }
     VerifyWindowTab(win, tab);
+    // the picture shown on the start page if the tab is closed in the background
+    RememberTabLastView(tab);
 
     // update the selection history
     win->tabSelectionHistory->Remove(tab);

@@ -40,6 +40,8 @@ interface Field {
   Internal: boolean;
   CName: string;
   LegacyName?: string;
+  // an empty array is not written (FieldInfo::omitEmpty)
+  OmitEmpty?: boolean;
   Expert: boolean;
   DocComment: string;
   Version: string;
@@ -80,6 +82,11 @@ function mkField(name: string, typ: Type, def: any, comment: string): Field {
 
 function mkRenamedField(name: string, legacyName: string, typ: Type, def: any, comment: string): Field {
   return { ...mkField(name, typ, def, comment), CName: toCName(legacyName), LegacyName: legacyName };
+}
+
+function setOmitEmpty(f: Field): Field {
+  f.OmitEmpty = true;
+  return f;
 }
 
 function setExpert(f: Field): Field {
@@ -403,6 +410,29 @@ const favorite: Field[] = [
   setInternal(mkField("MenuId", Int, 0, "id of this favorite in the menu (assigned by AppendFavMenuItems)")),
 ];
 
+const docCopy: Field[] = [
+  mkField(
+    "Id",
+    Int,
+    0,
+    "number of this copy within the document (names its last-view picture); the copy without an entry is 0",
+  ),
+  mkField("DisplayMode", Str, "automatic", "same as FileStates -> DisplayMode"),
+  setStructName(mkCompactStruct("ScrollPos", scrollPos, "same as FileStates -> ScrollPos"), "PointF"),
+  mkField("PageNo", Int, 1, "same as FileStates -> PageNo"),
+  mkField("Zoom", Str, "fit page", "same as FileStates -> Zoom"),
+  mkField("Rotation", Int, 0, "same as FileStates -> Rotation"),
+  mkField("DisplayR2L", Bool, false, "same as FileStates -> DisplayR2L"),
+  setInternal(
+    mkField(
+      "LastUse",
+      { name: "", ctype: "u64" },
+      "0",
+      "use stamp of the view that last recorded this copy (WindowTab::useStamp; 0 for none since startup)",
+    ),
+  ),
+];
+
 const fileSettings: Field[] = [
   mkField("FilePath", Str, null, "path of the document"),
   mkArray("Favorites", favorite, "Values which are persisted for bookmarks/favorites"),
@@ -513,6 +543,18 @@ const fileSettings: Field[] = [
     ),
     "data required to determine which parts of the table of contents have been expanded",
   ),
+  setOmitEmpty(
+    setStructName(
+      mkArray(
+        "Copies",
+        docCopy,
+        "the views of this document that were open in more than one window at once, each with its own " +
+          "place, the most recently read first (whose place is also the one above); written only when " +
+          "there are any",
+      ),
+      "DocCopy",
+    ),
+  ),
   setInternal(
     mkField(
       "Thumbnail",
@@ -526,6 +568,15 @@ const fileSettings: Field[] = [
   ),
   setInternal(mkField("Himl", { name: "", ctype: "HIMAGELIST" }, "NULL", "")),
   setInternal(mkField("IconIdx", Int, -1, "")),
+  setInternal(
+    mkField(
+      "PlaceRecorded",
+      Bool,
+      false,
+      "a place was recorded for this document in this run (also when RememberStatePerDocument is off " +
+        "and the place is not saved)",
+    ),
+  ),
 ];
 
 const tabState: Field[] = [
@@ -540,6 +591,7 @@ const tabState: Field[] = [
   ),
   mkField("ShowToc", Bool, true, "if true, the table of contents was shown when the document was closed"),
   mkCompactArray("TocState", Int, null, "same as FileStates -> TocState"),
+  mkField("CopyId", Int, 0, "which copy of the document (FileStates -> Copies -> Id) this tab shows; -1 for none"),
 ];
 
 const sessionData: Field[] = [
@@ -1080,6 +1132,12 @@ function buildMetaData(struc: Field, built: Record<string, number>): string {
     dataLine.push(cdefault(field, built));
     if (field.LegacyName) {
       dataLine.push(JSON.stringify(field.LegacyName));
+    }
+    if (field.OmitEmpty) {
+      if (!field.LegacyName) {
+        dataLine.push("nullptr");
+      }
+      dataLine.push("true");
     }
     names.push(field.Name);
     if (["Struct", "Prerelease", "Compact", "Array"].includes(field.Type.name)) {

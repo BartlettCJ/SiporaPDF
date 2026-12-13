@@ -237,6 +237,9 @@
     <ClInclude Include="..\src\SiporaHomeThumbnails.h">
       <Filter>src</Filter>
     </ClInclude>
+    <ClInclude Include="..\src\SiporaLastView.h">
+      <Filter>src</Filter>
+    </ClInclude>
     <ClInclude Include="..\src\Notifications.h">
       <Filter>src</Filter>
     </ClInclude>
@@ -573,6 +576,9 @@
       <Filter>src</Filter>
     </ClCompile>
     <ClCompile Include="..\src\SiporaHomeThumbnails.cpp">
+      <Filter>src</Filter>
+    </ClCompile>
+    <ClCompile Include="..\src\SiporaLastView.cpp">
       <Filter>src</Filter>
     </ClCompile>
     <ClCompile Include="..\src\MuPDF_Exports.cpp">

@@ -34,6 +34,7 @@
 #include "AppTools.h"
 #include "DarkModeSubclass.h"
 #include "SiporaHomeThumbnails.h"
+#include "SiporaLastView.h"
 #include "utils/Log.h"
 
 #ifndef ABOUT_USE_LESS_COLORS
@@ -767,6 +768,11 @@ struct ThumbnailLayout {
     Rect rcText;
     FileState* fs = nullptr; // info needed to draw the thumbnail
     StaticLink* sl = nullptr;
+    // the tile's whole area, the copy of the document it shows, and the
+    // last-view picture shown instead of the thumbnail (while hovered)
+    Rect rcTile;
+    int copyId = 0;
+    RenderedBitmap* lastView = nullptr;
 };
 
 struct HomePageLayout {
@@ -917,7 +923,13 @@ void LayoutHomePage(HomePageLayout& l) {
     auto sl = new StaticLink(rcOpenDoc, kLinkOpenFile);
     win->staticLinks.Append(sl);
 
-    int nFiles = fileStates.Size();
+    // one tile per copy of a document
+    Vec<FileState*> tileStates;
+    Vec<int> tileCopies;
+    for (FileState* fs : fileStates) {
+        AppendDocCopyTiles(fs, tileStates, tileCopies);
+    }
+    int nFiles = tileStates.Size();
     for (int row = 0; row < thumbsRows; row++) {
         for (int col = 0; col < thumbsCols; col++) {
             if (row * thumbsCols + col >= nFiles) {
@@ -927,14 +939,17 @@ void LayoutHomePage(HomePageLayout& l) {
             }
             int idx = row * thumbsCols + col;
             ThumbnailLayout& thumb = *l.thumbnails.AppendBlanks(1);
-            FileState* fs = fileStates.at(row * thumbsCols + col);
+            FileState* fs = tileStates.at(idx);
             thumb.fs = fs;
+            thumb.copyId = tileCopies.at(idx);
 
             Rect rcPage(ptOff.x + col * (kThumbnailDx + kThumbsSpaceBetweenX),
                         ptOff.y + row * (kThumbnailDy + kThumbsSpaceBetweenY), kThumbnailDx, kThumbnailDy);
             if (isRtl) {
                 rcPage.x = rc.dx - rcPage.x - rcPage.dx;
             }
+            Rect rcTile = rcPage;
+            thumb.rcTile = rcTile;
             RenderedBitmap* thumbImg = gGlobalPrefs->saveThumbnails ? LoadThumbnail(fs) : nullptr;
             if (thumbImg) {
                 Size szThumb = thumbImg->GetSize();
@@ -944,15 +959,26 @@ void LayoutHomePage(HomePageLayout& l) {
                 }
                 thumb.szThumb = szThumb;
             }
+            // the area under the pointer does not change with the picture shown
+            Rect rcArea = rcTile.Union(rcPage);
+            // all the tiles of the document under the pointer show their last views
+            const char* hover = win->homeHoverPath.Get();
+            if (hover && str::EqI(hover, fs->filePath)) {
+                thumb.lastView = GetLastViewPicture(fs, thumb.copyId);
+            }
+            if (thumb.lastView) {
+                rcPage = FitLastViewInTile(rcTile, thumb.lastView->GetSize());
+            }
             thumb.rcPage = rcPage;
             int iconSpace = DpiScale(hdc, 20);
-            Rect rcText(rcPage.x + iconSpace, rcPage.y + rcPage.dy + 3, rcPage.dx - iconSpace, iconSpace);
+            Rect rcText(rcTile.x + iconSpace, rcTile.y + rcTile.dy + 3, rcTile.dx - iconSpace, iconSpace);
             if (isRtl) {
                 rcText.x -= iconSpace;
             }
             thumb.rcText = rcText;
             char* path = fs->filePath;
-            thumb.sl = new StaticLink(rcText.Union(rcPage), path, path);
+            thumb.sl = new StaticLink(rcText.Union(rcArea), path, path);
+            thumb.sl->copyId = thumb.copyId;
             win->staticLinks.Append(thumb.sl);
         }
     }
@@ -1015,7 +1041,10 @@ static void DrawHomePageLayout(const HomePageLayout& l) {
 
         GetFileStateIcon(fs);
         RenderedBitmap* thumbImg = gGlobalPrefs->saveThumbnails ? LoadThumbnail(fs) : nullptr;
-        if (!thumbImg) {
+        if (thumb.lastView) {
+            DrawLastViewTile(hdc, page, thumb.lastView);
+            RoundRect(hdc, page.x, page.y, page.x + page.dx, page.y + page.dy, 10, 10);
+        } else if (!thumbImg) {
             // no picture: a plain tile with the file type's icon instead of an empty frame
             DrawFileTypeTile(hdc, page, fs->iconIdx);
         } else {
@@ -1042,7 +1071,8 @@ static void DrawHomePageLayout(const HomePageLayout& l) {
         UINT fmt = DT_SINGLELINE | DT_END_ELLIPSIS | DT_NOPREFIX | (isRtl ? DT_RIGHT : DT_LEFT);
         HdcDrawText(hdc, fileName, rect, fmt, fontText);
 
-        int x = isRtl ? page.x + page.dx - DpiScale(hdc, 16) : page.x;
+        const Rect& tile = thumb.rcTile;
+        int x = isRtl ? tile.x + tile.dx - DpiScale(hdc, 16) : tile.x;
         ImageList_Draw(fs->himl, fs->iconIdx, hdc, x, rect.y, ILD_TRANSPARENT);
     }
 

@@ -52,10 +52,15 @@ To turn off the search and translate commands, or to limit which kinds of link o
   [Command Palette](Command-Palette.md) clears the list.
 - **Start-page thumbnails.** For the documents listed on the start page, SiporaPDF saves a small picture of the
   first page as a PNG file in the `sumatrapdfcache` folder inside the settings folder, so that the start page can show
-  it. Untick **Save thumbnails** at the top of the start page, or in **Settings > Options...**, to stop saving and
-  showing them (`SaveThumbnails = false` in the [advanced settings](Advanced-options-settings.md)). **Clear
-  thumbnails** on the start page deletes the saved pictures, and so does turning off **Remember opened files** in
-  Options. A password-protected document gets a thumbnail only if SiporaPDF remembers its password.
+  it. When a document closes, it also saves a picture of what was on screen at that moment, which the start page
+  shows when you point at the document: this one shows the page or pages you were reading, at your zoom and scroll
+  position, so it reveals more of what you read than the first page does. A document open in several windows at
+  once gets one such picture per window. Untick **Save thumbnails** at the top of the start page, or in
+  **Settings > Options...**, to stop saving and showing both kinds (`SaveThumbnails = false` in the
+  [advanced settings](Advanced-options-settings.md)). **Clear thumbnails** on the start page deletes the saved
+  pictures, and so does turning off **Remember opened files** in Options; **Remove From History** deletes a
+  document's pictures with its entry. A password-protected document gets pictures only if SiporaPDF remembers its
+  password.
 - **Windows recent items.** Like many Windows programs, SiporaPDF adds the documents you open to Windows' own list of
   recent items.
 - **The manual.** When you open Help, the manual is unpacked into a `manual-` folder in the settings folder.

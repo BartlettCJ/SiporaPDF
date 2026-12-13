@@ -9,7 +9,10 @@
 #include "SiporaKf8Index.h"
 #include "SiporaCacheSwitch.h"
 #include "SiporaPastePaths.h"
+#include "utils/SettingsUtil.h"
+#define INCLUDE_SETTINGSSTRUCTS_METADATA
 #include "Settings.h"
+#include "SiporaDocCopies.h"
 #include "DisplayMode.h"
 #include "SiporaPresentationLayout.h"
 #include "SiporaSidebarWidth.h"
@@ -884,6 +887,152 @@ static void TestSidebarWidth() {
     utassert(SidebarDxForScaleChange(300, uhd, 0) == 300);
 }
 
+static DocCopy* AddTestDocCopy(FileState* fs, int id, int pageNo, u64 lastUse) {
+    DocCopy* c = (DocCopy*)DeserializeStruct(&gDocCopyInfo, nullptr);
+    c->id = id;
+    c->pageNo = pageNo;
+    c->lastUse = lastUse;
+    fs->copies->Append(c);
+    return c;
+}
+
+static void TestDocCopies() {
+    FileState* fs = (FileState*)DeserializeStruct(&gFileStateInfo, nullptr);
+    utassert(fs->copies && fs->copies->Size() == 0);
+
+    // without entries: one copy, id 0
+    utassert(DocCopyCount(fs) == 1);
+    utassert(DocCopyIdAt(fs, 0) == 0);
+    utassert(HasDocCopy(fs, 0) && !HasDocCopy(fs, 1));
+    utassert(NewDocCopyId(fs) == 1);
+    Vec<int> none;
+    Vec<int> taken0;
+    taken0.Append(0);
+    utassert(ChooseDocCopyLink(fs, kDocCopyAuto, none) == 0);
+    utassert(ChooseDocCopyLink(fs, 0, none) == 0);
+    // a copy that no longer exists: the most recently read one
+    utassert(ChooseDocCopyLink(fs, 3, none) == 0);
+    // a copy another view shows is not shared
+    utassert(ChooseDocCopyLink(fs, kDocCopyAuto, taken0) == kDocCopyNone);
+    utassert(ChooseDocCopyLink(fs, kDocCopyNone, none) == kDocCopyNone);
+    utassert(DocCopyToDrop(fs, 1) == -1);
+    utassert(InvalidDocCopyIdx(fs) == -1);
+
+    // with entries, the most recently read first
+    AddTestDocCopy(fs, 2, 5, 30);
+    AddTestDocCopy(fs, 0, 3, 20);
+    utassert(DocCopyCount(fs) == 2);
+    utassert(DocCopyIdAt(fs, 0) == 2 && DocCopyIdAt(fs, 1) == 0);
+    utassert(HasDocCopy(fs, 0) && HasDocCopy(fs, 2) && !HasDocCopy(fs, 1));
+    utassert(FindDocCopy(fs, 2)->pageNo == 5 && !FindDocCopy(fs, 1));
+    utassert(NewDocCopyId(fs) == 3);
+    Vec<int> taken2;
+    taken2.Append(2);
+    utassert(ChooseDocCopyLink(fs, 0, none) == 0);
+    utassert(ChooseDocCopyLink(fs, kDocCopyAuto, none) == 2);
+    utassert(ChooseDocCopyLink(fs, 1, none) == 2);
+    utassert(ChooseDocCopyLink(fs, 2, taken2) == kDocCopyNone);
+    utassert(ChooseDocCopyLink(fs, kDocCopyAuto, taken2) == kDocCopyNone);
+    utassert(ChooseDocCopyLink(fs, 0, taken2) == 0);
+
+    // order by the last use of the views that recorded the copies
+    AddTestDocCopy(fs, 3, 7, 40);
+    OrderDocCopyByUse(fs, 3, false);
+    utassert(DocCopyIdAt(fs, 0) == 3 && DocCopyIdAt(fs, 1) == 2 && DocCopyIdAt(fs, 2) == 0);
+    // not recorded by a view used since startup: keeps its place
+    AddTestDocCopy(fs, 4, 2, 0);
+    OrderDocCopyByUse(fs, 4, false);
+    utassert(DocCopyIdAt(fs, 3) == 4);
+    // the view that wrote the FileState's place goes first
+    OrderDocCopyByUse(fs, 0, true);
+    utassert(DocCopyIdAt(fs, 0) == 0 && DocCopyIdAt(fs, 1) == 3 && DocCopyIdAt(fs, 2) == 2);
+    OrderDocCopyByUse(fs, 9, true);
+    utassert(DocCopyCount(fs) == 4 && InvalidDocCopyIdx(fs) == -1);
+
+    // at the limit the least recently read copy is dropped, unless the view is older
+    utassert(DocCopyToDrop(fs, 1) == 3);
+    FindDocCopy(fs, 4)->lastUse = 50;
+    utassert(DocCopyToDrop(fs, 45) == kNoDocCopyToDrop);
+    utassert(DocCopyToDrop(fs, 60) == 3);
+
+    // entries a settings file should not have held
+    AddTestDocCopy(fs, 7, 1, 0);
+    utassert(InvalidDocCopyIdx(fs) == 4);
+    FreeStruct(&gDocCopyInfo, fs->copies->Pop());
+    FindDocCopy(fs, 2)->id = 3;
+    utassert(InvalidDocCopyIdx(fs) == 2);
+    FindDocCopy(fs, 0)->id = -1;
+    utassert(InvalidDocCopyIdx(fs) == 0);
+
+    // places
+    str::ReplaceWithCopy(&fs->zoom, "120");
+    str::ReplaceWithCopy(&fs->displayMode, "book view");
+    fs->pageNo = 12;
+    fs->scrollPos = PointF(10, 20);
+    fs->rotation = 90;
+    fs->displayR2L = true;
+    DocCopy* c = fs->copies->at(1);
+    CopyPlaceToDocCopy(fs, c);
+    utassert(str::Eq(c->zoom, "120") && str::Eq(c->displayMode, "book view") && c->pageNo == 12);
+    utassert(c->scrollPos.x == 10 && c->scrollPos.y == 20 && c->rotation == 90 && c->displayR2L);
+    str::ReplaceWithCopy(&c->zoom, "fit width");
+    c->pageNo = 2;
+    c->rotation = 0;
+    c->displayR2L = false;
+    CopyPlaceFromDocCopy(c, fs);
+    utassert(str::Eq(fs->zoom, "fit width") && fs->pageNo == 2 && fs->rotation == 0 && !fs->displayR2L);
+    FreeStruct(&gFileStateInfo, fs);
+}
+
+static void TestDocCopySettings() {
+    // a settings entry without copies (as older versions write it)
+    const char* before = "FilePath = a.pdf\nPageNo = 4\nZoom = fit page\n";
+    FileState* fs = (FileState*)DeserializeStruct(&gFileStateInfo, before);
+    utassert(fs->copies && fs->copies->Size() == 0 && fs->pageNo == 4);
+    {
+        // one copy writes no Copies
+        AutoFree s((char*)SerializeStruct(&gFileStateInfo, fs).data());
+        utassert(!str::Find(s, "Copies"));
+    }
+    DocCopy* c = AddTestDocCopy(fs, 1, 9, 77);
+    str::ReplaceWithCopy(&c->zoom, "125");
+    str::ReplaceWithCopy(&c->displayMode, "continuous");
+    c->scrollPos = PointF(-1, 33.5f);
+    c->rotation = 270;
+    c->displayR2L = true;
+    AddTestDocCopy(fs, 0, 4, 0);
+    AutoFree s((char*)SerializeStruct(&gFileStateInfo, fs).data());
+    utassert(str::Find(s, "Copies ["));
+    FreeStruct(&gFileStateInfo, fs);
+
+    fs = (FileState*)DeserializeStruct(&gFileStateInfo, s);
+    utassert(fs->copies->Size() == 2 && fs->pageNo == 4);
+    c = fs->copies->at(0);
+    utassert(c->id == 1 && c->pageNo == 9 && str::Eq(c->zoom, "125") && str::Eq(c->displayMode, "continuous"));
+    utassert(c->scrollPos.x == -1 && c->scrollPos.y == 33.5f && c->rotation == 270 && c->displayR2L);
+    // the use stamp is not saved
+    utassert(c->lastUse == 0);
+    c = fs->copies->at(1);
+    utassert(c->id == 0 && c->pageNo == 4 && !c->displayR2L);
+    {
+        // the same text again
+        AutoFree s2((char*)SerializeStruct(&gFileStateInfo, fs).data());
+        utassert(str::Eq(s, s2));
+    }
+    FreeStruct(&gFileStateInfo, fs);
+
+    // a session tab's copy
+    TabState* ts = (TabState*)DeserializeStruct(&gTabStateInfo, "FilePath = a.pdf\nPageNo = 2\n");
+    utassert(ts->copyId == 0);
+    ts->copyId = 3;
+    AutoFree t((char*)SerializeStruct(&gTabStateInfo, ts).data());
+    utassert(str::Find(t, "CopyId = 3"));
+    FreeStruct(&gTabStateInfo, ts);
+    ts = (TabState*)DeserializeStruct(&gTabStateInfo, t);
+    utassert(ts->copyId == 3 && ts->pageNo == 2);
+    FreeStruct(&gTabStateInfo, ts);
+}
+
 int main(int, char**) {
     printf("Running unit tests\n");
 
@@ -918,6 +1067,8 @@ int main(int, char**) {
     TestPresentationDisplayMode();
     TestSidebarWidth();
     TestFileStateWriters();
+    TestDocCopies();
+    TestDocCopySettings();
 
     int res = utassert_print_results();
     DestroyTempAllocator();

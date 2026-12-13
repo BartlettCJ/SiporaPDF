@@ -44,6 +44,8 @@
 #include "EditAnnotations.h"
 #include "Accelerators.h"
 #include "Menu.h"
+#include "SiporaDocCopies.h"
+#include "SiporaLastView.h"
 
 #include "utils/Log.h"
 
@@ -865,6 +867,10 @@ static MenuDef menuDefContextStart[] = {
     {
         _TRN("&Open Document"),
         CmdOpenSelectedDocument,
+    },
+    {
+        _TRN("Reopen previous &location"),
+        CmdSiporaReopenPreviousLocation,
     },
     {
         _TRN("Show in folder"),
@@ -1704,7 +1710,8 @@ void OnAboutContextMenu(MainWindow* win, int x, int y) {
         return;
     }
 
-    char* path = GetStaticLinkAtTemp(win->staticLinks, x, y, nullptr);
+    StaticLink* link = nullptr;
+    char* path = GetStaticLinkAtTemp(win->staticLinks, x, y, &link);
     if (!path || *path == '<' || str::StartsWith(path, "http://") || str::StartsWith(path, "https://")) {
         return;
     }
@@ -1713,9 +1720,12 @@ void OnAboutContextMenu(MainWindow* win, int x, int y) {
     if (!fs) {
         return;
     }
+    // the copy of the document the tile shows
+    int copyId = (link && link->copyId >= 0) ? link->copyId : DocCopyIdAt(fs, 0);
 
     HMENU popup = BuildMenuFromDef(menuDefContextStart, CreatePopupMenu(), nullptr);
     MenuSetChecked(popup, CmdPinSelectedDocument, fs->isPinned);
+    MenuSetEnabled(popup, CmdSiporaReopenPreviousLocation, DocCopyHasPlace(fs, copyId));
     POINT pt = {x, y};
     MapWindowPoints(win->hwndCanvas, HWND_DESKTOP, &pt, 1);
     MarkMenuOwnerDraw(popup, win->hwndFrame);
@@ -1724,9 +1734,12 @@ void OnAboutContextMenu(MainWindow* win, int x, int y) {
     DestroyMenu(popup);
 
     if (CmdOpenSelectedDocument == cmd) {
-        LoadArgs args(path, win);
-        args.activateExisting = !IsCtrlPressed();
-        LoadDocument(&args);
+        OpenDocumentTile(win, path, copyId, false, IsCtrlPressed(), false);
+        return;
+    }
+
+    if (CmdSiporaReopenPreviousLocation == cmd) {
+        OpenDocumentTile(win, path, copyId, true, IsCtrlPressed(), false);
         return;
     }
 
@@ -1742,6 +1755,15 @@ void OnAboutContextMenu(MainWindow* win, int x, int y) {
         return;
     }
 
+    if (CmdForgetSelectedDocument == cmd && DocCopyTileCount(fs) > 1) {
+        // removes only the copy the tile shows
+        RemoveDocCopy(fs, copyId);
+        SaveSettings();
+        win->DeleteToolTip();
+        win->RedrawAll(true);
+        return;
+    }
+
     if (CmdForgetSelectedDocument == cmd) {
         TempStr filePath = str::DupTemp(fs->filePath);
         if (!fs->favorites->IsEmpty()) {
@@ -1752,6 +1774,7 @@ void OnAboutContextMenu(MainWindow* win, int x, int y) {
             DeleteFileState(fs);
         }
         DeleteThumbnailForFile(filePath);
+        DeleteLastViewPictures(filePath);
         SaveSettings();
         win->DeleteToolTip();
         win->RedrawAll(true);

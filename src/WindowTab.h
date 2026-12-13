@@ -3,6 +3,7 @@
 
 struct SelectionOnPage;
 struct WatchedFile;
+struct RenderedBitmap;
 struct EditAnnotationsWindow;
 struct MainWindow;
 
@@ -59,6 +60,12 @@ struct WindowTab {
     // process-wide counter; decides which view of a document open in several
     // views saves its place in the document's FileState
     u64 useStamp = 0;
+
+    // the copy of the document this view shows (see SiporaDocCopies.h)
+    int copyId = 0;
+    // what the view showed when it last stopped being the current tab, kept for
+    // its last-view picture
+    RenderedBitmap* lastView = nullptr;
 
     WindowTab(MainWindow* win);
     ~WindowTab();

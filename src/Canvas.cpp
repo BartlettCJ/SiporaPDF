@@ -1238,7 +1238,7 @@ struct UltraFrameTrace {
 };
 
 static bool DrawDocument(MainWindow* win, HDC hdc, RECT* rcArea, Vec<UltraPaintReceipt>& receipts,
-                         UltraFrameTrace* trace) {
+                         UltraFrameTrace* trace, bool* complete) {
     ReportIf(!win->AsFixed());
     if (!win->AsFixed()) {
         return false;
@@ -1354,6 +1354,10 @@ static bool DrawDocument(MainWindow* win, HDC hdc, RECT* rcArea, Vec<UltraPaintR
         bool exact = false;
         int renderDelay = gRenderCache->Paint(hdc, bounds, dm, pageNo, pageInfo, &renderOutOfDateCue,
                                               trace ? &exact : nullptr);
+        if (renderDelay != 0 && renderDelay != RENDER_DELAY_FAILED) {
+            // a page in view has no rendering yet
+            *complete = false;
+        }
         const Rect covered = bounds.Intersect(dirty);
         if (trace) {
             ++trace->visible;
@@ -1482,8 +1486,11 @@ static void OnPaintDocument(MainWindow* win) {
         default: {
             Vec<UltraPaintReceipt> receipts;
             const u64 epoch = dm && dm->ultraProof ? dm->ultraProof->epoch() : 0;
+            bool complete = true;
             bool shouldPaint = DrawDocument(win, win->buffer->GetDC(), &ps.rcPaint, receipts,
-                                            (trace || initialView) ? &frame : nullptr);
+                                            (trace || initialView) ? &frame : nullptr, &complete);
+            win->bufferCtrl = win->ctrl;
+            win->bufferComplete = complete;
             if (!gNoFlickerRender || shouldPaint || ExtendedCacheEnabled() || gGlobalPrefs->ultraMissedPageWarning) {
                 const u64 beforeFlush = trace ? UltraNowUs() : 0;
                 flushed = win->buffer->Flush(hdc);

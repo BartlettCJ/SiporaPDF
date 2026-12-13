@@ -247,6 +247,49 @@
   when a tab moves to a new window. `SessionData` is unchanged.
 - `src/tools/test_util.cpp` tests the last-writer rule.
 
+## Start page: last-view pictures, copies and Reopen previous location
+
+- `src/SiporaLastView.cpp` and `src/SiporaLastView.h` (new) keep a picture of each view as it was last drawn and save
+  it as `<thumbnail name>-v<copy>.png` beside the thumbnails, only while thumbnails are saved. The picture is a scaled
+  copy of the canvas back buffer, taken only when that buffer holds the finished drawing of the view's document, so
+  closing renders nothing; without one the previous picture stays. They also keep a document's copies (below), open
+  a start-page tile at its copy's place, and delete pictures with their thumbnails or history entries.
+- `src/MainWindow.h`/`.cpp` and `src/Canvas.cpp`: `DrawDocument` reports whether the drawing is complete, and the
+  window records which document its back buffer shows (`bufferCtrl`, `bufferComplete`), reset when the canvas is
+  resized, shows the start page or loses its document.
+- `src/WindowTab.h`/`.cpp`: a tab holds its picture (`lastView`) until it closes, and the copy it shows (`copyId`).
+  `src/Tabs.cpp` takes the picture when the tab goes to the background, and a tab moved to a new window keeps its
+  copy and place. `src/SumatraPDF.cpp` takes and saves it when a tab or window closes, on exit and when a document
+  replaces another in the same tab.
+- Copies: `src/SiporaDocCopies.h` (new, header only, listed in `premake5.files.lua`) holds the pure bookkeeping.
+  `cmd/gen-settings.ts` and `src/Settings.h` add `FileStates -> Copies` (an array of `DocCopy`: id and place, the
+  most recently read first, at most 4) and `SessionData -> TabStates -> CopyId`, plus the in-memory
+  `FileState::placeRecorded` and `DocCopy::lastUse`. `src/GlobalPrefs.cpp`/`.h` add `NewDocCopy`/`DeleteDocCopy`.
+  `src/utils/SettingsUtil.cpp`/`.h` add `FieldInfo::omitEmpty`, so an empty `Copies` is not written and a document
+  with one view is saved exactly as before. Regenerating `Settings.h` from `gen-settings.ts` would number the two
+  `PointF` metadata tables the other way round; the result is equivalent.
+- `src/SumatraPDF.cpp`: `UpdateTabFileDisplayStateForTab` records a view's place in its copy when the document has
+  copies or is open in another view, and marks the place as recorded. `ReplaceDocumentInCurrentTab` opens at a
+  copy's place when asked, or at the remembered place for Reopen previous location even when
+  `RememberStatePerDocument` is off or `UseDefaultState` is set. `LoadDocumentFinish` links the new tab to a copy and
+  records the place of a document replaced in a reused tab. `CloseWindow` records the places of all its tabs, also
+  when closing without saving the settings. `src/SumatraPDF.h` adds the load arguments. `src/SumatraStartup.cpp` and
+  `src/AppSettings.cpp` keep each session tab's copy; `RememberSessionState` takes a not yet loaded tab's state from
+  that tab rather than from the first matching one. `LoadSettings` drops invalid `Copies` entries.
+- `src/HomePage.cpp` lays out one tile per copy and, for the document under the pointer, draws its pictures in place
+  of the thumbnails; `src/SiporaHomeThumbnails.cpp`/`.h` fit and draw them. `src/CanvasAboutUI.cpp` tracks the
+  pointer (`WM_MOUSEMOVE`, `WM_MOUSELEAVE`) and opens a tile's copy on click. `src/MainWindow.h` adds the
+  tile's copy to `StaticLink` and the hovered document to the window.
+- `src/Menu.cpp` adds "Reopen previous location" to the tile menu (`CmdSiporaReopenPreviousLocation` in
+  `src/Commands.h`), greyed out without a known place, and makes "Remove From History" on one of several copies
+  remove only that copy.
+- `premake5.files.lua`, `cmd/build-with-mingw.ts` and the `vs2022` and `vs2026` project and filter files for
+  `SumatraPDF` and `SumatraPDF-dll` include the new files. `src/tools/test_util.cpp` tests the copy bookkeeping and
+  the settings round trip.
+- `translations/translations-good.txt` and `translations/translations.txt` add the menu item in all 72 languages.
+  `CHANGELOG.md`, `docs/md/Privacy.md`, `docs/md/How-we-store-settings.md`,
+  `docs/md/Advanced-options-settings.md` and `docs/manual.dat` describe the pictures, copies and settings.
+
 ## Shared security and stability fixes
 
 - `src/AppTools.cpp`, `src/PdfSync.cpp` and `src/SearchAndDDE.cpp` validate inverse-search paths and preserve editor template quoting.

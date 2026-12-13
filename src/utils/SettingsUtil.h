@@ -50,6 +50,8 @@ struct FieldInfo {
     intptr_t value = 0;
     // Previous name of a scalar setting, accepted only when reading.
     const char* legacyName = nullptr;
+    // For an Array: not written at all while it is empty.
+    bool omitEmpty = false;
 };
 
 struct StructInfo {

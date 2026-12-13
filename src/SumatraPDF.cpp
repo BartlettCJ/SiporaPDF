@@ -95,6 +95,8 @@
 #include "SiporaPasteOpen.h"
 #include "SiporaSidebarWidth.h"
 #include "SiporaReadingState.h"
+#include "SiporaDocCopies.h"
+#include "SiporaLastView.h"
 
 #include "utils/Log.h"
 
@@ -179,6 +181,9 @@ void LoadArgs::SetFilePath(const char* path) {
 LoadArgs* LoadArgs::Clone() {
     LoadArgs* res = new LoadArgs(fileName, win);
     res->tabState = this->tabState;
+    res->copyId = copyId;
+    res->openAtCopy = openAtCopy;
+    res->atRememberedPlace = atRememberedPlace;
     return res;
 }
 
@@ -678,13 +683,19 @@ void UpdateTabFileDisplayStateForTab(WindowTab* tab) {
     }
     // a document open in several views keeps the place of the one used most recently;
     // views not used since startup leave the place it was saved with
-    if (tab->useStamp == 0 && IsOpenInAnotherView(tab)) {
-        return;
+    bool writesFileState = !(tab->useStamp == 0 && IsOpenInAnotherView(tab));
+    if (writesFileState) {
+        writesFileState = gFileStateWriters.Claim(fs->filePath, tab->useStamp);
     }
-    if (!gFileStateWriters.Claim(fs->filePath, tab->useStamp)) {
+    // each view of a document open in several views also keeps its own place
+    if (str::EqI(fs->filePath, fp)) {
+        RecordTabInDocCopies(tab, fs, writesFileState);
+    }
+    if (!writesFileState) {
         return;
     }
     tab->ctrl->GetDisplayState(fs);
+    fs->placeRecorded = true;
     UpdateDisplayStateWindowRect(win, fs, false);
     UpdateSidebarDisplayState(tab, fs);
 }
@@ -1276,8 +1287,9 @@ static void ReplaceDocumentInCurrentTab(LoadArgs* args, DocController* ctrl, Fil
     ReportIf(!tab);
 
     // Never load settings from a preexisting state if the user doesn't wish to
-    // (unless we're just refreshing the document, i.e. only if state && !state->useDefaultState)
-    if (!fs && gGlobalPrefs->rememberStatePerDocument) {
+    // (unless we're just refreshing the document, i.e. only if state && !state->useDefaultState,
+    // or asked to open at the remembered place)
+    if (!fs && (gGlobalPrefs->rememberStatePerDocument || args->atRememberedPlace)) {
         const char* fn = args->FilePath();
         fs = gFileHistory.FindByPath(fn);
         if (fs) {
@@ -1287,9 +1299,11 @@ static void ReplaceDocumentInCurrentTab(LoadArgs* args, DocController* ctrl, Fil
             EnsureAreaVisibility(fs->windowPos);
         }
     }
-    if (fs && fs->useDefaultState) {
+    if (fs && fs->useDefaultState && !args->atRememberedPlace) {
         fs = nullptr;
     }
+    // a copy of the document opens at the copy's own place
+    const DocCopy* copy = (fs && args->openAtCopy) ? FindDocCopy(fs, args->copyId) : nullptr;
 
     DisplayMode displayMode = gGlobalPrefs->defaultDisplayModeEnum;
     float zoomVirtual = gGlobalPrefs->defaultZoomFloat;
@@ -1304,8 +1318,8 @@ static void ReplaceDocumentInCurrentTab(LoadArgs* args, DocController* ctrl, Fil
     }
 
     if (fs) {
-        ss.page = fs->pageNo;
-        displayMode = DisplayModeFromString(fs->displayMode, DisplayMode::Automatic);
+        ss.page = copy ? copy->pageNo : fs->pageNo;
+        displayMode = DisplayModeFromString(copy ? copy->displayMode : fs->displayMode, DisplayMode::Automatic);
         showAsFullScreen = WIN_STATE_FULLSCREEN == fs->windowState;
         if (fs->windowState == WIN_STATE_NORMAL) {
             showType = SW_NORMAL;
@@ -1356,7 +1370,8 @@ static void ReplaceDocumentInCurrentTab(LoadArgs* args, DocController* ctrl, Fil
             dm->SetInitialViewSettings(displayMode, ss.page, win->GetViewPortSize(), dpi);
             // TODO: also expose Manga Mode for image folders?
             if (tab->GetEngineType() == kindEngineComicBooks || tab->GetEngineType() == kindEngineImageDir) {
-                dm->SetDisplayR2L(fs ? fs->displayR2L : gGlobalPrefs->comicBookUI.cbxMangaMode);
+                bool r2l = copy ? copy->displayR2L : fs ? fs->displayR2L : gGlobalPrefs->comicBookUI.cbxMangaMode;
+                dm->SetDisplayR2L(r2l);
             }
             if (prevCtrl && prevCtrl->AsFixed() && str::Eq(win->ctrl->GetFilePath(), prevCtrl->GetFilePath())) {
                 gRenderCache->KeepForDisplayModel(prevCtrl->AsFixed(), dm);
@@ -1377,23 +1392,25 @@ static void ReplaceDocumentInCurrentTab(LoadArgs* args, DocController* ctrl, Fil
         }
     } else {
         fs = nullptr;
+        copy = nullptr;
     }
     delete prevCtrl;
 
     if (fs) {
         ReportIf(!win->IsDocLoaded());
-        zoomVirtual = ZoomFromString(fs->zoom, kZoomFitPage);
+        zoomVirtual = ZoomFromString(copy ? copy->zoom : fs->zoom, kZoomFitPage);
         if (win->ctrl->ValidPageNo(ss.page)) {
             if (kZoomFitContent != zoomVirtual) {
-                ss.x = fs->scrollPos.x;
-                ss.y = fs->scrollPos.y;
+                PointF scrollPos = copy ? copy->scrollPos : fs->scrollPos;
+                ss.x = scrollPos.x;
+                ss.y = scrollPos.y;
             }
             // else let win->AsFixed()->Relayout() scroll to fit the page (again)
         } else if (win->ctrl->PageCount() > 0) {
             ss.page = limitValue(ss.page, 1, win->ctrl->PageCount());
         }
         // else let win->ctrl->GoToPage(ss.page, false) verify the page number
-        rotation = fs->rotation;
+        rotation = copy ? copy->rotation : fs->rotation;
         tab->tocState = *fs->tocState;
     }
 
@@ -1977,11 +1994,13 @@ MainWindow* LoadDocumentFinish(LoadArgs* args) {
 
     bool openNewTab = gGlobalPrefs->useTabs && !args->forceReuse;
     ReportIf(openNewTab && args->forceReuse);
+    bool sameDocInTab = false;
 
     if (win->IsCurrentTabAbout()) {
         // TODO: probably need to do it when switching tabs
         // invalidate the links on the Frequently Read page
         DeleteVecMembers(win->staticLinks);
+        win->homeHoverPath.Set(nullptr);
         Rect rc = {};
         // TODO: a hack, need a way to clear tooltips
         win->infotip->Delete();
@@ -1991,6 +2010,11 @@ MainWindow* LoadDocumentFinish(LoadArgs* args) {
     } else {
         if (openNewTab) {
             SaveCurrentWindowTab(args->win);
+        } else if (args->forceReuse) {
+            // the document is replaced in its tab: keep its place and picture
+            WindowTab* prevTab = win->CurrentTab();
+            RememberTabLastView(prevTab);
+            SaveClosingView(prevTab);
         }
         CloseDocumentInCurrentTab(win, true, args->forceReuse);
     }
@@ -2007,6 +2031,8 @@ MainWindow* LoadDocumentFinish(LoadArgs* args) {
 
         // logf("LoadDocument: !forceReuse, created win->CurrentTab() at 0x%p\n", win->CurrentTab());
     } else {
+        // the same document loaded again into its tab keeps the tab's copy
+        sameDocInTab = str::EqI(win->CurrentTab()->filePath, fullPath);
         win->CurrentTab()->SetFilePath(fullPath);
 #if 0
         auto path = ToUtf8Temp(fullPath);
@@ -2071,6 +2097,13 @@ MainWindow* LoadDocumentFinish(LoadArgs* args) {
     if (gGlobalPrefs->rememberOpenedFiles) {
         ReportIf(!str::Eq(fullPath, path));
         FileState* ds = gFileHistory.MarkFileLoaded(fullPath);
+        int wantedCopy = args->copyId;
+        if (wantedCopy == kDocCopyAuto && args->tabState) {
+            wantedCopy = args->tabState->copyId;
+        }
+        if (!(sameDocInTab && wantedCopy == kDocCopyAuto)) {
+            LinkTabToDocCopy(currTab, ds, wantedCopy);
+        }
         if (!lazyLoad && gGlobalPrefs->showStartPage) {
             CreateThumbnailForFile(win, ds);
         }
@@ -2589,6 +2622,7 @@ static void CloseDocumentInCurrentTab(MainWindow* win, bool keepUIEnabled, bool 
         win->uiaProvider->OnDocumentUnload();
     }
     win->ctrl = nullptr;
+    win->bufferCtrl = nullptr;
     WindowTab* currentTab = win->CurrentTab();
     if (currentTab) {
         currentTab->selectedAnnotation = nullptr;
@@ -2978,6 +3012,8 @@ void CloseTab(WindowTab* tab, bool quitIfLast) {
         }
     } else {
         ReportIf(gPluginMode && !gWindows.Contains(win));
+        RememberTabLastView(tab);
+        SaveClosingView(tab);
         RemoveTab(tab);
         // RemoveTab -> LoadModelIntoTab can pump messages, potentially destroying win
         // and its cbHandler. Since tab was already removed from win's tab list,
@@ -3083,6 +3119,8 @@ void CloseWindow(MainWindow* win, bool quitIfLast, bool forceClose) {
 
     AbortFinding(win, true);
     AbortPrinting(win);
+    // what is on screen now, before leaving presentation mode changes it
+    RememberTabLastView(win->CurrentTab());
 
     for (auto& tab : win->Tabs()) {
         if (tab->AsFixed()) {
@@ -3147,6 +3185,10 @@ void CloseWindow(MainWindow* win, bool quitIfLast, bool forceClose) {
     // return with win already freed.
     if (lastWindow) {
         SaveSettings();
+    }
+    for (WindowTab* tab : win->Tabs()) {
+        // also when the save above was skipped
+        SaveClosingView(tab);
     }
     // hide the window before tearing down (closing seems slightly faster that way)
     if (!lastWindow || quitIfLast) {
@@ -4186,6 +4228,7 @@ static void ShowOptionsDialog(HWND hwnd) {
     if (!gGlobalPrefs->rememberOpenedFiles) {
         gFileHistory.Clear(true);
         DeleteThumbnailCacheDirectory();
+        ForgetLastViewPictures();
     }
     UpdateDocumentColors();
 
@@ -5394,6 +5437,8 @@ void ClearHistory(MainWindow* win) {
         nFiles = gFileHistory.states->Size();
     }
     gFileHistory.Clear(false);
+    // their files go with the thumbnail folder
+    ForgetLastViewPictures();
 
     /*
     Vec<FileState*>* files = gGlobalPrefs->fileStates;

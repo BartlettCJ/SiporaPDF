@@ -18,6 +18,7 @@
 #include "Theme.h"
 #include "Translations.h"
 #include "SiporaHomeThumbnails.h"
+#include "SiporaLastView.h"
 
 // the corner radius of thumbnails on the start page
 constexpr int kTileCornerRadius = 10;
@@ -163,6 +164,37 @@ void DrawFileTypeTile(HDC hdc, const Rect& tile, int iconIdx) {
     list->Release();
 }
 
+Rect FitLastViewInTile(const Rect& tile, Size pic) {
+    if (pic.IsEmpty()) {
+        return tile;
+    }
+    float scale = std::min((float)tile.dx / (float)pic.dx, (float)tile.dy / (float)pic.dy);
+    int dx = std::max(1, (int)(pic.dx * scale + 0.5f));
+    int dy = std::max(1, (int)(pic.dy * scale + 0.5f));
+    return Rect(tile.x + (tile.dx - dx) / 2, tile.y + tile.dy - dy, dx, dy);
+}
+
+void DrawLastViewTile(HDC hdc, const Rect& rc, RenderedBitmap* pic) {
+    HDC dc = CreateCompatibleDC(hdc);
+    if (!dc) {
+        return;
+    }
+    Size sz = pic->GetSize();
+    HRGN clip = CreateRoundRectRgn(rc.x, rc.y, rc.x + rc.dx, rc.y + rc.dy, kTileCornerRadius, kTileCornerRadius);
+    SelectClipRgn(hdc, clip);
+    HGDIOBJ prev = SelectObject(dc, pic->GetBitmap());
+    int prevMode = SetStretchBltMode(hdc, HALFTONE);
+    POINT prevOrg;
+    SetBrushOrgEx(hdc, 0, 0, &prevOrg);
+    StretchBlt(hdc, rc.x, rc.y, rc.dx, rc.dy, dc, 0, 0, sz.dx, sz.dy, SRCCOPY);
+    SetBrushOrgEx(hdc, prevOrg.x, prevOrg.y, nullptr);
+    SetStretchBltMode(hdc, prevMode);
+    SelectObject(dc, prev);
+    DeleteDC(dc);
+    SelectClipRgn(hdc, nullptr);
+    DeleteObject(clip);
+}
+
 static void RedrawHomePages() {
     for (MainWindow* win : gWindows) {
         if (win->IsCurrentTabAbout()) {
@@ -178,7 +210,9 @@ void ToggleSaveThumbnails() {
 }
 
 void ClearThumbnails() {
+    // also deletes the last-view pictures, kept in the same folder
     DeleteThumbnailCacheDirectory();
+    ForgetLastViewPictures();
     if (gFileHistory.states) {
         for (FileState* fs : *gFileHistory.states) {
             delete fs->thumbnail;

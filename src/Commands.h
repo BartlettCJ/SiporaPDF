@@ -221,4 +221,6 @@ constexpr int CmdUltraReview = CmdUltraScaleLast + 1;
 constexpr int CmdUltraScaleAuto = CmdUltraReview + 1;
 // Opens the files, or the file paths, held by the clipboard (Ctrl+V, Shift+Insert).
 constexpr int CmdSiporaPasteOpen = CmdUltraScaleAuto + 1;
-static_assert(CmdSiporaPasteOpen < CmdFirstCustom);
+// Start page tile menu: opens the document at the tile's remembered place.
+constexpr int CmdSiporaReopenPreviousLocation = CmdSiporaPasteOpen + 1;
+static_assert(CmdSiporaReopenPreviousLocation < CmdFirstCustom);

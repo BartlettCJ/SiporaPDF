@@ -23775,6 +23775,79 @@ nl:Heropen Laatst Gesloten
 pl:Otwórz ponownie ostatnio zamknięty
 sk:Znovu otvoriť naposledy zatvorené
 tw:重新開啟上次關閉的內容
+:Reopen previous &location
+af:Heropen by vorige &posisie
+am:Վերաբացել նախորդ &դիրքում
+ar:إعادة الفتح في &الموضع السابق
+az:Əvvəlki &mövqedə yenidən aç
+bg:Повторно отваряне на предишното &място
+bn:আগের &অবস্থানে আবার খুলুন
+br:Reabrir na &posição anterior
+bs:Ponovo otvori na prethodnoj &lokaciji
+by:Зноў адкрыць на папярэднім &месцы
+ca-xv:Torna a obrir en la &posició anterior
+ca:Torna a obrir a la &posició anterior
+cn:在上次位置重新打开(&L)
+co:Riapre à a &pusizione precedente
+cy:Ailagor yn y &lleoliad blaenorol
+cz:Znovu otevřít na předchozím &místě
+de:An vorheriger &Stelle erneut öffnen
+dk:Genåbn ved forrige &placering
+el:Επανάνοιγμα στην προηγούμενη &θέση
+es:Reabrir en la &posición anterior
+et:Ava &uuesti eelmises asukohas
+eu:Ireki berriro &aurreko kokapenean
+fa:باز کردن دوباره در &موقعیت قبلی
+fi:Avaa &uudelleen edelliseen kohtaan
+fo:Opna &aftur á fyrra staðnum
+fr:Rouvrir à la &position précédente
+fy-nl:Opnij iepenje op foarige &posysje
+ga:Athoscail ag an &suíomh roimhe seo
+gl:Reabrir na &posición anterior
+he:פתח מחדש ב&מיקום הקודם
+hi:पिछले &स्थान पर फिर से खोलें
+hr:Ponovno otvori na prethodnom &mjestu
+hu:Újramegnyitás az előző &helyen
+id:Buka kembali di &lokasi sebelumnya
+it:Riapri alla &posizione precedente
+ja:前回の位置で開き直す(&L)
+jv:Buka maneh ing &lokasi sadurunge
+ka:წინა &ადგილას ხელახლა გახსნა
+kr:이전 위치에서 다시 열기(&L)
+ku:دووبارە کردنەوە لە &شوێنی پێشوو
+kw:Ygeri arta y'n &le kyns
+lt:Vėl atverti ankstesnėje &vietoje
+lv:Atkārtoti atvērt iepriekšējā &vietā
+mk:Повторно отвори на претходната &локација
+ml:മുമ്പത്തെ &സ്ഥാനത്ത് വീണ്ടും തുറക്കുക
+mm:ယခင် &တည်နေရာတွင် ပြန်ဖွင့်ပါ
+my:Buka semula di &lokasi sebelumnya
+ne:अघिल्लो &स्थानमा फेरि खोल्नुहोस्
+nl:Heropenen op vorige &locatie
+nn:Opne att på førre &stad
+no:Gjenåpne på forrige &plassering
+pa:ਪਿਛਲੀ &ਥਾਂ ਉੱਤੇ ਮੁੜ ਖੋਲ੍ਹੋ
+pl:Otwórz ponownie w poprzednim &miejscu
+pt:Reabrir na &posição anterior
+ro:Redeschide la &poziția anterioară
+ru:Снова открыть на прежнем &месте
+sat:ᱞᱟᱦᱟ &ᱡᱟᱭᱜᱟ ᱨᱮ ᱫᱚᱦᱲᱟ ᱠᱷᱩᱞᱟᱹᱭ ᱢᱮ
+si:පෙර &ස්ථානයේ නැවත විවෘත කරන්න
+sk:Znova otvoriť na predchádzajúcom &mieste
+sl:Znova odpri na prejšnjem &mestu
+sn:Vhura zvakare pa&nzvimbo yakapfuura
+sp-rs:Ponovo otvori na prethodnoj &lokaciji
+sq:Rihap në &vendndodhjen e mëparshme
+sr-rs:Поново отвори на претходној &локацији
+sv:Öppna igen på föregående &plats
+ta:முந்தைய &இடத்தில் மீண்டும் திற
+th:เปิดอีกครั้งที่&ตำแหน่งก่อนหน้า
+tl:Buksan muli sa dating &lokasyon
+tr:Önceki konumda &yeniden aç
+tw:在上次的位置重新開啟(&L)
+uk:Відкрити знову на попередньому &місці
+uz:Oldingi &joyda qayta ochish
+vn:Mở lại tại &vị trí trước đó
 :Restart SiporaPDF to apply the UI scale.
 af:Herbegin SiporaPDF om die UI-skaal toe te pas.
 am:Վերագործարկեք SiporaPDF-ը՝ միջերեսի մասշտաբը կիրառելու համար:

@@ -26,6 +26,7 @@
 #include "Menu.h"
 #include "HomePage.h"
 #include "SiporaHomeThumbnails.h"
+#include "SiporaLastView.h"
 #include "Translations.h"
 #include "Theme.h"
 
@@ -34,6 +35,7 @@ static void OnPaintAbout(MainWindow* win) {
     PAINTSTRUCT ps;
     HDC hdc = BeginPaint(win->hwndCanvas, &ps);
     HDC bufDC = win->buffer->GetDC();
+    win->bufferCtrl = nullptr;
     GlobalPrefs* prefs = gGlobalPrefs;
     bool hasPerms = HasPermission(Perm::SavePreferences | Perm::DiskAccess);
     bool drawHome = hasPerms && prefs->rememberOpenedFiles && prefs->showStartPage;
@@ -71,8 +73,41 @@ static bool IsLink(const char* url) {
     return false;
 }
 
+// The document whose tiles show their last-view pictures while the pointer is
+// over one of them; nullptr for none.
+static void SetHomeHover(MainWindow* win, const char* path) {
+    const char* prev = win->homeHoverPath.Get();
+    if ((!prev && !path) || (prev && path && str::EqI(prev, path))) {
+        return;
+    }
+    // redraw only if the tiles change
+    FileState* prevFs = prev ? gFileHistory.FindByPath(prev) : nullptr;
+    FileState* fs = path ? gFileHistory.FindByPath(path) : nullptr;
+    bool redraw = (prevFs && HasLastViewPicture(prevFs)) || (fs && HasLastViewPicture(fs));
+    win->homeHoverPath.SetCopy(path);
+    if (redraw) {
+        InvalidateRect(win->hwndCanvas, nullptr, FALSE);
+        UpdateWindow(win->hwndCanvas);
+    }
+}
+
+static void OnMouseMoveAbout(MainWindow* win, int x, int y) {
+    StaticLink* link = nullptr;
+    const char* path = nullptr;
+    if (GetStaticLinkAtTemp(win->staticLinks, x, y, &link) && link->copyId >= 0) {
+        path = link->target;
+        TRACKMOUSEEVENT tme{};
+        tme.cbSize = sizeof(tme);
+        tme.dwFlags = TME_LEAVE;
+        tme.hwndTrack = win->hwndCanvas;
+        TrackMouseEvent(&tme);
+    }
+    SetHomeHover(win, path);
+}
+
 static void OnMouseLeftButtonUpAbout(MainWindow* win, int x, int y, WPARAM) {
-    char* url = GetStaticLinkAtTemp(win->staticLinks, x, y, nullptr);
+    StaticLink* link = nullptr;
+    char* url = GetStaticLinkAtTemp(win->staticLinks, x, y, &link);
     char* prevUrl = win->urlOnLastButtonDown;
     bool clickedURL = url && str::Eq(url, prevUrl);
     win->urlOnLastButtonDown.Set(nullptr);
@@ -100,10 +135,10 @@ static void OnMouseLeftButtonUpAbout(MainWindow* win, int x, int y, WPARAM) {
         // assume it's a thumbnail of a document
         auto path = url;
         ReportIf(!path);
-        LoadArgs args(path, win);
+        SetHomeHover(win, nullptr);
         // ctrl forces always opening
-        args.activateExisting = !IsCtrlPressed();
-        StartLoadDocument(&args);
+        int copyId = (link && link->copyId >= 0) ? link->copyId : 0;
+        OpenDocumentTile(win, path, copyId, false, IsCtrlPressed(), true);
     }
     // HwndSetFocus(win->hwndFrame);
 }
@@ -172,6 +207,14 @@ LRESULT WndProcCanvasAbout(MainWindow* win, HWND hwnd, UINT msg, WPARAM wp, LPAR
 
         case WM_CONTEXTMENU:
             OnAboutContextMenu(win, 0, 0);
+            return 0;
+
+        case WM_MOUSEMOVE:
+            OnMouseMoveAbout(win, x, y);
+            return 0;
+
+        case WM_MOUSELEAVE:
+            SetHomeHover(win, nullptr);
             return 0;
 
         case WM_PAINT:

@@ -319,6 +319,7 @@ static void RestoreTabOnStartup(MainWindow* win, TabState* state, bool lazyLoad 
     logf("RestoreTabOnStartup: state->filePath: '%s'\n", state->filePath);
     LoadArgs args(state->filePath, win);
     args.noSavePrefs = true;
+    args.copyId = state->copyId;
     if (lazyLoad) {
         args.tabState = state;
     }

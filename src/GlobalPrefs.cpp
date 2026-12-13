@@ -46,6 +46,16 @@ void DeleteFavorite(Favorite* fav) {
     FreeStruct(&gFavoriteInfo, fav);
 }
 
+DocCopy* NewDocCopy(int id) {
+    DocCopy* c = (DocCopy*)DeserializeStruct(&gDocCopyInfo, nullptr);
+    c->id = id;
+    return c;
+}
+
+void DeleteDocCopy(DocCopy* c) {
+    FreeStruct(&gDocCopyInfo, c);
+}
+
 GlobalPrefs* NewGlobalPrefs(const char* data) {
     return (GlobalPrefs*)DeserializeStruct(&gGlobalPrefsInfo, data);
 }

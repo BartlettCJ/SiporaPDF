@@ -176,6 +176,15 @@ struct LoadArgs {
 
     TabState* tabState = nullptr;
 
+    // the copy of the document the new view shows (see SiporaDocCopies.h);
+    // -2 (kDocCopyAuto) is the copy read most recently
+    int copyId = -2;
+    // open at that copy's place rather than the document's
+    bool openAtCopy = false;
+    // open at the remembered place even when RememberStatePerDocument is off
+    // or the document's UseDefaultState is set (Reopen previous location)
+    bool atRememberedPlace = false;
+
   private:
     AutoFreeStr fileName;
 };

@@ -248,6 +248,32 @@ struct Favorite {
     int menuId;
 };
 
+// another view of the document, with its own place, kept when the
+// document was open in more than one window at once
+struct DocCopy {
+    // number of this copy within the document (names its last-view
+    // picture); the copy without an entry is 0
+    int id;
+    // same as FileStates -> DisplayMode
+    char* displayMode;
+    // same as FileStates -> ScrollPos
+    PointF scrollPos;
+    // same as FileStates -> PageNo
+    int pageNo;
+    // same as FileStates -> Zoom
+    char* zoom;
+    // same as FileStates -> Rotation
+    int rotation;
+    // same as FileStates -> DisplayR2L
+    bool displayR2L;
+
+    // NOTE: fields below are not serialized
+
+    // use stamp of the view that last recorded this copy (WindowTab::useStamp;
+    // 0 for none since startup)
+    u64 lastUse;
+};
+
 // information about opened files (in most recently used order)
 struct FileState {
     // path of the document
@@ -308,6 +334,10 @@ struct FileState {
     // that we only have to save a diff instead of all states for the whole
     // tree (which can be quite large) (internal)
     Vec<int>* tocState;
+    // the views of this document that were open in more than one window
+    // at once, each with its own place, the most recently read first (whose
+    // place is also the one above); written only when there are any
+    Vec<DocCopy*>* copies;
     // thumbnails are saved as PNG files in sumatrapdfcache directory
     RenderedBitmap* thumbnail;
     // temporary value needed for FileHistory::cmpOpenCount
@@ -316,6 +346,9 @@ struct FileState {
     HIMAGELIST himl;
     //
     int iconIdx;
+    // a place was recorded for this document in this run (also when
+    // RememberStatePerDocument is off and the place is not saved)
+    bool placeRecorded;
 };
 
 // a subset of FileState required for restoring the state of a single
@@ -338,6 +371,9 @@ struct TabState {
     bool showToc;
     // same as FileStates -> TocState
     Vec<int>* tocState;
+    // which copy of the document (FileStates -> Copies -> Id) this tab
+    // shows; -1 for none
+    int copyId;
 };
 
 // state of the last session, usage depends on RestoreSession
@@ -724,6 +760,24 @@ static const FieldInfo gRect_1_Fields[] = {
 };
 static const StructInfo gRect_1_Info = {sizeof(Rect), 4, gRect_1_Fields, "X\0Y\0Dx\0Dy"};
 
+static const FieldInfo gPointF_2_Fields[] = {
+    {offsetof(PointF, x), SettingType::Float, (intptr_t)"0"},
+    {offsetof(PointF, y), SettingType::Float, (intptr_t)"0"},
+};
+static const StructInfo gPointF_2_Info = {sizeof(PointF), 2, gPointF_2_Fields, "X\0Y"};
+
+static const FieldInfo gDocCopyFields[] = {
+    {offsetof(DocCopy, id), SettingType::Int, 0},
+    {offsetof(DocCopy, displayMode), SettingType::String, (intptr_t)"automatic"},
+    {offsetof(DocCopy, scrollPos), SettingType::Compact, (intptr_t)&gPointF_2_Info},
+    {offsetof(DocCopy, pageNo), SettingType::Int, 1},
+    {offsetof(DocCopy, zoom), SettingType::String, (intptr_t)"fit page"},
+    {offsetof(DocCopy, rotation), SettingType::Int, 0},
+    {offsetof(DocCopy, displayR2L), SettingType::Bool, false},
+};
+static const StructInfo gDocCopyInfo = {sizeof(DocCopy), 7, gDocCopyFields,
+                                        "Id\0DisplayMode\0ScrollPos\0PageNo\0Zoom\0Rotation\0DisplayR2L"};
+
 static const FieldInfo gFileStateFields[] = {
     {offsetof(FileState, filePath), SettingType::String, 0},
     {offsetof(FileState, favorites), SettingType::Array, (intptr_t)&gFavoriteInfo},
@@ -744,11 +798,12 @@ static const FieldInfo gFileStateFields[] = {
     {offsetof(FileState, displayR2L), SettingType::Bool, false},
     {offsetof(FileState, reparseIdx), SettingType::Int, 0},
     {offsetof(FileState, tocState), SettingType::IntArray, 0},
+    {offsetof(FileState, copies), SettingType::Array, (intptr_t)&gDocCopyInfo, nullptr, true},
 };
 static StructInfo gFileStateInfo = {
-    sizeof(FileState), 19, gFileStateFields,
+    sizeof(FileState), 20, gFileStateFields,
     "FilePath\0Favorites\0IsPinned\0IsMissing\0OpenCount\0DecryptionKey\0UseDefaultState\0DisplayMode\0ScrollPos\0PageN"
-    "o\0Zoom\0Rotation\0WindowState\0WindowPos\0ShowToc\0SidebarDx\0DisplayR2L\0ReparseIdx\0TocState"};
+    "o\0Zoom\0Rotation\0WindowState\0WindowPos\0ShowToc\0SidebarDx\0DisplayR2L\0ReparseIdx\0TocState\0Copies"};
 
 static const FieldInfo gPointF_1_Fields[] = {
     {offsetof(PointF, x), SettingType::Float, (intptr_t)"0"},
@@ -765,9 +820,11 @@ static const FieldInfo gTabStateFields[] = {
     {offsetof(TabState, scrollPos), SettingType::Compact, (intptr_t)&gPointF_1_Info},
     {offsetof(TabState, showToc), SettingType::Bool, true},
     {offsetof(TabState, tocState), SettingType::IntArray, 0},
+    {offsetof(TabState, copyId), SettingType::Int, 0},
 };
-static const StructInfo gTabStateInfo = {sizeof(TabState), 8, gTabStateFields,
-                                         "FilePath\0DisplayMode\0PageNo\0Zoom\0Rotation\0ScrollPos\0ShowToc\0TocState"};
+static const StructInfo gTabStateInfo = {
+    sizeof(TabState), 9, gTabStateFields,
+    "FilePath\0DisplayMode\0PageNo\0Zoom\0Rotation\0ScrollPos\0ShowToc\0TocState\0CopyId"};
 
 static const FieldInfo gRect_2_Fields[] = {
     {offsetof(Rect, x), SettingType::Int, 0},

@@ -5,6 +5,7 @@
 #include "utils/Dpi.h"
 #include "UltraRetention.h"
 #include "SiporaCacheSwitch.h"
+#include "SiporaLastView.h"
 #include "utils/FileUtil.h"
 #include "utils/FileWatcher.h"
 #include "utils/UITask.h"
@@ -293,6 +294,7 @@ bool LoadSettings() {
 
     // TODO: verify that all states have a non-nullptr file path?
     gFileHistory.UpdateStatesSource(gprefs->fileStates);
+    SanitizeDocCopies(gprefs->fileStates);
     //    auto fontName = ToWStrTemp(gprefs->fixedPageUI.ebookFontName);
     //    SetDefaultEbookFont(fontName.Get(), gprefs->fixedPageUI.ebookFontSize);
 
@@ -334,6 +336,7 @@ static TabState* CloneTabState(const TabState* src) {
     dst->scrollPos = src->scrollPos;
     dst->showToc = src->showToc;
     dst->tocState = new Vec<int>(*src->tocState);
+    dst->copyId = src->copyId;
     return dst;
 }
 
@@ -355,6 +358,13 @@ static void RememberSessionState() {
                 continue;
             }
             const char* fp = tab->filePath;
+            if (!tab->ctrl && tab->tabState) {
+                // lazy loading, file not loaded into a tab: the state it was restored with
+                TabState* ts = CloneTabState(tab->tabState);
+                ts->copyId = tab->copyId;
+                windowState->tabStates->Append(ts);
+                continue;
+            }
             if (!tab->ctrl) {
                 // lazy loading, file not loaded into a tab
                 // use the saved state from previous session
@@ -373,6 +383,9 @@ static void RememberSessionState() {
                             break;
                         }
                     }
+                    if (didFind) {
+                        break;
+                    }
                 }
                 logf("RememberSessionState: didn't find state for file '%s'\n", fp ? fp : "(none)");
                 // ReportIf(!didFind);
@@ -383,6 +396,7 @@ static void RememberSessionState() {
             fs->showToc = tab->showToc;
             *fs->tocState = tab->tocState;
             TabState* ts = NewTabState(fs);
+            ts->copyId = tab->copyId;
             windowState->tabStates->Append(ts);
             DeleteFileState(fs);
         }

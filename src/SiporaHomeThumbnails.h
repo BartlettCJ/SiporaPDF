@@ -2,6 +2,7 @@
 #pragma once
 
 struct MainWindow;
+struct RenderedBitmap;
 
 constexpr const char* kLinkSaveThumbnails = "<Thumbnails,Save>";
 constexpr const char* kLinkClearThumbnails = "<Thumbnails,Clear>";
@@ -23,6 +24,12 @@ void DrawThumbnailControls(HDC hdc, const ThumbnailControls& c, HFONT font, bool
 // a plain tile with the document type's icon (system image list index iconIdx),
 // drawn in place of a thumbnail
 void DrawFileTypeTile(HDC hdc, const Rect& tile, int iconIdx);
+
+// where a last-view picture of size `pic` goes in a tile: as large as fits,
+// centred across and resting on the bottom edge like thumbnails
+Rect FitLastViewInTile(const Rect& tile, Size pic);
+// draws a last-view picture into `rc` with rounded corners
+void DrawLastViewTile(HDC hdc, const Rect& rc, RenderedBitmap* pic);
 
 void ToggleSaveThumbnails();
 // deletes the stored thumbnails and the ones held in memory

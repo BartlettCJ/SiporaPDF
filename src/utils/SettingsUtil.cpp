@@ -440,10 +440,14 @@ static void SerializeStructRec(str::Str& out, const StructInfo* info, const void
             Indent(out, indent);
             out.Append("]\r\n");
         } else if (SettingType::Array == field.type) {
+            Vec<void*>* array = *(Vec<void*>**)(base + field.offset);
+            if (field.omitEmpty && (!array || array->size() == 0)) {
+                MarkFieldKnown(prevNode, fieldName, field.type);
+                continue;
+            }
             Indent(out, indent);
             out.Append(fieldName);
             out.Append(" [\r\n");
-            Vec<void*>* array = *(Vec<void*>**)(base + field.offset);
             if (array && array->size() > 0) {
                 for (size_t j = 0; j < array->size(); j++) {
                     Indent(out, indent + 1);

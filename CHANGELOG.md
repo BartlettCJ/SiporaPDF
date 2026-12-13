@@ -27,6 +27,17 @@ version.
   in most recently. Closing the other window leaves that place alone, and closing the window you were reading in
   keeps its place even if the other window stays open. Each window and tab still comes back at its own place with
   the session.
+- Pointing at a document on the start page shows what was on screen when you last closed it, at the zoom and
+  scroll position you left it, both pages if two were shown, instead of its first page. The picture is kept with the
+  thumbnails, from the view as it was already drawn, so closing is no slower; with **Save thumbnails** off none is
+  made, and **Clear thumbnails** or **Remove From History** deletes it.
+- A document that was open in more than one window at once gets a tile on the start page for each of those views,
+  each with its own place and picture, up to four; pointing at one shows all of them. Clicking a tile opens that view
+  where it was, and opening the file in the usual way goes to the one you read most recently. **Remove From History**
+  on one of them removes only that one.
+- The start page's menu for a document has **Reopen previous location**, which opens it where it was last read even
+  when it would otherwise open with the default view (`UseDefaultState`, or `RememberStatePerDocument` off, for
+  documents read since SiporaPDF started). It is greyed out when no place is known.
 
 ## SiporaPDF v1.042
 

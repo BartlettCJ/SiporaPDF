@@ -40,6 +40,8 @@ Advanced settings file also stores the history and state of opened files so that
 | `PerformanceTraces` | `false` | Save bounded local performance traces. Applies on restart. |
 | `SaveThumbnails` | `true` | Save thumbnails of recently opened documents and show them on the start page. The **Save thumbnails** boxes on the start page and in **Settings > Options...** change it. |
 | `SidebarDxAt96Dpi` | `false` | Set to `true` by SiporaPDF when it saves `SidebarDx`, the width of the Bookmarks and Favorites sidebar. `SidebarDx` is then in pixels at 96 DPI and 100% UI scale, and each window converts it to its own monitor's DPI and UI scale, so the sidebar keeps its size on every monitor. With `false`, `SidebarDx` is read once as screen pixels, as earlier versions saved it. |
+| `FileStates -> Copies` | none | Written by SiporaPDF for a document that was open in more than one window at once: each view is kept as a copy with its own place (`Id`, `DisplayMode`, `ScrollPos`, `PageNo`, `Zoom`, `Rotation`, `DisplayR2L`), the most recently read first, at most 4. Each copy has its own tile on the start page. The document's own place fields are those of the first copy. Kept only while `RememberStatePerDocument` and `RememberOpenedFiles` are `true`. Older versions ignore it and drop it when they rewrite the file. |
+| `SessionData -> TabStates -> CopyId` | `0` | The copy (`FileStates -> Copies -> Id`) that a tab of the saved session shows, so a restored tab goes on with its own copy. `-1` for a tab without one. |
 | `ShiftScrollSpeed` | `3` | Vertical Shift+wheel multiplier when horizontal scrolling is unavailable. Use 2 through 10, or 1 or less to disable. Values above 10 use 10. |
 
 Boolean settings take `true` or `false`.
@@ -518,6 +520,35 @@ FileStates [
     ; data required to determine which parts of the table of contents have been
     ; expanded
     TocState =
+
+    ; the views of this document that were open in more than one window at once,
+    ; each with its own place, the most recently read first (whose place is also
+    ; the one above); written only when there are any
+    Copies [
+      [
+        ; number of this copy within the document (names its last-view picture);
+        ; the copy without an entry is 0
+        Id = 0
+
+        ; same as FileStates -> DisplayMode
+        DisplayMode = automatic
+
+        ; same as FileStates -> ScrollPos
+        ScrollPos = 0 0
+
+        ; same as FileStates -> PageNo
+        PageNo = 1
+
+        ; same as FileStates -> Zoom
+        Zoom = fit page
+
+        ; same as FileStates -> Rotation
+        Rotation = 0
+
+        ; same as FileStates -> DisplayR2L
+        DisplayR2L = false
+      ]
+    ]
   ]
 ]
 
@@ -551,6 +582,10 @@ SessionData [
 
         ; same as FileStates -> TocState
         TocState =
+
+        ; which copy of the document (FileStates -> Copies -> Id) this tab shows;
+        ; -1 for none
+        CopyId = 0
       ]
     ]
 
