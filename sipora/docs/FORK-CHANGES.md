@@ -127,6 +127,17 @@
 - `sipora/tools/kf8_test.py` builds synthetic test books with kindlegen and checks them in the viewer, and writes crafted files that check the readers' work and memory limits.
 - `CHANGELOG.md`, `docs/md/Supported-document-formats.md` and `docs/manual.dat` describe the support.
 
+## Closing windows and saving settings
+
+- `src/SumatraPDF.cpp` ports upstream `3ec6c7ea45` (`CloseWindow` is not re-entered from `WM_DESTROY`, #5418):
+  `CloseWindow` saves before closing the last window and after closing any other, and removes a closed window from
+  the window list before destroying it. `WM_DESTROY` no longer turns settings saving off for the rest of the run. It
+  takes the follow-ups from upstream master that touch the same code: `WM_DESTROY` still closes a window destroyed by
+  its host (`838c1bf222`), `CloseWindow` returns if hiding the window freed it (`dd58c82eb1`), the save after closing
+  a non-last window runs on that early return too (the `CloseWindow` part of `e68eff4fa5`), and Exit and
+  `WM_ENDSESSION` leave saving on when a window stays open or the session end is cancelled (`02e9b7036e`). Saving
+  stays off once the last window has closed and the quit message is posted.
+
 ## Shared security and stability fixes
 
 - `src/AppTools.cpp`, `src/PdfSync.cpp` and `src/SearchAndDDE.cpp` validate inverse-search paths and preserve editor template quoting.

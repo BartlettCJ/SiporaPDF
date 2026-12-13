@@ -4,7 +4,7 @@ SiporaPDF's version numbers have the form `vX.XXX`. Each build advances the numb
 can skip numbers. `SiporaPDF.exe -version` prints the version, the build revision, the SumatraPDF base and the MuPDF
 version.
 
-## SiporaPDF v1.037
+## Next release
 
 ### Kindle books
 
@@ -38,6 +38,9 @@ version.
 
 ### Fixes
 
+- Settings are saved again for the rest of the run after a window is closed. Closing any SiporaPDF window,
+  for example a second window, used to stop all saving until SiporaPDF was restarted, so recent files,
+  reading positions and the open documents were lost when it ended.
 - **Open Directory In Explorer**: when Windows cannot pass the file to the default file manager, SiporaPDF now falls
   back to opening Explorer with the file selected. SumatraPDF 3.6.1 had this check reversed, so nothing opened.
 - The program icon at the left of the tab bar is sized for the monitor the window is on and for the UI scale, like
