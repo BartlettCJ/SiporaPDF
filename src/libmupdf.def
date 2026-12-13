@@ -8,6 +8,7 @@ EXPORTS
 	fz_style_document
 	fz_urldecode
 	fz_open_document_with_stream
+	fz_open_document_with_stream_and_dir
 	fz_authenticate_password
 	fz_layout_document
 	fz_page_number_from_location
@@ -464,6 +465,7 @@ EXPORTS
 	fz_drop_archive
 	fz_count_archive_entries
 	fz_list_archive_entry
+	fz_new_archive_of_size
 
 	fz_parse_xml
 	fz_xml_prev

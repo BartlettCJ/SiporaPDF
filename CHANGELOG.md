@@ -6,6 +6,18 @@ version.
 
 ## Next release
 
+### Kindle books
+
+- Kindle KF8 books (`.azw3`, and the KF8 part of `.mobi` and `.azw` files that carry both formats) open with their
+  own layout, styles, fonts, images, links and table of contents. Fixed-layout books, such as comics and picture
+  books, show one page at a time, and text placed over their pictures can be selected and searched. Older MOBI books,
+  and KF8 books that cannot be read this way, open as before.
+- Kindle Create print replica files (`.kpf`) open as the PDF they contain. Reflowable Kindle Create books (KFX) are
+  not supported yet, and SiporaPDF says so.
+- Kindle books protected by DRM show a message saying so instead of a blank page.
+- `.kpf` is in the Open dialog and in the installer's Open with list. The installer does not change which program
+  opens these files by default.
+
 ### Installer
 
 - A new look: the SiporaPDF banner on an ivory page in place of SumatraPDF's yellow page and coloured letters, in

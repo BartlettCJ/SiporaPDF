@@ -1772,7 +1772,10 @@ EngineBase* EngineMupdf::Clone() {
 
     EngineMupdf* clone = new EngineMupdf();
     bool ok;
-    if (isPrintReplica) {
+    if (opener) {
+        clone->displayDPI = displayDPI;
+        ok = clone->LoadWithOpener(FilePath(), opener, pwdUI);
+    } else if (isPrintReplica) {
         ByteSlice pdf = GetFileData();
         ok = clone->LoadPrintReplicaPdf(pdf, FilePath(), pwdUI);
         pdf.Free();
@@ -2066,13 +2069,35 @@ bool EngineMupdf::LoadPrintReplicaPdf(const ByteSlice& pdf, const char* path, Pa
     return Load(stream, "print-replica.pdf", pwdUI);
 }
 
+bool EngineMupdf::LoadWithOpener(const char* path, EngineMupdfOpener openerFn, PasswordUI* pwdUI) {
+    auto ctx = Ctx();
+    ReportIf(FilePath() || _doc);
+    if (!ctx || !openerFn) {
+        return false;
+    }
+    SetFilePath(path);
+    EngineMupdfSource src;
+    if (!openerFn(ctx, path, &src)) {
+        return false;
+    }
+    opener = openerFn;
+    isPrintReplica = src.isPrintReplica;
+    if (!isPrintReplica) {
+        str::ReplaceWithCopy(&defaultExt, path::GetExtTemp(path));
+    }
+    if (!LoadFromStream(src.stm, src.nameHint, pwdUI, src.dir)) {
+        return false;
+    }
+    return FinishLoading();
+}
+
 // is implemented in SumatraPDF.exe, PdfFilter and PdfPreview
 // TODO: allow setting per
 extern EBookUI* GetEBookUI();
 
-// stm is either freed or retained via _doc
-bool EngineMupdf::LoadFromStream(fz_stream* stm, const char* nameHint, PasswordUI* pwdUI) {
-    if (!stm) {
+// stm and dir are either freed or retained via _doc
+bool EngineMupdf::LoadFromStream(fz_stream* stm, const char* nameHint, PasswordUI* pwdUI, fz_archive* dir) {
+    if (!stm && !dir) {
         return false;
     }
     // a 3rd-party DLL might have unmasked fp exceptions on this thread, which
@@ -2118,7 +2143,11 @@ bool EngineMupdf::LoadFromStream(fz_stream* stm, const char* nameHint, PasswordU
     fz_var(dy);
     fz_var(fontDy);
     fz_try(ctx) {
-        _doc = fz_open_document_with_stream(ctx, nameHint, stm);
+        if (dir) {
+            _doc = fz_open_document_with_stream_and_dir(ctx, nameHint, stm, dir);
+        } else {
+            _doc = fz_open_document_with_stream(ctx, nameHint, stm);
+        }
         if (eBookUI) {
             fz_style_document(ctx, _doc, !eBookUI->ignoreDocumentCSS, eBookUI->customCSS);
         }
@@ -2130,6 +2159,7 @@ bool EngineMupdf::LoadFromStream(fz_stream* stm, const char* nameHint, PasswordU
     }
     fz_always(ctx) {
         fz_drop_stream(ctx, stm);
+        fz_drop_archive(ctx, dir);
     }
     fz_catch(ctx) {
         fz_report_error(ctx);

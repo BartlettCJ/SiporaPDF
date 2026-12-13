@@ -90,6 +90,7 @@
 #include "Theme.h"
 #include "Caption.h"
 #include "DarkModeSubclass.h"
+#include "SiporaOpenError.h"
 
 #include "utils/Log.h"
 
@@ -1739,6 +1740,13 @@ void ShowErrorLoadingNotification(MainWindow* win, const char* path, bool noSave
     }
     nargs.warning = true;
     nargs.timeoutMs = 1000 * 5;
+    // Sipora: say why, when the engine recorded a reason (notifications are one line)
+    AutoFreeStr reason(TakeOpenFailureReason(path));
+    if (reason) {
+        TempStr error = str::FormatTemp(_TRA("Error loading %s"), path::GetBaseNameTemp(path));
+        nargs.msg = str::FormatTemp("%s: %s", error, reason.Get());
+        nargs.timeoutMs = 1000 * 10;
+    }
     ShowNotification(nargs);
     LoadDocumentMarkNotExist(win, path, noSavePrefs);
 }
@@ -2936,6 +2944,9 @@ static bool AppendFileFilterForDoc(DocController* ctrl, str::Str& fileFilter) {
     } else if (str::EqI(ext, ".epub")) {
         // .epub can be handled by kindEngineMupdf
         fileFilter.Append(_TRA("EPUB ebooks"));
+    } else if (str::EqI(ext, ".mobi") || str::EqI(ext, ".azw") || str::EqI(ext, ".azw3") || str::EqI(ext, ".prc")) {
+        // Sipora: KF8 books are handled by kindEngineMupdf
+        fileFilter.Append(_TRA("Mobi documents"));
     } else if (type == kindEngineDjVu) {
         fileFilter.Append(_TRA("DjVu documents"));
     } else if (type == kindEngineComicBooks) {
@@ -3459,7 +3470,7 @@ static TempWStr GetFileFilterTemp() {
         {_TRA("CHM documents"), "*.chm", true},
         {_TRA("SVG documents"), "*.svg", true},
         {_TRA("EPUB ebooks"), "*.epub", true},
-        {_TRA("Mobi documents"), "*.mobi;*.azw;*.azw1;*.azw3;*.azw4", true},
+        {_TRA("Mobi documents"), "*.mobi;*.azw;*.azw1;*.azw3;*.azw4;*.kpf", true},
         {_TRA("FictionBook documents"), "*.fb2;*.fb2z;*.zfb2;*.fb2.zip", true},
         {_TRA("PalmDoc documents"), "*.pdb;*.prc", true},
         {_TRA("Images"),

@@ -1054,6 +1054,9 @@
     <ClInclude Include="..\src\Menu.h" />
     <ClInclude Include="..\src\MobiDoc.h" />
     <ClInclude Include="..\src\SiporaPrintReplica.h" />
+    <ClInclude Include="..\src\SiporaKf8.h" />
+    <ClInclude Include="..\src\SiporaKf8Index.h" />
+    <ClInclude Include="..\src\SiporaOpenError.h" />
     <ClInclude Include="..\src\Notifications.h" />
     <ClInclude Include="..\src\PalmDbReader.h" />
     <ClInclude Include="..\src\PdfCreator.h" />
@@ -1164,6 +1167,11 @@
     <ClCompile Include="..\src\Menu.cpp" />
     <ClCompile Include="..\src\MobiDoc.cpp" />
     <ClCompile Include="..\src\SiporaPrintReplica.cpp" />
+    <ClCompile Include="..\src\SiporaKf8.cpp" />
+    <ClCompile Include="..\src\SiporaKf8Epub.cpp" />
+    <ClCompile Include="..\src\SiporaKf8Index.cpp" />
+    <ClCompile Include="..\src\SiporaKpf.cpp" />
+    <ClCompile Include="..\src\SiporaOpenError.cpp" />
     <ClCompile Include="..\src\Notifications.cpp" />
     <ClCompile Include="..\src\PalmDbReader.cpp" />
     <ClCompile Include="..\src\PdfCreator.cpp" />

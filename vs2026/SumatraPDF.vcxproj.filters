@@ -219,6 +219,15 @@
     <ClInclude Include="..\src\SiporaPrintReplica.h">
       <Filter>src</Filter>
     </ClInclude>
+    <ClInclude Include="..\src\SiporaKf8.h">
+      <Filter>src</Filter>
+    </ClInclude>
+    <ClInclude Include="..\src\SiporaKf8Index.h">
+      <Filter>src</Filter>
+    </ClInclude>
+    <ClInclude Include="..\src\SiporaOpenError.h">
+      <Filter>src</Filter>
+    </ClInclude>
     <ClInclude Include="..\src\Notifications.h">
       <Filter>src</Filter>
     </ClInclude>
@@ -531,6 +540,21 @@
       <Filter>src</Filter>
     </ClCompile>
     <ClCompile Include="..\src\SiporaPrintReplica.cpp">
+      <Filter>src</Filter>
+    </ClCompile>
+    <ClCompile Include="..\src\SiporaKf8.cpp">
+      <Filter>src</Filter>
+    </ClCompile>
+    <ClCompile Include="..\src\SiporaKf8Epub.cpp">
+      <Filter>src</Filter>
+    </ClCompile>
+    <ClCompile Include="..\src\SiporaKf8Index.cpp">
+      <Filter>src</Filter>
+    </ClCompile>
+    <ClCompile Include="..\src\SiporaKpf.cpp">
+      <Filter>src</Filter>
+    </ClCompile>
+    <ClCompile Include="..\src\SiporaOpenError.cpp">
       <Filter>src</Filter>
     </ClCompile>
     <ClCompile Include="..\src\Notifications.cpp">

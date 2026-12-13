@@ -41,6 +41,7 @@ Kind kindFileFb2 = "fileFb2";
 Kind kindFileFb2z = "fileFb2z"; // fb2 but inside .zip file
 Kind kindDirectory = "directory";
 Kind kindFileEpub = "fileEpub";
+Kind kindFileKpf = "fileKpf";
 // TODO: introduce kindFileTealDoc?
 Kind kindFileMobi = "fileMobi";
 Kind kindFilePalmDoc = "filePalmDoc";
@@ -103,6 +104,7 @@ Kind kindFileJxl = "fileJxl";
     V(".azw1", kindFileMobi)      \
     V(".azw3", kindFileMobi)      \
     V(".azw4", kindFileMobi)      \
+    V(".kpf", kindFileKpf)        \
     V(".pdb", kindFilePalmDoc)    \
     V(".html", kindFileHTML)      \
     V(".htm", kindFileHTML)       \
@@ -426,6 +428,19 @@ static bool IsFb2Archive(MultiFormatArchive* archive) {
     return str::EndsWithI(name, ".fb2");
 }
 
+// Kindle Create package: resources/ManifestFile starts with "AmazonYJManifest".
+// The manifest is a short text file, so a large one is not inflated to check.
+static bool IsKindleCreateArchive(MultiFormatArchive* archive) {
+    size_t id = archive->GetFileId("resources/ManifestFile");
+    if (id == (size_t)-1 || archive->GetFileInfos()[id]->fileSizeUncompressed > 1024 * 1024) {
+        return false;
+    }
+    ByteSlice manifest = archive->GetFileDataById(id);
+    bool res = manifest.size() >= 16 && memeq(manifest.data(), "AmazonYJManifest", 16);
+    manifest.Free();
+    return res;
+}
+
 // detect file type based on file content
 Kind GuessFileTypeFromContent(const char* path) {
     ReportIf(!path);
@@ -460,6 +475,9 @@ Kind GuessFileTypeFromContent(const char* path) {
             }
             if (IsFb2Archive(archive)) {
                 res = kindFileFb2z;
+            }
+            if (IsKindleCreateArchive(archive)) {
+                res = kindFileKpf;
             }
             delete archive;
         }

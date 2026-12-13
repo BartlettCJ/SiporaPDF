@@ -51,6 +51,11 @@ EngineBase* CreateEngineMupdfFromStream(IStream* stream, const char* nameHint, P
 EngineBase* CreateEngineMupdfFromData(const ByteSlice& data, const char* nameHint, PasswordUI* pwdUI);
 EngineBase* CreateEngineMupdfFromPrintReplicaPdf(const ByteSlice& pdf, const char* path, PasswordUI* pwdUI);
 bool IsEnginePrintReplica(EngineBase* engine);
+
+/* SiporaKf8Epub.cpp, SiporaKpf.cpp */
+
+EngineBase* CreateEngineMupdfFromKf8(const char* path, int displayDPI, PasswordUI* pwdUI, bool* isDrm);
+EngineBase* CreateEngineMupdfFromKpf(const char* path, PasswordUI* pwdUI);
 ByteSlice LoadEmbeddedPDFFile(const char* path);
 const char* ParseEmbeddedStreamNumber(const char* path, int* streamNoOut);
 Annotation* EngineMupdfCreateAnnotation(EngineBase*, int pageNo, PointF pos, AnnotCreateArgs* args);

@@ -589,6 +589,9 @@ function engines_files()
     "HtmlFormatter.*",
     "MobiDoc.*",
     "SiporaPrintReplica.*",
+    "SiporaKf8*.*",
+    "SiporaKpf.*",
+    "SiporaOpenError.*",
     "PdfCreator.*",
     "PalmDbReader.*",
   })
@@ -979,6 +982,7 @@ function test_util_files()
     "SettingsStructs.*",
     "SumatraUnitTests.cpp",
     "UltraOverview.*",
+    "SiporaKf8Index.*",
     "tools/test_util.cpp"
   })
 end

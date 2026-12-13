@@ -37,6 +37,8 @@ bool IsSupportedFileType(Kind kind, bool enableEngineEbooks) {
         return true;
     } else if (IsEnginePsSupportedFileType(kind)) {
         return true;
+    } else if (kind == kindFileKpf) {
+        return true;
     }
 
     if (!enableEngineEbooks) {
@@ -69,6 +71,10 @@ static EngineBase* CreateEngineForKind(Kind kind, const char* path, PasswordUI* 
     EngineBase* engine = nullptr;
     if (kind == kindFilePDF) {
         engine = CreateEngineMupdfFromFile(path, kind, dpi, pwdUI);
+        return engine;
+    }
+    if (kind == kindFileKpf) {
+        engine = CreateEngineMupdfFromKpf(path, pwdUI);
         return engine;
     }
     if (IsEngineDjVuSupportedFileType(kind)) {
@@ -128,6 +134,13 @@ static EngineBase* CreateEngineForKind(Kind kind, const char* path, PasswordUI* 
         return engine;
     }
     if (kind == kindFileMobi) {
+        // KF8 books are rebuilt as EPUB; anything else, or a KF8 book that
+        // cannot be rebuilt, goes to the MOBI reader
+        bool isDrm = false;
+        engine = CreateEngineMupdfFromKf8(path, dpi, pwdUI, &isDrm);
+        if (engine || isDrm) {
+            return engine;
+        }
         engine = CreateEngineMobiFromFile(path);
         return engine;
     }

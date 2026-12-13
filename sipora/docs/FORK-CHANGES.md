@@ -100,6 +100,20 @@
 - `premake5.files.lua`, `cmd/build-with-mingw.ts` and the `vs2022` and `vs2026` project and filter files for `SumatraPDF` and `SumatraPDF-dll` include the adapter.
 - `docs/md/Supported-document-formats.md` and `docs/manual.dat` list unencrypted Kindle Print Replica support.
 
+## Kindle KF8 books and Kindle Create files
+
+- New files: `src/SiporaKf8Index.*` (index, fragment, URL and markup parsing), `src/SiporaKf8.*` (KF8 reader that rebuilds the book as EPUB entries), `src/SiporaKf8Epub.cpp` (MuPDF archive and engine opener), `src/SiporaKpf.cpp` (Kindle Create print replica reader) and `src/SiporaOpenError.*` (a per-file reason shown when a document cannot be opened).
+- `src/EngineCreate.cpp` tries the KF8 reader before the MOBI reader for MOBI-kind files and falls back to the MOBI reader when it returns no engine, except for DRM-protected books. It opens `.kpf` files with the print replica reader.
+- `src/EngineMupdf.cpp` and `src/EngineMupdf.h` add `LoadWithOpener`, which opens a document from a stream and an optional archive supplied by a callback, and reuse it when cloning. `LoadFromStream` accepts that archive. `src/EngineAll.h` declares the two Kindle constructors.
+- `src/MobiDoc.cpp` exposes its PalmDOC and HUFF/CDIC record decoding to the KF8 reader through `MobiTextDecoder`, declared in `src/SiporaKf8.h`.
+- `src/utils/GuessFileType.cpp` and `src/utils/GuessFileType.h` add the `.kpf` kind and recognize Kindle Create packages by their manifest; a manifest larger than 1 MiB is not inflated to check.
+- `src/SumatraPDF.cpp` adds `.kpf` to the Open dialog, labels KF8 books "Mobi documents" in the Save As dialog, and appends the recorded reason to the load-error notification. `src/RegistryInstaller.cpp` adds `.kpf` to the Open with list.
+- `src/libmupdf.def` exports `fz_open_document_with_stream_and_dir` and `fz_new_archive_of_size` for the DLL-backed viewer.
+- `src/tools/test_util.cpp` tests the KF8 parsing helpers.
+- `premake5.files.lua`, `cmd/build-with-mingw.ts` and the `vs2022` and `vs2026` project and filter files for `SumatraPDF`, `SumatraPDF-dll` and `test_util` include the new files.
+- `sipora/tools/kf8_test.py` builds synthetic test books with kindlegen and checks them in the viewer, and writes crafted files that check the readers' work and memory limits.
+- `CHANGELOG.md`, `docs/md/Supported-document-formats.md` and `docs/manual.dat` describe the support.
+
 ## Shared security and stability fixes
 
 - `src/AppTools.cpp`, `src/PdfSync.cpp` and `src/SearchAndDDE.cpp` validate inverse-search paths and preserve editor template quoting.

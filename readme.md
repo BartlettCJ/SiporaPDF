@@ -37,7 +37,10 @@ The full list is in [CHANGELOG.md](CHANGELOG.md). In short:
 
 **Formats**
 
-- RAR 5 comic books, JPEG XL images, unencrypted Kindle Print Replica books (`.azw4`) and HEIC photos.
+- RAR 5 comic books, JPEG XL images and HEIC photos.
+- Kindle books: KF8 books (`.azw3`, and the KF8 part of Kindle `.mobi` files), including fixed-layout books, open
+  with their own styling, fonts, table of contents and links. Unencrypted Print Replica books (`.azw4`) and Kindle
+  Create print replica files (`.kpf`) open as their PDF.
 - CHM help files open in the built-in offline renderer by default. The Windows browser engine is still available
   as a setting.
 

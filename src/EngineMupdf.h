@@ -3,6 +3,16 @@
 
 struct Annotation;
 
+// Sipora: MuPDF input built from a file that MuPDF cannot read itself: a
+// stream (PDF data when isPrintReplica is set) or a directory archive.
+struct EngineMupdfSource {
+    fz_stream* stm = nullptr;
+    fz_archive* dir = nullptr;
+    const char* nameHint = nullptr;
+    bool isPrintReplica = false;
+};
+using EngineMupdfOpener = bool (*)(fz_context* ctx, const char* path, EngineMupdfSource* src);
+
 struct FitzPageImageInfo {
     fz_rect rect = fz_unit_rect;
     fz_matrix transform;
@@ -100,13 +110,16 @@ class EngineMupdf : public EngineBase {
     // the same annotation, we should be back to 0
     bool modifiedAnnotations = false;
     bool isPrintReplica = false;
+    // Sipora: set for documents loaded with LoadWithOpener()
+    EngineMupdfOpener opener = nullptr;
 
     bool Load(const char* filePath, PasswordUI* pwdUI = nullptr);
     bool Load(IStream* stream, const char* nameHint, PasswordUI* pwdUI = nullptr);
     bool LoadPrintReplicaPdf(const ByteSlice& pdf, const char* path, PasswordUI* pwdUI);
     // TODO(port): fz_stream can no-longer be re-opened (fz_clone_stream)
     // bool Load(fz_stream* stm, PasswordUI* pwdUI = nullptr);
-    bool LoadFromStream(fz_stream* stm, const char* nameHing, PasswordUI* pwdUI = nullptr);
+    bool LoadFromStream(fz_stream* stm, const char* nameHing, PasswordUI* pwdUI = nullptr, fz_archive* dir = nullptr);
+    bool LoadWithOpener(const char* path, EngineMupdfOpener opener, PasswordUI* pwdUI);
     bool FinishLoading();
     RenderedBitmap* GetPageImage(int pageNo, RectF rect, int imageIdx);
 

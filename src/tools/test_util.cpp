@@ -5,6 +5,7 @@
 #include "SiporaArchiveLimits.h"
 #include "SiporaInstall.h"
 #include "SiporaLzsaEntryName.h"
+#include "SiporaKf8Index.h"
 
 // must be last due to assert() over-write
 #include "utils/UtAssert.h"
@@ -130,6 +131,422 @@ static void TestArchiveBudget() {
     utassert(!entryCount.Add(0));
 }
 
+static bool Kf8StrIs(const str::Str& s, const char* expected) {
+    return s.size() == str::Len(expected) && memeq(s.Get(), expected, s.size());
+}
+
+struct Kf8TestMapper : kf8::UrlMapper {
+    bool Map(const kf8::Url& url, str::Str& out) override {
+        if (url.kind != kf8::UrlKind::Embed) {
+            return false;
+        }
+        out.AppendFmt("res%u", url.a);
+        return true;
+    }
+};
+
+struct Kf8ExpandingMapper : kf8::UrlMapper {
+    bool Map(const kf8::Url&, str::Str& out) override {
+        for (int i = 0; i < 300; i++) {
+            out.AppendChar('i');
+        }
+        return true;
+    }
+};
+
+// Inputs crafted to make the KF8 reader slow or large; each must finish quickly.
+static void TestKf8Limits() {
+    // "kindle:" over and over with no URL terminator, then a URL
+    {
+        str::Str s;
+        for (int i = 0; i < 1024 * 1024; i++) {
+            s.Append("kindle:");
+        }
+        s.Append("kindle:embed:0001\"");
+        Kf8TestMapper mapper;
+        str::Str out;
+        utassert(kf8::ReplaceUrls(s.Get(), s.size(), &mapper, out, s.size()));
+        utassert(out.size() == s.size() - 13 && str::EndsWith(out.Get(), "kindle:res1\""));
+        out.Reset();
+        utassert(!kf8::ReplaceUrls(s.Get(), s.size(), &mapper, out, 1000) && out.size() <= 1000);
+    }
+    // short links that expand a lot
+    {
+        str::Str s;
+        for (int i = 0; i < 200 * 1000; i++) {
+            s.Append("kindle:pos:fid:0:off:1 ");
+        }
+        Kf8ExpandingMapper mapper;
+        str::Str out;
+        utassert(!kf8::ReplaceUrls(s.Get(), s.size(), &mapper, out, 8 * 1024 * 1024));
+        utassert(out.size() <= 8 * 1024 * 1024 + 300);
+    }
+    // link targets after a long run of start tags that do not end
+    {
+        str::Str html;
+        html.Append("<html><body id=\"top\">");
+        for (int i = 0; i < 32 * 1024; i++) {
+            html.Append("<a");
+        }
+        size_t runEnd = html.size();
+        for (int i = 0; i < 64 * 1024; i++) {
+            html.AppendChar('x');
+        }
+        html.Append("</body></html>");
+        Vec<kf8::IdAnchor> anchors;
+        utassert(kf8::FindIdAnchors(html.Get(), html.size(), anchors, 1000) && anchors.size() == 1);
+        bool none = true;
+        for (int i = 0; i < 100 * 1000; i++) {
+            str::Str id;
+            // "top" is more than 64 KiB before the end of the run
+            none &= !kf8::AnchorId(html.Get(), anchors, runEnd, id);
+        }
+        utassert(none);
+        str::Str id;
+        utassert(kf8::AnchorId(html.Get(), anchors, runEnd - 64 * 1024, id) && Kf8StrIs(id, "top"));
+    }
+    // parts found by position: empty parts, gaps, and the largest number of parts
+    {
+        Vec<kf8::Part*> parts;
+        const u32 ranges[][2] = {{0, 10}, {10, 10}, {10, 20}, {25, 30}};
+        for (const auto& r : ranges) {
+            kf8::Part* p = new kf8::Part();
+            p->start = r[0];
+            p->end = r[1];
+            parts.Append(p);
+        }
+        utassert(kf8::FindPart(parts, 0) == 0 && kf8::FindPart(parts, 9) == 0);
+        utassert(kf8::FindPart(parts, 10) == 2 && kf8::FindPart(parts, 19) == 2);
+        utassert(kf8::FindPart(parts, 20) == -1 && kf8::FindPart(parts, 24) == -1);
+        utassert(kf8::FindPart(parts, 27) == 3 && kf8::FindPart(parts, 30) == -1);
+        DeleteVecMembers(parts);
+        for (u32 i = 0; i < (u32)kf8::kMaxParts; i++) {
+            kf8::Part* p = new kf8::Part();
+            p->start = 2 * i;
+            p->end = 2 * i + 1;
+            parts.Append(p);
+        }
+        bool found = true;
+        for (u32 k = 0; k < 1024 * 1024; k++) {
+            u32 i = k % (u32)kf8::kMaxParts;
+            found &= kf8::FindPart(parts, 2 * i) == (int)i && kf8::FindPart(parts, 2 * i + 1) == -1;
+        }
+        utassert(found);
+        DeleteVecMembers(parts);
+    }
+    // aid values from CNCX selectors are limited in length
+    {
+        str::Str sel;
+        sel.Append("P-//*[@aid='");
+        for (int i = 0; i < 256; i++) {
+            sel.AppendChar('a');
+        }
+        sel.Append("']");
+        str::Str aid;
+        utassert(kf8::AidFromSelector(sel.Get(), sel.size(), aid) && aid.size() == 256);
+        sel.InsertAt(12, 'a');
+        aid.Reset();
+        utassert(!kf8::AidFromSelector(sel.Get(), sel.size(), aid));
+    }
+    // fragments inserted far from any tag (at the end, so that nothing is
+    // moved), and a costly search for the aid of the element a fragment
+    // belongs to, use up the work budget
+    {
+        str::Str flow;
+        flow.Append("<html><body aid=\"0\">");
+        for (int i = 0; i < 128 * 1024; i++) {
+            flow.AppendChar('x');
+        }
+        Vec<kf8::Skeleton> skeletons;
+        kf8::Skeleton sk;
+        sk.fragmentCount = (u32)kf8::kMaxIndexEntries;
+        sk.len = (u32)flow.size();
+        skeletons.Append(sk);
+        Vec<kf8::Fragment*> fragments;
+        for (size_t i = 0; i < kf8::kMaxIndexEntries; i++) {
+            kf8::Fragment* f = new kf8::Fragment();
+            f->insertPos = (u32)flow.size();
+            f->aid.Append("0");
+            fragments.Append(f);
+        }
+        Vec<kf8::Part*> parts;
+        Vec<int> fragmentPart;
+        ByteSlice d((const u8*)flow.Get(), flow.size());
+        utassert(!kf8::BuildParts(d, skeletons, fragments, parts, fragmentPart));
+        DeleteVecMembers(parts);
+        DeleteVecMembers(fragments);
+        fragmentPart.Reset();
+
+        // aid="..." matches the first 256 bytes of the aid at every fifth byte
+        str::Str aid;
+        for (int i = 0; i < 51; i++) {
+            aid.Append("aid=\"");
+        }
+        aid.AppendChar('a');
+        flow.Reset();
+        flow.Append("<p ");
+        for (int i = 0; i < 400 * 1000; i++) {
+            flow.Append("aid=\"");
+        }
+        flow.Append(" aid=\"");
+        flow.Append(aid);
+        flow.Append("\"></p>");
+        skeletons[0].fragmentCount = 1;
+        skeletons[0].len = (u32)flow.size();
+        kf8::Fragment* f = new kf8::Fragment();
+        f->insertPos = 1;
+        f->aid.Append(aid);
+        fragments.Append(f);
+        ByteSlice d2((const u8*)flow.Get(), flow.size());
+        utassert(!kf8::BuildParts(d2, skeletons, fragments, parts, fragmentPart));
+        DeleteVecMembers(parts);
+        DeleteVecMembers(fragments);
+    }
+}
+
+static void TestKf8Index() {
+    // variable-width integers
+    {
+        const u8 one[] = {0x85};
+        const u8 two[] = {0x02, 0xAC};
+        const u8 open[] = {0x02, 0x2C};
+        const u8 tooLong[] = {0x01, 0x01, 0x01, 0x01, 0x01, 0x81};
+        size_t pos = 0;
+        u32 v = 0;
+        utassert(kf8::ReadVwi(one, sizeof(one), pos, v) && v == 5 && pos == 1);
+        pos = 0;
+        utassert(kf8::ReadVwi(two, sizeof(two), pos, v) && v == 300 && pos == 2);
+        pos = 0;
+        utassert(!kf8::ReadVwi(open, sizeof(open), pos, v));
+        pos = 0;
+        utassert(!kf8::ReadVwi(tooLong, sizeof(tooLong), pos, v));
+    }
+    // base-32 numbers and Kindle URLs
+    {
+        u32 v = 0;
+        utassert(kf8::ParseBase32("0001", 4, v) && v == 1);
+        utassert(kf8::ParseBase32("00ON", 4, v) && v == 791);
+        utassert(kf8::ParseBase32("v", 1, v) && v == 31);
+        utassert(!kf8::ParseBase32("W", 1, v));
+        utassert(!kf8::ParseBase32("", 0, v));
+        utassert(!kf8::ParseBase32("VVVVVVVV", 8, v));
+
+        const char* s = "kindle:embed:0003?mime=image/jpg\" x";
+        kf8::Url url = kf8::ParseUrl(s, s + str::Len(s));
+        utassert(url.kind == kf8::UrlKind::Embed && url.a == 3 && url.len == 32);
+        s = "kindle:flow:0001?mime=text/css)";
+        url = kf8::ParseUrl(s, s + str::Len(s));
+        utassert(url.kind == kf8::UrlKind::Flow && url.a == 1 && url.len == 30);
+        s = "kindle:pos:fid:0007:off:0000000314\"";
+        url = kf8::ParseUrl(s, s + str::Len(s));
+        utassert(url.kind == kf8::UrlKind::Pos && url.a == 7 && url.b == 3108);
+        s = "kindle:pos:fid:00X1:off:0001";
+        url = kf8::ParseUrl(s, s + str::Len(s));
+        utassert(url.kind == kf8::UrlKind::None);
+        s = "kindle:embed:";
+        url = kf8::ParseUrl(s, s + str::Len(s));
+        utassert(url.kind == kf8::UrlKind::None);
+    }
+    // style sheet media blocks
+    {
+        const char* css =
+            "a{}@media amzn-kf8{b{c:d}}@media amzn-mobi{e{}}/* @media x{ */f{content:\"}\"}"
+            "@media screen and (max-width:1px){g{}}@media only screen, print{h{}}";
+        str::Str out;
+        kf8::UnwrapMediaBlocks(css, str::Len(css), out);
+        utassert(Kf8StrIs(out, "a{}b{c:d}\n/* @media x{ */f{content:\"}\"}h{}\n"));
+        out.Reset();
+        const char* open = "a{}@media all{b{";
+        kf8::UnwrapMediaBlocks(open, str::Len(open), out);
+        utassert(Kf8StrIs(out, "a{}b{\n"));
+    }
+    // fragments inserted into skeletons
+    {
+        const char* skel = "<html><body aid=\"0\"></body></html>";
+        str::Str flow;
+        flow.Append(skel);
+        flow.Append("<p>Hi</p>");
+        Vec<kf8::Skeleton> skeletons;
+        kf8::Skeleton sk;
+        sk.fragmentCount = 1;
+        sk.pos = 0;
+        sk.len = (u32)str::Len(skel);
+        skeletons.Append(sk);
+        kf8::Fragment f;
+        f.insertPos = 20;
+        f.len = 9;
+        f.aid.Append("0");
+        Vec<kf8::Fragment*> fragments;
+        fragments.Append(&f);
+        Vec<kf8::Part*> parts;
+        Vec<int> fragmentPart;
+        ByteSlice d((const u8*)flow.Get(), flow.size());
+        utassert(kf8::BuildParts(d, skeletons, fragments, parts, fragmentPart));
+        utassert(parts.size() == 1 && fragmentPart.size() == 1 && fragmentPart[0] == 0);
+        utassert(Kf8StrIs(parts[0]->html, "<html><body aid=\"0\"><p>Hi</p></body></html>"));
+        utassert(parts[0]->start == 0 && parts[0]->end == flow.size());
+        DeleteVecMembers(parts);
+        fragmentPart.Reset();
+        // an insert position inside a tag falls back to the element's content
+        f.insertPos = 10;
+        utassert(kf8::BuildParts(d, skeletons, fragments, parts, fragmentPart));
+        utassert(parts.size() == 1 && Kf8StrIs(parts[0]->html, "<html><body aid=\"0\"><p>Hi</p></body></html>"));
+        DeleteVecMembers(parts);
+        fragmentPart.Reset();
+        // fragment beyond the flow
+        f.insertPos = 20;
+        f.len = 100;
+        utassert(!kf8::BuildParts(d, skeletons, fragments, parts, fragmentPart));
+        DeleteVecMembers(parts);
+        fragmentPart.Reset();
+        // more fragments claimed than exist
+        f.len = 9;
+        skeletons[0].fragmentCount = 2;
+        utassert(!kf8::BuildParts(d, skeletons, fragments, parts, fragmentPart));
+        DeleteVecMembers(parts);
+    }
+    // index records
+    {
+        u8 header[80]{};
+        memcpy(header, "INDX", 4);
+        header[7] = 56; // header length
+        header[27] = 1; // data records
+        header[55] = 1; // CNCX records
+        u8 tagx[] = {'T', 'A', 'G', 'X', 0, 0, 0, 24, 0, 0, 0, 1, 1, 1, 0x01, 0, 6, 2, 0x02, 0, 0, 0, 0, 1};
+        memcpy(header + 56, tagx, sizeof(tagx));
+        u8 data[64]{};
+        memcpy(data, "INDX", 4);
+        data[7] = 28;
+        u8 entries[] = {2, 'A', 'B', 0x03, 0x85, 0x81, 0x82, 1, 'C', 0x01, 0x02, 0xAC};
+        memcpy(data + 28, entries, sizeof(entries));
+        size_t idxt = 28 + sizeof(entries);
+        memcpy(data + idxt, "IDXT", 4);
+        data[idxt + 5] = 28;
+        data[idxt + 7] = 35;
+        data[23] = (u8)idxt;
+        data[27] = 2;
+        u8 cncx[] = {0x85, 'H', 'e', 'l', 'l', 'o'};
+        ByteSlice hdr(header, sizeof(header));
+        ByteSlice dat(data, idxt + 8);
+        ByteSlice cnc(cncx, sizeof(cncx));
+        u32 nData = 0;
+        u32 nCncx = 0;
+        utassert(kf8::ReadIndexHeader(hdr, &nData, &nCncx) && nData == 1 && nCncx == 1);
+        {
+            kf8::Index idx;
+            utassert(kf8::ParseIndex(hdr, &dat, 1, &cnc, 1, idx));
+            utassert(idx.Count() == 2);
+            size_t n = 0;
+            const char* name = idx.Name(0, &n);
+            utassert(n == 2 && memeq(name, "AB", 2));
+            utassert(idx.Value(0, 1, 0, 0) == 5);
+            const u32* v = nullptr;
+            utassert(idx.Values(0, 6, &v) == 2 && v[0] == 1 && v[1] == 2);
+            utassert(idx.Value(1, 1, 0, 0) == 300);
+            utassert(idx.Value(1, 6, 0, 99) == 99);
+            str::Str s;
+            utassert(idx.CncxString(0, s, 100) && Kf8StrIs(s, "Hello"));
+            s.Reset();
+            utassert(idx.CncxString(0, s, 3) && Kf8StrIs(s, "Hel"));
+            s.Reset();
+            utassert(!idx.CncxString(0x10000, s, 100));
+            utassert(!idx.CncxString(2, s, 100));
+        }
+        {
+            // a CNCX string is cut at a UTF-8 character boundary
+            const u8 utf8[] = {0x84, 'a', 0xC3, 0xA9, 'b'};
+            kf8::Index idx;
+            idx.cncx.Append(ByteSlice(utf8, sizeof(utf8)).Clone());
+            str::Str s;
+            utassert(idx.CncxString(0, s, 2) && Kf8StrIs(s, "a"));
+            s.Reset();
+            utassert(idx.CncxString(0, s, 3) && Kf8StrIs(s, "a\xC3\xA9"));
+        }
+        {
+            // entry offsets outside the record
+            data[idxt + 7] = 200;
+            kf8::Index idx;
+            utassert(!kf8::ParseIndex(hdr, &dat, 1, &cnc, 1, idx));
+            data[idxt + 7] = 35;
+        }
+        {
+            // more entries than the IDXT holds
+            data[27] = 200;
+            kf8::Index idx;
+            utassert(!kf8::ParseIndex(hdr, &dat, 1, &cnc, 1, idx));
+            data[27] = 2;
+        }
+        {
+            // a value that runs past its entry
+            data[28 + 6] = 0x02;
+            kf8::Index idx;
+            utassert(!kf8::ParseIndex(hdr, &dat, 1, &cnc, 1, idx));
+            data[28 + 6] = 0x82;
+        }
+        {
+            // truncated header
+            ByteSlice shortHdr(header, 60);
+            kf8::Index idx;
+            utassert(!kf8::ParseIndex(shortHdr, &dat, 1, &cnc, 1, idx));
+        }
+    }
+    // link targets and markup rewriting
+    {
+        const char* html = "<html><body><h2 id=\"s1\">T</h2><p aid=\"X1\">p</p><p>q</p></body></html>";
+        size_t len = str::Len(html);
+        str::Str id;
+        utassert(kf8::TargetId(html, len, 12, id) && Kf8StrIs(id, "s1"));
+        id.Reset();
+        utassert(kf8::TargetId(html, len, 30, id) && Kf8StrIs(id, "aid-X1"));
+        id.Reset();
+        utassert(kf8::TargetId(html, len, 24, id) && Kf8StrIs(id, "s1"));
+        id.Reset();
+        utassert(kf8::TargetId(html, len, 46, id) && Kf8StrIs(id, "aid-X1"));
+        id.Reset();
+        utassert(!kf8::TargetId(html, len, 0, id));
+        utassert(!kf8::TargetId(html, len, len + 1, id));
+
+        const char* doc =
+            "<html><head><title>x</title></head><body aid=\"0\"><style>@media amzn-kf8{p{color:red}}</style>"
+            "<p id=\"a\" aid=\"1\">t</p><img src=\"kindle:embed:0002?mime=image/jpg\"/></body></html>";
+        str::Str out;
+        utassert(kf8::RewriteMarkup(doc, str::Len(doc), "width=600, height=800", out, 1000));
+        utassert(
+            Kf8StrIs(out,
+                     "<html><head><meta name=\"viewport\" content=\"width=600, height=800\"/><title>x</title></head>"
+                     "<body id=\"aid-0\" aid=\"0\"><style>p{color:red}\n</style><p id=\"a\" aid=\"1\">t</p>"
+                     "<img src=\"kindle:embed:0002?mime=image/jpg\"/></body></html>"));
+        Kf8TestMapper mapper;
+        str::Str replaced;
+        utassert(kf8::ReplaceUrls(out.Get(), out.size(), &mapper, replaced, 1000));
+        utassert(str::Find(replaced.Get(), "<img src=\"res2\"/>") != nullptr);
+        utassert(str::Find(replaced.Get(), "kindle:") == nullptr);
+        // no second viewport when the document has one
+        const char* fixed = "<html><head><meta name=\"viewport\" content=\"width=1, height=1\"/></head></html>";
+        out.Reset();
+        utassert(kf8::RewriteMarkup(fixed, str::Len(fixed), "width=600, height=800", out, 1000));
+        utassert(Kf8StrIs(out, fixed));
+        // unterminated tags and comments are copied as they are
+        const char* broken = "<p>a<!-- b <div aid=\"2\"";
+        out.Reset();
+        utassert(kf8::RewriteMarkup(broken, str::Len(broken), nullptr, out, 1000));
+        utassert(Kf8StrIs(out, broken));
+        // output limit
+        out.Reset();
+        utassert(!kf8::RewriteMarkup(doc, str::Len(doc), "width=600, height=800", out, 100));
+
+        // link targets come from markup only, not from comments or style sheets
+        const char* hidden = "<p><!-- <i id=\"c\"> --><style>p{content:\"<b id='s'>\"}</style><b id=\"t\">x</b></p>";
+        Vec<kf8::IdAnchor> anchors;
+        utassert(kf8::FindIdAnchors(hidden, str::Len(hidden), anchors, 10) && anchors.size() == 1);
+        id.Reset();
+        utassert(kf8::AnchorId(hidden, anchors, str::Len(hidden), id) && Kf8StrIs(id, "t"));
+        anchors.Reset();
+        utassert(!kf8::FindIdAnchors(html, len, anchors, 1));
+    }
+    TestKf8Limits();
+}
+
 static void TestLzsaEntryNames() {
     const char* safe[] = {"libmupdf.dll", "sub/Read Me.txt", R"(sub\deeper/file..txt)", ".metadata",
                           "dir/COM10.bin", "sub/\xE2\x98\x83.txt"};
@@ -178,6 +595,7 @@ int main(int, char**) {
     TestSetupLogEncoding();
     TestArchiveBudget();
     TestLzsaEntryNames();
+    TestKf8Index();
 
     int res = utassert_print_results();
     DestroyTempAllocator();

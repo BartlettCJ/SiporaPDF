@@ -21,6 +21,7 @@
 #include "PalmDbReader.h"
 #include "MobiDoc.h"
 #include "SiporaPrintReplica.h"
+#include "SiporaKf8.h"
 
 #include "utils/Log.h"
 
@@ -940,6 +941,68 @@ static size_t GetRealRecordSize(const u8* recData, size_t recLen, size_t trailer
     }
 
     return recLen;
+}
+
+// Sipora: text record decoding for the KF8 reader (see SiporaKf8.h)
+struct MobiTextDecoder {
+    int compression = 0;
+    size_t trailersCount = 0;
+    bool multibyte = false;
+    HuffDicDecompressor* huff = nullptr;
+};
+
+void DeleteMobiTextDecoder(MobiTextDecoder* dec) {
+    if (dec) {
+        delete dec->huff;
+        delete dec;
+    }
+}
+
+MobiTextDecoder* NewMobiTextDecoder(int compression, bool hasExtraFlags, u16 extraFlags, ByteSlice* huffRecords,
+                                    size_t nHuffRecords) {
+    if (compression != COMPRESSION_NONE && compression != COMPRESSION_PALM && compression != COMPRESSION_HUFF) {
+        return nullptr;
+    }
+    MobiTextDecoder* dec = new MobiTextDecoder();
+    dec->compression = compression;
+    if (hasExtraFlags) {
+        u16 flags = extraFlags;
+        dec->multibyte = (flags & 1) != 0;
+        while (flags > 1) {
+            if (0 != (flags & 2)) {
+                dec->trailersCount++;
+            }
+            flags = flags >> 1;
+        }
+    }
+    if (compression == COMPRESSION_HUFF) {
+        bool ok = nHuffRecords >= 2 && nHuffRecords - 1 <= kCdicsMax;
+        dec->huff = new HuffDicDecompressor();
+        ok = ok && dec->huff->SetHuffData(huffRecords[0].data(), huffRecords[0].size());
+        for (size_t i = 1; ok && i < nHuffRecords; i++) {
+            ok = huffRecords[i].size() <= (u32)-1 &&
+                 dec->huff->AddCdicData(huffRecords[i].data(), (u32)huffRecords[i].size());
+        }
+        if (!ok) {
+            DeleteMobiTextDecoder(dec);
+            return nullptr;
+        }
+    }
+    return dec;
+}
+
+bool MobiTextDecodeRecord(MobiTextDecoder* dec, const u8* data, size_t size, str::Str& out) {
+    size_t n = GetRealRecordSize(data, size, dec->trailersCount, dec->multibyte);
+    if (kInvalidSize == n) {
+        return false;
+    }
+    if (COMPRESSION_NONE == dec->compression) {
+        return n <= kMaxMobiTextSize - out.size() && out.Append(data, n);
+    }
+    if (COMPRESSION_PALM == dec->compression) {
+        return PalmdocUncompress(data, n, out);
+    }
+    return dec->huff->Decompress((u8*)data, n, out) && !dec->huff->WorkLimitReached();
 }
 
 ByteSlice ReadPrintReplicaRecords(PdbReader* pdb) {
