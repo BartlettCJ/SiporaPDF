@@ -413,6 +413,7 @@ function sumatrapdf_files()
     "UltraScroll.h",
     "SiporaCacheSwitch.h",
     "SiporaPresentationLayout.h",
+    "SiporaSidebarWidth.h",
     "RegistryInstaller.*",
     "RegistryPreview.*",
     "RegistrySearchFilter.*",

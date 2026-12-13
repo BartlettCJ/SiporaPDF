@@ -93,6 +93,7 @@
 #include "SiporaOpenError.h"
 #include "SiporaCacheSwitch.h"
 #include "SiporaPasteOpen.h"
+#include "SiporaSidebarWidth.h"
 
 #include "utils/Log.h"
 
@@ -508,6 +509,25 @@ char* HwndPasswordUI::GetPassword(const char* path, u8* fileDigest, u8 decryptio
     return Dialog_GetPassword(hwnd, path, rememberPwd);
 }
 
+// DPI times UI scale percent that the sidebar of frame `hwnd` is laid out for:
+// the scale RefreshUltraChrome last applied, or the current one before that
+static int SidebarLayoutScaleFor(HWND hwnd, MainWindow* win) {
+    if (win && win->ultraChromeDpi > 0 && win->ultraChromeScale > 0) {
+        return SidebarLayoutScale(win->ultraChromeDpi, win->ultraChromeScale);
+    }
+    return SidebarLayoutScale(DpiGet(hwnd), GetUltraDpiScale(hwnd));
+}
+
+// the saved sidebar width (gGlobalPrefs->sidebarDx) in the pixels of frame `hwnd`
+static int SavedSidebarDxInPixels(HWND hwnd, MainWindow* win) {
+    int layoutScale = SidebarLayoutScaleFor(hwnd, win);
+    return SidebarDxToPixels(gGlobalPrefs->sidebarDx, gGlobalPrefs->sidebarDxAt96Dpi, layoutScale);
+}
+
+int SidebarDxForNewWindow(MainWindow* win) {
+    return SavedSidebarDxInPixels(win->hwndFrame, win);
+}
+
 // update global windowState for next default launch when either
 // no pdf is opened or a document without window dimension information
 void RememberDefaultWindowPosition(MainWindow* win) {
@@ -526,7 +546,9 @@ void RememberDefaultWindowPosition(MainWindow* win) {
         gGlobalPrefs->windowState = WIN_STATE_NORMAL;
     }
 
-    gGlobalPrefs->sidebarDx = WindowRect(win->hwndTocBox).dx;
+    int sidebarDx = WindowRect(win->hwndTocBox).dx;
+    gGlobalPrefs->sidebarDx = SidebarDxFromPixels(sidebarDx, SidebarLayoutScaleFor(win->hwndFrame, win));
+    gGlobalPrefs->sidebarDxAt96Dpi = true;
 
     /* don't update the window's dimensions if it is maximized, mimimized or fullscreened */
     if (WIN_STATE_NORMAL == gGlobalPrefs->windowState && !IsIconic(win->hwndFrame) && !win->presentation) {
@@ -3923,8 +3945,19 @@ static void RefreshUltraChrome(MainWindow* win) {
     if (win->ultraChromeDpi == dpi && win->ultraChromeScale == scale) {
         return;
     }
+    // keep the sidebar's size relative to the interface; the toolbar re-creation
+    // below lays the frame out with the new width
+    const int oldLayoutScale = SidebarLayoutScaleFor(hwnd, win);
     win->ultraChromeDpi = dpi;
     win->ultraChromeScale = scale;
+    if (win->hwndTocBox) {
+        Rect rToc = WindowRect(win->hwndTocBox);
+        int sidebarDx = SidebarDxForScaleChange(rToc.dx, oldLayoutScale, SidebarLayoutScale(dpi, scale));
+        if (sidebarDx != rToc.dx) {
+            UINT flags = SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE;
+            SetWindowPos(win->hwndTocBox, nullptr, 0, 0, sidebarDx, rToc.dy, flags);
+        }
+    }
     if (win->tabsCtrl) {
         win->tabsCtrl->SetFont(GetAppFont(hwnd));
         win->tabsCtrl->LayoutTabs();
@@ -3947,6 +3980,8 @@ static void RefreshUltraChrome(MainWindow* win) {
     }
     ReCreateToolbar(win);
     RelayoutCaption(win);
+    // save the sidebar width as laid out at the new scale
+    RememberDefaultWindowPosition(win);
     win->RedrawAll(true);
     const Rect display = GetFullscreenRect(hwnd);
     UltraTrace(UltraEvent::Chrome, 0, 0, 0, 0, dpi, scale, display.dx, display.dy, WindowRect(win->hwndToolbar).dy);
@@ -6569,9 +6604,9 @@ static LRESULT FrameOnCommand(MainWindow* win, HWND hwnd, UINT msg, WPARAM wp, L
 constexpr LONG kWinMinDx = 500;
 constexpr LONG kWinMinDy = 320;
 
-static LRESULT OnFrameGetMinMaxInfo(MINMAXINFO* info) {
+static LRESULT OnFrameGetMinMaxInfo(HWND hwnd, MainWindow* win, MINMAXINFO* info) {
     // limit windows min width to prevent render loop when siderbar is too big
-    info->ptMinTrackSize.x = kWinMinDx - kSidebarMinDx + gGlobalPrefs->sidebarDx;
+    info->ptMinTrackSize.x = kWinMinDx - kSidebarMinDx + SavedSidebarDxInPixels(hwnd, win);
     info->ptMinTrackSize.y = kWinMinDy;
     return 0;
 }
@@ -6620,7 +6655,7 @@ LRESULT CALLBACK WndProcSumatraFrame(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) 
             return 0;
 
         case WM_GETMINMAXINFO:
-            return OnFrameGetMinMaxInfo((MINMAXINFO*)lp);
+            return OnFrameGetMinMaxInfo(hwnd, win, (MINMAXINFO*)lp);
 
         case WM_MOVE:
             if (win) {

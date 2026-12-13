@@ -884,7 +884,7 @@ extern void TocTreeKeyDown2(TreeView::KeyDownEvent*);
 
 void CreateFavorites(MainWindow* win) {
     HMODULE h = GetModuleHandleW(nullptr);
-    int dx = gGlobalPrefs->sidebarDx;
+    int dx = SidebarDxForNewWindow(win);
     DWORD dwStyle = WS_CHILD | WS_CLIPCHILDREN;
     win->hwndFavBox = CreateWindowW(WC_STATIC, L"", dwStyle, 0, 0, dx, 0, win->hwndFrame, (HMENU) nullptr, h, nullptr);
 

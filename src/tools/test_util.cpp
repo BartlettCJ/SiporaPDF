@@ -12,6 +12,7 @@
 #include "Settings.h"
 #include "DisplayMode.h"
 #include "SiporaPresentationLayout.h"
+#include "SiporaSidebarWidth.h"
 
 // must be last due to assert() over-write
 #include "utils/UtAssert.h"
@@ -771,6 +772,79 @@ static void TestPresentationDisplayMode() {
     }
 }
 
+static void TestSidebarWidth() {
+    const int base = SidebarLayoutScale(96, 100);
+    const int hd = SidebarLayoutScale(120, 100);  // 1920x1080 at 125%, automatic UI scale 100%
+    const int uhd = SidebarLayoutScale(192, 125); // 3840x2160 at 200%, automatic UI scale 125%
+    utassert(base == kSidebarBaseLayoutScale);
+
+    // saved widths are pixels at 96 DPI and 100% UI scale
+    utassert(SidebarDxToPixels(240, true, base) == 240);
+    utassert(SidebarDxToPixels(240, true, hd) == 300);
+    utassert(SidebarDxToPixels(240, true, uhd) == 600);
+    utassert(SidebarDxToPixels(240, true, SidebarLayoutScale(96, 200)) == 480);
+    utassert(SidebarDxFromPixels(300, hd) == 240);
+    utassert(SidebarDxFromPixels(600, uhd) == 240);
+    utassert(SidebarDxFromPixels(646, uhd) == 258);
+
+    // one saved width takes the same share of a maximized window on either monitor
+    // (3840 px wide on the 4K monitor, 1920 px on the HD one)
+    int onHd = SidebarDxToPixels(258, true, hd);
+    int onUhd = SidebarDxToPixels(258, true, uhd);
+    utassert(onHd == 323 && onUhd == 645);
+    utassert(std::abs(onHd * 3840 - onUhd * 1920) <= 1920);
+
+    // nothing saved: 0 stays 0, so the default width (a quarter of the window) applies
+    utassert(SidebarDxToPixels(0, true, uhd) == 0);
+    utassert(SidebarDxToPixels(0, false, uhd) == 0);
+    utassert(SidebarDxToPixels(-5, true, uhd) == 0);
+    utassert(SidebarDxFromPixels(0, uhd) == 0);
+
+    // a width from an older settings file is screen pixels and is used once as it is
+    utassert(SidebarDxToPixels(646, false, hd) == 646);
+    utassert(SidebarDxToPixels(646, false, uhd) == 646);
+    // remembering it converts it with the window's scale
+    utassert(SidebarDxFromPixels(646, hd) == 517);
+    utassert(SidebarDxToPixels(517, true, hd) == 646);
+
+    // restore and save at the same scale gives back the same saved width; save and
+    // restore gives back the width within half a saved unit (1 px at 250%)
+    const int scales[] = {base,
+                          hd,
+                          uhd,
+                          SidebarLayoutScale(144, 100),
+                          SidebarLayoutScale(96, 250),
+                          SidebarLayoutScale(192, 100),
+                          SidebarLayoutScale(288, 150)};
+    for (int scale : scales) {
+        for (int saved = 60; saved <= 2000; saved += 3) {
+            utassert(SidebarDxFromPixels(SidebarDxToPixels(saved, true, scale), scale) == saved);
+        }
+        for (int dx = 150; dx <= 2000; dx += 7) {
+            int diff = SidebarDxToPixels(SidebarDxFromPixels(dx, scale), true, scale) - dx;
+            utassert(2 * std::abs(diff) * base <= scale + base);
+        }
+    }
+
+    // moving to another monitor scales the panel by the change in DPI and UI scale
+    utassert(SidebarDxForScaleChange(646, uhd, hd) == 323);
+    utassert(SidebarDxForScaleChange(323, hd, uhd) == 646);
+    utassert(SidebarDxForScaleChange(300, hd, hd) == 300);
+    utassert(SidebarDxForScaleChange(400, base, SidebarLayoutScale(144, 100)) == 600);
+    // a UI scale change alone (automatic UI scale on monitors with the same DPI)
+    utassert(SidebarDxForScaleChange(500, SidebarLayoutScale(144, 125), SidebarLayoutScale(144, 100)) == 400);
+    // the result matches a width saved on one monitor and restored on the other
+    for (int dx = 150; dx <= 1500; dx += 11) {
+        int moved = SidebarDxForScaleChange(dx, uhd, hd);
+        int restored = SidebarDxToPixels(SidebarDxFromPixels(dx, uhd), true, hd);
+        utassert(moved - restored <= 1 && restored - moved <= 1);
+    }
+    // no width or an unknown scale: unchanged
+    utassert(SidebarDxForScaleChange(0, uhd, hd) == 0);
+    utassert(SidebarDxForScaleChange(300, 0, hd) == 300);
+    utassert(SidebarDxForScaleChange(300, uhd, 0) == 300);
+}
+
 int main(int, char**) {
     printf("Running unit tests\n");
 
@@ -803,6 +877,7 @@ int main(int, char**) {
     TestExtendedCacheSwitch();
     TestPastedPaths();
     TestPresentationDisplayMode();
+    TestSidebarWidth();
 
     int res = utassert_print_results();
     DestroyTempAllocator();

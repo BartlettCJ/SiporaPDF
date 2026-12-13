@@ -697,7 +697,18 @@ const globalPrefs: Field[] = [
     true,
     "if true, we show a list of frequently read documents when no document is loaded",
   ),
-  mkField("SidebarDx", Int, 0, "width of favorites/bookmarks sidebar (if shown)"),
+  mkField(
+    "SidebarDx",
+    Int,
+    0,
+    "width of favorites/bookmarks sidebar (if shown), in pixels at 96 DPI and 100% UI scale",
+  ),
+  mkField(
+    "SidebarDxAt96Dpi",
+    Bool,
+    false,
+    "set by SiporaPDF when it saves SidebarDx. If false, SidebarDx is in screen pixels and is read as such once",
+  ),
   setVersion(mkField("ScrollbarInSinglePage", Bool, false, "if true, we show scrollbar in single page mode"), "3.6"),
   setVersion(mkField("SmoothScroll", Bool, false, "if true, implements smooth scrolling"), "3.6"),
   setVersion(

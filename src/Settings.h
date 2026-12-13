@@ -445,8 +445,12 @@ struct GlobalPrefs {
     // if true, we show a list of frequently read documents when no
     // document is loaded
     bool showStartPage;
-    // width of favorites/bookmarks sidebar (if shown)
+    // width of favorites/bookmarks sidebar (if shown), in pixels at 96 DPI
+    // and 100% UI scale
     int sidebarDx;
+    // set by SiporaPDF when it saves SidebarDx. If false, SidebarDx is in
+    // screen pixels and is read as such once
+    bool sidebarDxAt96Dpi;
     // if true, we show scrollbar in single page mode
     bool scrollbarInSinglePage;
     // if true, implements smooth scrolling
@@ -830,6 +834,7 @@ static const FieldInfo gGlobalPrefsFields[] = {
     {offsetof(GlobalPrefs, showLinks), SettingType::Bool, false},
     {offsetof(GlobalPrefs, showStartPage), SettingType::Bool, true},
     {offsetof(GlobalPrefs, sidebarDx), SettingType::Int, 0},
+    {offsetof(GlobalPrefs, sidebarDxAt96Dpi), SettingType::Bool, false},
     {offsetof(GlobalPrefs, scrollbarInSinglePage), SettingType::Bool, false},
     {offsetof(GlobalPrefs, smoothScroll), SettingType::Bool, false},
     {offsetof(GlobalPrefs, fastScrollOverScrollbar), SettingType::Bool, false},
@@ -884,7 +889,7 @@ static const FieldInfo gGlobalPrefsFields[] = {
     {(size_t)-1, SettingType::Comment, (intptr_t)"Settings below are not recognized by the current version"},
 };
 static const StructInfo gGlobalPrefsInfo = {
-    sizeof(GlobalPrefs), 91, gGlobalPrefsFields,
+    sizeof(GlobalPrefs), 92, gGlobalPrefsFields,
     "\0\0CheckForUpdates\0"
     "PageCacheEnabled\0PageCacheMiB\0MemoryReserveMiB\0CacheIdleSeconds\0CacheBackgroundSeconds\0"
     "CacheRetentionVersion\0PrefetchWholeDocument\0MissedPageWarning\0UIScalePercent\0AutoUIScale\0PerformanceTraces\0"
@@ -892,7 +897,8 @@ static const StructInfo gGlobalPrefsInfo = {
     "it\0FullPathI"
     "nTitle\0InverseSearchCmdLine\0LazyLoading\0MainWindowBackground\0NoHomeTab\0HomePageSortByFrequentlyRead\0ReloadMo"
     "difiedDocuments\0RememberOpenedFiles\0RememberStatePerDocument\0RestoreSession\0ReuseInstance\0ShowMenubar\0ShowTo"
-    "olbar\0ShowFavorites\0ShowToc\0ShowLinks\0ShowStartPage\0SidebarDx\0ScrollbarInSinglePage\0SmoothScroll\0FastScrol"
+    "olbar\0ShowFavorites\0ShowToc\0ShowLinks\0ShowStartPage\0SidebarDx\0SidebarDxAt96Dpi\0ScrollbarInSinglePage\0Smoot"
+    "hScroll\0FastScrol"
     "lOverScrollbar\0PreventSleepInFullscreen\0TabWidth\0Theme\0TocDy\0ToolbarSize\0TreeFontName\0TreeFontSize\0UIFontS"
     "ize\0DisableAntiAlias\0UseSysColors\0UseTabs\0ZoomLevels\0ZoomIncrement\0\0FixedPageUI\0\0EBookUI\0\0ComicBookUI\0"
     "\0ChmUI\0\0Annotations\0\0ExternalViewers\0\0ForwardSearch\0\0PrinterDefaults\0\0SelectionHandlers\0\0Shortcuts\0"

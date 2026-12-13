@@ -209,6 +209,24 @@
 - `src/tools/test_util.cpp` tests the layout mapping. `docs/md/Scrolling-and-zooming.md`,
   `docs/md/Keyboard-shortcuts.md`, `docs/md/Command-line-arguments.md` and `docs/manual.dat` describe the behaviour.
 
+## Sidebar width across monitors and UI scales
+
+- `src/SiporaSidebarWidth.h` (new, header only, listed in `premake5.files.lua`) converts sidebar widths between a
+  window's pixels and the saved unit, pixels at 96 DPI and 100% UI scale, and scales a width when the window's DPI
+  or UI scale changes.
+- `src/SumatraPDF.cpp`: `RememberDefaultWindowPosition` saves `SidebarDx` in that unit and sets
+  `SidebarDxAt96Dpi`. `RefreshUltraChrome`, which runs on `WM_DPICHANGED` and `WM_MOVE`, scales the ToC box by the
+  change in DPI times UI scale before the frame is laid out again, then saves the new width. `WM_GETMINMAXINFO`
+  converts the saved width to the window's pixels. At run time widths, the splitter, the minimum (150 px) and the
+  maximum (half the client width) stay in the window's pixels.
+- `src/SumatraPDF.h` declares `SidebarDxForNewWindow`, which `src/TableOfContents.cpp` (`CreateToc`) and
+  `src/Favorites.cpp` (`CreateFavorites`) use for the initial width instead of the raw `SidebarDx`.
+- `cmd/gen-settings.ts` and `src/Settings.h` add `SidebarDxAt96Dpi` after `SidebarDx` and describe the unit. A file
+  without it holds `SidebarDx` in screen pixels; that value is applied unchanged once and saved in the new unit.
+  The `SidebarDx` copies in `FileStates` and `SessionData` mirror the global value and are not read.
+- `src/tools/test_util.cpp` tests the conversions. `docs/md/Advanced-options-settings.md` and `docs/manual.dat`
+  document the setting.
+
 ## Shared security and stability fixes
 
 - `src/AppTools.cpp`, `src/PdfSync.cpp` and `src/SearchAndDDE.cpp` validate inverse-search paths and preserve editor template quoting.

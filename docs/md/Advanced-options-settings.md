@@ -39,6 +39,7 @@ Advanced settings file also stores the history and state of opened files so that
 | `AutoUIScale` | `true` | Enlarge the UI on 4K displays when `UIScalePercent` is 100. Applies on restart. |
 | `PerformanceTraces` | `false` | Save bounded local performance traces. Applies on restart. |
 | `SaveThumbnails` | `true` | Save thumbnails of recently opened documents and show them on the start page. The **Save thumbnails** boxes on the start page and in **Settings > Options...** change it. |
+| `SidebarDxAt96Dpi` | `false` | Set to `true` by SiporaPDF when it saves `SidebarDx`, the width of the Bookmarks and Favorites sidebar. `SidebarDx` is then in pixels at 96 DPI and 100% UI scale, and each window converts it to its own monitor's DPI and UI scale, so the sidebar keeps its size on every monitor. With `false`, `SidebarDx` is read once as screen pixels, as earlier versions saved it. |
 | `ShiftScrollSpeed` | `3` | Vertical Shift+wheel multiplier when horizontal scrolling is unavailable. Use 2 through 10, or 1 or less to disable. Values above 10 use 10. |
 
 Boolean settings take `true` or `false`.
@@ -130,8 +131,13 @@ ShowLinks = false
 ; loaded
 ShowStartPage = true
 
-; width of favorites/bookmarks sidebar (if shown)
+; width of favorites/bookmarks sidebar (if shown), in pixels at 96 DPI and 100%
+; UI scale
 SidebarDx = 0
+
+; set by SiporaPDF when it saves SidebarDx. If false, SidebarDx is in screen
+; pixels and is read as such once
+SidebarDxAt96Dpi = false
 
 ; if true, we show scrollbar in single page mode (introduced in version 3.6)
 ScrollbarInSinglePage = false

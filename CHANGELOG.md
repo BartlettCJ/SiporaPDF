@@ -15,6 +15,11 @@ version.
   kept for manga. `Ctrl + 6`, `Ctrl + 7` and `Ctrl + 8` switch the layout while presenting; continuous view and the
   spread overview stay off. Leaving the presentation restores the earlier view and zoom, and `b` still blanks the
   screen. On the command line, `-view` sets the view that `-presentation` starts from.
+- The Bookmarks and Favorites sidebar keeps its size when a window moves to a monitor with a different display
+  scale, instead of keeping its width in pixels: a sidebar sized on a 4K monitor no longer comes up twice as wide on
+  an HD one. The saved width (`SidebarDx`) is now independent of the monitor and the UI scale, so it fits whichever
+  monitor the window opens on. A width saved by an earlier version is used as it is the first time, then saved in
+  the new form.
 
 ## SiporaPDF v1.042
 
