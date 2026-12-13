@@ -176,6 +176,24 @@
   languages. `docs/md/Privacy.md`, `docs/md/How-we-store-settings.md`, `docs/md/Advanced-options-settings.md` and
   `docs/manual.dat` describe the thumbnails and how to turn them off and clear them.
 
+## Opening files from the clipboard
+
+- `src/Commands.h` adds the internal command `CmdSiporaPasteOpen`, and `src/Accelerators.cpp` binds `Ctrl+V` and
+  `Shift+Insert` to it. The command is left out of the accelerator table used while an edit control has focus, so
+  edit boxes keep their own paste, and is kept in the tree view table. `src/SumatraPDF.cpp` handles the command.
+- `src/Canvas.cpp` splits `OnDropFiles` into `GetDropFilesResolved` and `OpenDroppedFiles`, both now exported in
+  `src/Canvas.h`, so pasted files open the same way as dropped files. Dropping is unchanged.
+- `src/SiporaPasteOpen.cpp` and `src/SiporaPasteOpen.h` (new) read the clipboard: files copied in File Explorer
+  (`CF_HDROP`), or text whose every non-blank line is an absolute path or `file:` URL of an existing file, at most
+  20 lines, parsed by `src/SiporaPastePaths.cpp` and `src/SiporaPastePaths.h` (new). Otherwise a notification
+  says there is nothing to open.
+- `premake5.files.lua`, `cmd/build-with-mingw.ts` and the `vs2022` and `vs2026` project and filter files for
+  `SumatraPDF` and `SumatraPDF-dll` include the new files; the `test_util` project files and its `premake5` list
+  include `SiporaPastePaths`. `src/tools/test_util.cpp` tests the parsing.
+- `translations/translations-good.txt` and `translations/translations.txt` add the notification in all 72
+  languages. `docs/md/Keyboard-shortcuts.md`, `docs/md/Supported-document-formats.md` and `docs/manual.dat`
+  describe the shortcut.
+
 ## Shared security and stability fixes
 
 - `src/AppTools.cpp`, `src/PdfSync.cpp` and `src/SearchAndDDE.cpp` validate inverse-search paths and preserve editor template quoting.

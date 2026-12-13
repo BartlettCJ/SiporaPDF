@@ -593,6 +593,8 @@ function engines_files()
     "SiporaKf8*.*",
     "SiporaKpf.*",
     "SiporaOpenError.*",
+    "SiporaPasteOpen.*",
+    "SiporaPastePaths.*",
     "SiporaHomeThumbnails.*",
     "PdfCreator.*",
     "PalmDbReader.*",
@@ -985,6 +987,7 @@ function test_util_files()
     "SumatraUnitTests.cpp",
     "UltraOverview.*",
     "SiporaKf8Index.*",
+    "SiporaPastePaths.*",
     "tools/test_util.cpp"
   })
 end

@@ -102,6 +102,8 @@ You can [customize keyboard shortcuts](Customizing-keyboard-shortcuts.md). Also 
 ### Actions
 
 - `Ctrl + O` Open a new document
+- `Ctrl + V`, `Shift + Insert` Open the files on the clipboard: files copied in File Explorer, or full file paths
+  copied as text. See [Opening documents](Supported-document-formats.md#opening-documents)
 - `Ctrl + W` Close current document
 - `Ctrl + F4` Also close current document
 - `Ctrl + S` Save current document as...

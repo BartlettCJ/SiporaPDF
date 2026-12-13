@@ -4,6 +4,13 @@ SiporaPDF's version numbers have the form `vX.XXX`. Each build advances the numb
 can skip numbers. `SiporaPDF.exe -version` prints the version, the build revision, the SumatraPDF base and the MuPDF
 version.
 
+## Next release
+
+- `Ctrl + V` or `Shift + Insert` opens the files on the clipboard: files copied in File Explorer, or text that
+  is nothing but full file paths or `file:` URLs, up to 20, one per line. They open as dropped files do. With
+  anything else on the clipboard, a short message says there is nothing to open. In the Find and page boxes the
+  keys still paste text.
+
 ## SiporaPDF v1.042
 
 ### Kindle books

@@ -1,5 +1,6 @@
 #include "utils/BaseUtil.h"
 #include "utils/FileUtil.h"
+#include "utils/WinUtil.h"
 #include "utils/Log.h"
 #include "utils/WinDynCalls.h"
 #include "SiporaArchiveLimits.h"
@@ -7,6 +8,7 @@
 #include "SiporaLzsaEntryName.h"
 #include "SiporaKf8Index.h"
 #include "SiporaCacheSwitch.h"
+#include "SiporaPastePaths.h"
 
 // must be last due to assert() over-write
 #include "utils/UtAssert.h"
@@ -609,6 +611,134 @@ static void TestExtendedCacheSwitch() {
     utassert(!s.savedEnabled && s.offThisRun);
 }
 
+static bool PastedLineIs(const char* line, const char* expected) {
+    TempStr path = PastedLineToPathTemp(line);
+    if (!expected) {
+        return path == nullptr;
+    }
+    return path && str::Eq(path, expected);
+}
+
+static void TestPastedPaths() {
+    // one line to a path, without the file system
+    utassert(PastedLineIs(R"(C:\dir\file.pdf)", R"(C:\dir\file.pdf)"));
+    utassert(PastedLineIs("  \"C:\\dir\\a b.pdf\"\t", R"(C:\dir\a b.pdf)"));
+    utassert(PastedLineIs("C:/dir/file.pdf", R"(C:\dir\file.pdf)"));
+    utassert(PastedLineIs(R"(\\server\share\dir\file.pdf)", R"(\\server\share\dir\file.pdf)"));
+    utassert(PastedLineIs("\"\\\\server\\share\\file.pdf\"", R"(\\server\share\file.pdf)"));
+    utassert(PastedLineIs("//server/share/file.pdf", R"(\\server\share\file.pdf)"));
+    utassert(PastedLineIs("file:///C:/dir/a%20b.pdf", R"(C:\dir\a b.pdf)"));
+    utassert(PastedLineIs("FILE:///c:/dir/file.pdf#page=2", R"(c:\dir\file.pdf)"));
+    utassert(PastedLineIs("file:/C:/file.pdf", R"(C:\file.pdf)"));
+    utassert(PastedLineIs("file://localhost/C:/file.pdf", R"(C:\file.pdf)"));
+    utassert(PastedLineIs("file://server/share/a%20b.pdf", R"(\\server\share\a b.pdf)"));
+    utassert(PastedLineIs("file:////server/share/file.pdf", R"(\\server\share\file.pdf)"));
+    utassert(PastedLineIs("file://///server/share/file.pdf", R"(\\server\share\file.pdf)"));
+    utassert(PastedLineIs("file:///C:/caf%C3%A9%23.pdf", "C:\\caf\xC3\xA9#.pdf"));
+    // invisible marks round a path copied from a file's Properties dialog
+    utassert(PastedLineIs("\xE2\x80\xAA" R"(C:\dir\file.pdf)" "\xE2\x80\xAC", R"(C:\dir\file.pdf)"));
+    // relative paths, bare names and other text
+    utassert(PastedLineIs(nullptr, nullptr));
+    utassert(PastedLineIs("", nullptr));
+    utassert(PastedLineIs("\"\"", nullptr));
+    utassert(PastedLineIs("file.pdf", nullptr));
+    utassert(PastedLineIs(R"(dir\file.pdf)", nullptr));
+    utassert(PastedLineIs(R"(.\file.pdf)", nullptr));
+    utassert(PastedLineIs("../file.pdf", nullptr));
+    utassert(PastedLineIs(R"(\dir\file.pdf)", nullptr));
+    utassert(PastedLineIs("C:file.pdf", nullptr));
+    utassert(PastedLineIs("\"C:\\dir\\file.pdf", nullptr));
+    utassert(PastedLineIs("See C:\\dir\\file.pdf", nullptr));
+    utassert(PastedLineIs("https://example.com/file.pdf", nullptr));
+    // device paths, alternate data streams, incomplete UNC paths, URLs without a drive
+    utassert(PastedLineIs(R"(\\?\C:\dir\file.pdf)", nullptr));
+    utassert(PastedLineIs(R"(\\.\C:\dir\file.pdf)", nullptr));
+    utassert(PastedLineIs(R"(C:\dir\file.pdf:stream)", nullptr));
+    utassert(PastedLineIs(R"(\\server)", nullptr));
+    utassert(PastedLineIs(R"(\\server\)", nullptr));
+    utassert(PastedLineIs("file:///home/file.pdf", nullptr));
+    utassert(PastedLineIs("file:file.pdf", nullptr));
+    utassert(PastedLineIs("file:///C:/file.pdf%00.txt", nullptr));
+
+    // whole texts, with files made here
+    GUID guid{};
+    WCHAR name[40]{};
+    utassert(SUCCEEDED(CoCreateGuid(&guid)));
+    utassert(StringFromGUID2(guid, name, dimof(name)));
+    char* dir = str::Dup(path::JoinTemp(GetTempDirTemp(), ToUtf8Temp(name)));
+    char* sub = str::Dup(path::JoinTemp(dir, "sub"));
+    char* a = str::Dup(path::JoinTemp(dir, "a.pdf"));
+    char* b = str::Dup(path::JoinTemp(dir, "b c.pdf"));
+    utassert(dir::Create(dir) && dir::Create(sub));
+    utassert(file::WriteFile(a, ToByteSlice("%PDF-1.4")) && file::WriteFile(b, ToByteSlice("%PDF-1.4")));
+    TempStr aSlashes = str::DupTemp(a);
+    str::TransCharsInPlace(aSlashes, "\\", "/");
+    TempStr bSlashes = str::DupTemp(b);
+    str::TransCharsInPlace(bSlashes, "\\", "/");
+
+    StrVec paths;
+    utassert(ParsePastedFilePaths(a, paths) && paths.Size() == 1 && str::Eq(paths[0], a));
+    // Explorer's "Copy as path" for two files
+    paths.Reset();
+    TempStr text = str::FormatTemp("\"%s\"\r\n\"%s\"", a, b);
+    utassert(ParsePastedFilePaths(text, paths) && paths.Size() == 2 && str::Eq(paths[0], a) && str::Eq(paths[1], b));
+    paths.Reset();
+    utassert(ParsePastedFilePaths(bSlashes, paths) && paths.Size() == 1 && str::Eq(paths[0], b));
+    // file: URLs, with %20 for the space
+    paths.Reset();
+    TempStr bUrl = str::ReplaceTemp(bSlashes, " ", "%20");
+    text = str::FormatTemp("file:///%s\nfile:///%s\n", aSlashes, bUrl);
+    utassert(ParsePastedFilePaths(text, paths) && paths.Size() == 2 && str::Eq(paths[0], a) && str::Eq(paths[1], b));
+    // blank lines are skipped
+    paths.Reset();
+    text = str::FormatTemp("\r\n\r\n  %s  \r\n\t\r\n\n", a);
+    utassert(ParsePastedFilePaths(text, paths) && paths.Size() == 1 && str::Eq(paths[0], a));
+    // paths are appended
+    utassert(ParsePastedFilePaths(b, paths) && paths.Size() == 2 && str::Eq(paths[1], b));
+
+    // folders, missing files, relative paths and bare names open nothing
+    paths.Reset();
+    utassert(!ParsePastedFilePaths(dir, paths));
+    utassert(!ParsePastedFilePaths(sub, paths));
+    utassert(!ParsePastedFilePaths(str::JoinTemp(sub, "\\"), paths));
+    utassert(!ParsePastedFilePaths(path::JoinTemp(dir, "missing.pdf"), paths));
+    utassert(!ParsePastedFilePaths("a.pdf", paths));
+    utassert(!ParsePastedFilePaths(R"(sub\..\a.pdf)", paths));
+    utassert(!ParsePastedFilePaths(nullptr, paths));
+    utassert(!ParsePastedFilePaths("", paths));
+    utassert(!ParsePastedFilePaths(" \r\n\t\r\n", paths));
+    utassert(paths.Size() == 0);
+    // one line that is not a file stops the whole text, wherever it is
+    utassert(!ParsePastedFilePaths(str::FormatTemp("%s\r\n%s\r\nhello", a, b), paths));
+    utassert(!ParsePastedFilePaths(str::FormatTemp("Opened %s\r\n%s", a, b), paths));
+    utassert(!ParsePastedFilePaths(str::FormatTemp("%s\r\n%s", a, path::JoinTemp(dir, "missing.pdf")), paths));
+    utassert(!ParsePastedFilePaths(str::FormatTemp("%s\r\n%s", sub, a), paths));
+    utassert(paths.Size() == 0);
+
+    // at most kMaxPastedPaths lines
+    str::Str many;
+    for (int i = 0; i < kMaxPastedPaths; i++) {
+        many.AppendFmt("%s\r\n", (i % 2) ? a : b);
+    }
+    utassert(ParsePastedFilePaths(many.Get(), paths) && paths.Size() == kMaxPastedPaths);
+    paths.Reset();
+    many.Append("\r\n  \r\n");
+    utassert(ParsePastedFilePaths(many.Get(), paths) && paths.Size() == kMaxPastedPaths);
+    paths.Reset();
+    many.Append(a);
+    utassert(!ParsePastedFilePaths(many.Get(), paths) && paths.Size() == 0);
+
+    file::Delete(a);
+    file::Delete(b);
+    RemoveDirectoryW(ToWStrTemp(sub));
+    RemoveDirectoryW(ToWStrTemp(dir));
+    utassert(!dir::Exists(dir));
+    str::Free(dir);
+    str::Free(sub);
+    str::Free(a);
+    str::Free(b);
+}
+
 int main(int, char**) {
     printf("Running unit tests\n");
 
@@ -639,6 +769,7 @@ int main(int, char**) {
     TestLzsaEntryNames();
     TestKf8Index();
     TestExtendedCacheSwitch();
+    TestPastedPaths();
 
     int res = utassert_print_results();
     DestroyTempAllocator();

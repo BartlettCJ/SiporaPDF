@@ -1157,6 +1157,8 @@ const sumatraFiles: FileGroup[] = [
       "SiporaKf8*.*",
       "SiporaKpf.*",
       "SiporaOpenError.*",
+      "SiporaPasteOpen.*",
+      "SiporaPastePaths.*",
       "SiporaHomeThumbnails.*",
       "PdfCreator.*",
       "PalmDbReader.*",

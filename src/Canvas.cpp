@@ -2586,7 +2586,7 @@ static void OnTimer(MainWindow* win, HWND hwnd, WPARAM timerId) {
     }
 }
 
-static void GetDropFilesResolved(HDROP hDrop, bool dragFinish, StrVec& files) {
+void GetDropFilesResolved(HDROP hDrop, bool dragFinish, StrVec& files) {
     int nFiles = DragQueryFile(hDrop, DRAGQUERY_NUMFILES, nullptr, 0);
     WCHAR pathW[MAX_PATH]{};
     char* path = nullptr;
@@ -2606,11 +2606,9 @@ static void GetDropFilesResolved(HDROP hDrop, bool dragFinish, StrVec& files) {
     }
 }
 
-static void OnDropFiles(MainWindow* win, HDROP hDrop, bool dragFinish) {
-    StrVec files;
+void OpenDroppedFiles(MainWindow* win, const StrVec& files) {
     bool isShift = IsShiftPressed();
 
-    GetDropFilesResolved(hDrop, dragFinish, files);
     for (char* path : files) {
         // The first dropped document may override the current window
         LoadArgs args(path, win);
@@ -2620,6 +2618,12 @@ static void OnDropFiles(MainWindow* win, HDROP hDrop, bool dragFinish) {
         }
         StartLoadDocument(&args);
     }
+}
+
+static void OnDropFiles(MainWindow* win, HDROP hDrop, bool dragFinish) {
+    StrVec files;
+    GetDropFilesResolved(hDrop, dragFinish, files);
+    OpenDroppedFiles(win, files);
 }
 
 LRESULT CALLBACK WndProcCanvas(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {

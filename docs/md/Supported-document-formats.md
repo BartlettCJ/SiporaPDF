@@ -26,3 +26,16 @@ Kindle books protected by DRM cannot be opened.
 An external [Ghostscript](https://ghostscript.com/) installation enables PostScript (.ps, .eps) and PJL (Printer Job Language) support. The x64 viewer includes an AVIF decoder.
 
 You can [set SiporaPDF as the default viewer](Set-as-default-PDF-viewer.md) for these file types.
+
+## Opening documents
+
+- **File > Open** (`Ctrl + O`), or drop files on the SiporaPDF window.
+- Paste with `Ctrl + V` or `Shift + Insert`. Files copied in File Explorer open as if they had been dropped. Copied
+  text opens too when every line is the full path of a file: `C:\Books\novel.epub`, the same path in double quotes, as
+  File Explorer's **Copy as path** gives it, a network path such as `\\server\share\report.pdf`, or a `file:` URL such
+  as `file:///C:/Books/My%20novel.epub`. Up to 20 paths can be pasted at once, one per line. If the clipboard holds
+  anything else, nothing opens and a short message says so. In the Find and page boxes the two keys paste text as
+  usual.
+
+A document opened by dropping or pasting replaces the start page, or opens in a new tab when a document is already
+open (in a new window when tabs are turned off).

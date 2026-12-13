@@ -92,6 +92,7 @@
 #include "DarkModeSubclass.h"
 #include "SiporaOpenError.h"
 #include "SiporaCacheSwitch.h"
+#include "SiporaPasteOpen.h"
 
 #include "utils/Log.h"
 
@@ -5624,6 +5625,10 @@ static LRESULT FrameOnCommand(MainWindow* win, HWND hwnd, UINT msg, WPARAM wp, L
     }
     if (cmdId == CmdUltraReview) {
         ReviewUltraMissedPages(win);
+        return 0;
+    }
+    if (cmdId == CmdSiporaPasteOpen) {
+        PasteOpenFromClipboard(win);
         return 0;
     }
 

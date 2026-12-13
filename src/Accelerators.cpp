@@ -264,6 +264,8 @@ ACCEL gBuiltInAccelerators[] = {
     {FVIRTKEY, VK_F6, CmdMoveFrameFocus},
     {FVIRTKEY, VK_F8, CmdToggleToolbar},
     {FCONTROL | FSHIFT | FVIRTKEY, 'M', CmdUltraReview},
+    {FCONTROL | FVIRTKEY, 'V', CmdSiporaPasteOpen},
+    {FSHIFT | FVIRTKEY, VK_INSERT, CmdSiporaPasteOpen},
     {FVIRTKEY, VK_F9, CmdToggleMenuBar},
     {FCONTROL | FVIRTKEY, 'L', CmdTogglePresentationMode},
     {FVIRTKEY, VK_F5, CmdTogglePresentationMode},
@@ -624,6 +626,10 @@ static WORD gNotSafeKeys[] = {
 // if edit or tree view control has focus
 static bool isSafeAccel(const ACCEL& a) {
     WORD k = a.key;
+    if ((int)a.cmd == CmdSiporaPasteOpen) {
+        // edit controls keep their own paste
+        return false;
+    }
     if (a.fVirt == 0) {
         // regular keys like 'n', without any shift / alt modifier
         return false;
@@ -704,7 +710,8 @@ void CreateSumatraAcceleratorTable() {
             editAccels[nEditAccels++] = accel;
             treeViewAccels[nTreeViewAccels++] = accel;
         }
-        if (((int)accel.cmd == (int)CmdToggleBookmarks) && !isSafeAccel(accel)) {
+        bool alsoInTree = ((int)accel.cmd == (int)CmdToggleBookmarks) || ((int)accel.cmd == CmdSiporaPasteOpen);
+        if (alsoInTree && !isSafeAccel(accel)) {
             // https://github.com/sumatrapdfreader/sumatrapdf/issues/2832
             treeViewAccels[nTreeViewAccels++] = accel;
         }

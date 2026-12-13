@@ -225,6 +225,12 @@
     <ClInclude Include="..\src\SiporaOpenError.h">
       <Filter>src</Filter>
     </ClInclude>
+    <ClInclude Include="..\src\SiporaPasteOpen.h">
+      <Filter>src</Filter>
+    </ClInclude>
+    <ClInclude Include="..\src\SiporaPastePaths.h">
+      <Filter>src</Filter>
+    </ClInclude>
     <ClInclude Include="..\src\SiporaHomeThumbnails.h">
       <Filter>src</Filter>
     </ClInclude>
@@ -561,6 +567,12 @@
       <Filter>src</Filter>
     </ClCompile>
     <ClCompile Include="..\src\SiporaOpenError.cpp">
+      <Filter>src</Filter>
+    </ClCompile>
+    <ClCompile Include="..\src\SiporaPasteOpen.cpp">
+      <Filter>src</Filter>
+    </ClCompile>
+    <ClCompile Include="..\src\SiporaPastePaths.cpp">
       <Filter>src</Filter>
     </ClCompile>
     <ClCompile Include="..\src\SiporaHomeThumbnails.cpp">

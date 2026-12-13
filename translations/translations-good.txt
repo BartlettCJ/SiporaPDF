@@ -40588,6 +40588,79 @@ tw:謝謝！ SumatraPDF 已安裝。
 uk:Дякуємо! SumatraPDF було успішно встановлено.
 uz:Tashakkur! SumatraPDF o'rnatildi.
 vn:Cảm ơn bạn! SumatraPDF đã được cài đặt.
+:The clipboard has no file or file path to open.
+af:Die knipbord bevat geen lêer of lêerpad om oop te maak nie.
+am:Սեղմնատախտակում բացելու ֆայլ կամ ֆայլի ուղի չկա:
+ar:لا تحتوي الحافظة على ملف أو مسار ملف لفتحه.
+az:Yaddaş buferində açılacaq fayl və ya fayl yolu yoxdur.
+bg:В клипборда няма файл или път до файл за отваряне.
+bn:ক্লিপবোর্ডে খোলার মতো কোনো ফাইল বা ফাইল পাথ নেই।
+br:A área de transferência não tem arquivo nem caminho de arquivo pra abrir.
+bs:U međuspremniku nema fajla ni putanje fajla za otvaranje.
+by:У буферы абмену няма файла або шляху да файла для адкрыцця.
+ca:El porta-retalls no conté cap fitxer ni cap ruta de fitxer per obrir.
+ca-xv:El porta-retalls no conté cap fitxer ni cap camí de fitxer per a obrir.
+cn:剪贴板中没有可打开的文件或文件路径。
+co:U preme’papei ùn hà nisun schedariu nè chjassu di schedariu à apre.
+cy:Does dim ffeil na llwybr ffeil i'w agor ar y clipfwrdd.
+cz:Ve schránce není žádný soubor ani cesta k souboru, který by šel otevřít.
+de:Die Zwischenablage enthält keine Datei und keinen Dateipfad zum Öffnen.
+dk:Udklipsholderen indeholder ingen fil eller filsti, der kan åbnes.
+el:Το πρόχειρο δεν περιέχει αρχείο ή διαδρομή αρχείου για άνοιγμα.
+es:El portapapeles no contiene ningún archivo ni ruta de archivo que abrir.
+et:Lõikelaual pole avamiseks faili ega failiteed.
+eu:Arbelean ez dago irekitzeko fitxategirik edo fitxategi-biderik.
+fa:کلیپ‌بورد فایل یا مسیر فایلی برای باز کردن ندارد.
+fi:Leikepöydällä ei ole avattavaa tiedostoa tai tiedostopolkua.
+fo:Eingin fíla ella fílaleið at lata upp er í stuttminninum.
+fr:Le presse-papiers ne contient aucun fichier ni chemin de fichier à ouvrir.
+fy-nl:It klamboerd befettet gjin triem of triempad om te iepenjen.
+ga:Níl aon chomhad ná conair comhaid le hoscailt sa ghearrthaisce.
+gl:O portapapeis non contén ningún ficheiro nin ruta de ficheiro para abrir.
+he:אין בלוח קובץ או נתיב קובץ לפתיחה.
+hi:क्लिपबोर्ड में खोलने के लिए कोई फ़ाइल या फ़ाइल पथ नहीं है।
+hr:U međuspremniku nema datoteke ni putanje datoteke za otvaranje.
+hu:A vágólapon nincs megnyitható fájl vagy fájlelérési út.
+id:Papan klip tidak berisi file atau jalur file untuk dibuka.
+it:Gli Appunti non contengono alcun file o percorso di file da aprire.
+ja:クリップボードに開くファイルまたはファイルパスがありません。
+jv:Papan klip ora ngemot berkas utawa path berkas kanggo dibukak.
+ka:ბუფერში გასახსნელი ფაილი ან ფაილის გზა არ არის.
+kr:클립보드에 열 수 있는 파일이나 파일 경로가 없습니다.
+ku:هیچ فایلێک یان ڕێڕەوی فایلێک بۆ کردنەوە لە کلیپبۆرددا نییە.
+kw:Nyns eus restren na henfordh restren dhe egeri y'n klyppbord.
+lt:Iškarpinėje nėra failo ar failo kelio, kurį būtų galima atidaryti.
+lv:Starpliktuvē nav faila vai faila ceļa, ko atvērt.
+mk:Во привремената меморија нема датотека или патека до датотека за отворање.
+ml:ക്ലിപ്പ്ബോർഡിൽ തുറക്കാൻ ഫയലോ ഫയൽ പാത്തോ ഇല്ല.
+mm:ကလစ်ဘုတ်တွင် ဖွင့်ရန် ဖိုင် သို့မဟုတ် ဖိုင်လမ်းကြောင်း မရှိပါ။
+my:Tiada fail atau laluan fail untuk dibuka dalam papan keratan.
+ne:क्लिपबोर्डमा खोल्नका लागि कुनै फाइल वा फाइल पथ छैन।
+nl:Het klembord bevat geen bestand of bestandspad om te openen.
+nn:Utklippstavla inneheld ingen fil eller filstig å opne.
+no:Utklippstavlen inneholder ingen fil eller filbane å åpne.
+pa:ਕਲਿੱਪਬੋਰਡ ਵਿੱਚ ਖੋਲ੍ਹਣ ਲਈ ਕੋਈ ਫਾਈਲ ਜਾਂ ਫਾਈਲ ਮਾਰਗ ਨਹੀਂ ਹੈ।
+pl:Schowek nie zawiera pliku ani ścieżki do pliku do otwarcia.
+pt:A área de transferência não contém nenhum ficheiro nem caminho de ficheiro para abrir.
+ro:Clipboardul nu conține niciun fișier sau cale de fișier de deschis.
+ru:В буфере обмена нет файла или пути к файлу для открытия.
+sat:ᱨᱮᱴᱚᱯᱵᱚᱨᱰ ᱨᱮ ᱡᱷᱤᱡᱽ ᱞᱟᱹᱜᱤᱫ ᱪᱮᱫ ᱨᱮᱫᱽ ᱥᱮ ᱨᱮᱫᱽ ᱰᱟᱦᱟᱨ ᱵᱟᱹᱱᱩᱜᱼᱟ᱾
+si:පසුරු පුවරුවේ විවෘත කිරීමට ගොනුවක් හෝ ගොනු මාර්ගයක් නැත.
+sk:Schránka neobsahuje žiadny súbor ani cestu k súboru na otvorenie.
+sl:V odložišču ni datoteke ali poti do datoteke za odpiranje.
+sn:Hapana faira kana nzira yefaira yekuvhura muClipboard.
+sp-rs:U ostavi nema fajla ni putanje fajla za otvaranje.
+sq:Në clipboard nuk ka skedar apo shteg skedari për t’u hapur.
+sr-rs:У остави нема фајла ни путање фајла за отварање.
+sv:Urklippet innehåller ingen fil eller sökväg att öppna.
+ta:திறப்பதற்கு குறிப்பலகையில் கோப்போ கோப்புப் பாதையோ இல்லை.
+th:ไม่มีไฟล์หรือเส้นทางไฟล์ในคลิปบอร์ดให้เปิด
+tl:Walang file o landas ng file na mabubuksan sa clipboard.
+tr:Panoda açılacak dosya veya dosya yolu yok.
+tw:剪貼簿中沒有可開啟的檔案或檔案路徑。
+uk:У буфері обміну немає файлу або шляху до файлу для відкриття.
+uz:Buferda ochiladigan fayl yoki fayl yo‘li yo‘q.
+vn:Bộ nhớ tạm không có tệp hoặc đường dẫn tệp nào để mở.
 :The installer has been corrupted. Please download it again.\nSorry for the inconvenience!
 af:Die installeerder is beskadig. Laai dit asseblief weer af.\nJammer vir die ongerief!
 am:Ծրագրի տեղադրիչը վնասված է: Կրկին բեռնեք այն:\nՀայցում ենք Ձեր ներողամտությունը:

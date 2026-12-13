@@ -15,6 +15,7 @@
     <ClInclude Include="..\src\Commands.h" />
     <ClInclude Include="..\src\UltraOverview.h" />
     <ClInclude Include="..\src\SiporaKf8Index.h" />
+    <ClInclude Include="..\src\SiporaPastePaths.h" />
     <ClInclude Include="..\src\DisplayMode.h" />
     <ClInclude Include="..\src\Flags.h" />
     <ClInclude Include="..\src\SumatraConfig.h" />
@@ -118,6 +119,7 @@
     <ClCompile Include="..\src\SumatraUnitTests.cpp" />
     <ClCompile Include="..\src\UltraOverview.cpp" />
     <ClCompile Include="..\src\SiporaKf8Index.cpp" />
+    <ClCompile Include="..\src\SiporaPastePaths.cpp" />
     <ClCompile Include="..\src\tools\test_util.cpp">
       <Filter>tools</Filter>
     </ClCompile>
