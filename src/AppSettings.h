@@ -10,6 +10,8 @@ enum {
 };
 
 extern bool gDontSaveSettings;
+// true while the settings file is reloaded after another process or an editor changed it
+extern bool gReloadingSettings;
 
 extern Vec<SessionData*>* gInitialSessionData;
 

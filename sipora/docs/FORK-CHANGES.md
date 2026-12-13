@@ -227,6 +227,26 @@
 - `src/tools/test_util.cpp` tests the conversions. `docs/md/Advanced-options-settings.md` and `docs/manual.dat`
   document the setting.
 
+## Saving the reading state while reading
+
+- `src/SumatraPDF.cpp`: `ReadingStateChanged` and `ScheduleSaveReadingState` restart one thread timer (3 s); when it
+  fires, `SaveReadingStateNow` calls `SaveSettings`, which writes only if the text changed. The timer is restarted
+  from the page-change and zoom callbacks, `SwitchToDisplayMode`, rotation (keys and commands, and the rotate gesture
+  in `src/Canvas.cpp`), `LoadModelIntoTab` (tab selection), a session-restored or reloaded document finishing its
+  load, and `ReloadDocument`. `WM_ACTIVATEAPP` with `wParam` FALSE saves at once. Nothing is saved once
+  `gDontSaveSettings` is set; during startup (session restore) or while a window is being closed the save is
+  postponed by another 3 s.
+- `src/AppSettings.cpp`/`.h`: `gReloadingSettings` is set while `ReloadSettings` runs, and no save is scheduled
+  during it, so two processes sharing a settings file do not rewrite it for each other.
+- Documents open in several views: `src/WindowTab.h` adds an in-memory `useStamp`, set from one counter when a view
+  is navigated, zoomed, re-laid out, rotated, selected, opened or duplicated (not when it is activated, restored at
+  startup or reloaded). `src/SiporaReadingState.h` (new, header only, listed in `premake5.files.lua`) keeps the
+  stamp of the view that last wrote each `FileState`; `UpdateTabFileDisplayStateForTab` skips a view with an older
+  stamp, and a view not used since startup does not overwrite a document that is also open elsewhere. `CloseWindow`
+  writes the `FileState`s of a window that is not the last one before closing it. `src/Tabs.cpp` keeps the stamp
+  when a tab moves to a new window. `SessionData` is unchanged.
+- `src/tools/test_util.cpp` tests the last-writer rule.
+
 ## Shared security and stability fixes
 
 - `src/AppTools.cpp`, `src/PdfSync.cpp` and `src/SearchAndDDE.cpp` validate inverse-search paths and preserve editor template quoting.

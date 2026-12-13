@@ -2046,10 +2046,13 @@ static LRESULT OnGesture(MainWindow* win, UINT msg, WPARAM wp, LPARAM lp) {
                 // degrees. Allowing rotate without a full finger rotate seemed more natural.
                 if (degrees < -120 || degrees > 120) {
                     dm->RotateBy(180);
+                    ReadingStateChanged(win);
                 } else if (degrees < -45) {
                     dm->RotateBy(-90);
+                    ReadingStateChanged(win);
                 } else if (degrees > 45) {
                     dm->RotateBy(90);
+                    ReadingStateChanged(win);
                 }
             }
             break;

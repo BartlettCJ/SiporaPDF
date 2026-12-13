@@ -94,6 +94,7 @@
 #include "SiporaCacheSwitch.h"
 #include "SiporaPasteOpen.h"
 #include "SiporaSidebarWidth.h"
+#include "SiporaReadingState.h"
 
 #include "utils/Log.h"
 
@@ -363,6 +364,7 @@ void SwitchToDisplayMode(MainWindow* win, DisplayMode displayMode, bool keepCont
     }
     win->ctrl->SetDisplayMode(displayMode, keepContinuous);
     UpdateToolbarState(win);
+    ReadingStateChanged(win);
 }
 
 static WindowTab* FindTabByController(DocController* ctrl) {
@@ -579,6 +581,89 @@ static void UpdateSidebarDisplayState(WindowTab* tab, FileState* fs) {
     *fs->tocState = tab->tocState;
 }
 
+// The reading state (page, zoom, layout, rotation, current tab) is saved a few
+// seconds after it last changed, so that a burst of changes is written once, and
+// at once when another application becomes active.
+constexpr UINT kSaveReadingStateDelayMs = 3000;
+static UINT_PTR gSaveReadingStateTimer = 0;
+// the last stamp given to a view (WindowTab::useStamp)
+static u64 gLastUseStamp = 0;
+// > 0 while a document is put into a tab: its first page and zoom are not a use
+static int gReplacingDocument = 0;
+static FileStateWriters gFileStateWriters;
+
+static void CALLBACK SaveReadingStateTimerProc(HWND, UINT, UINT_PTR, DWORD);
+
+// a save now could record an incomplete state: startup (with session restore) is
+// still running, or a window is being closed (closing saves by itself)
+static bool IsSaveDeferred() {
+    if (gIsStartup) {
+        return true;
+    }
+    for (MainWindow* win : gWindows) {
+        if (win->isBeingClosed) {
+            return true;
+        }
+    }
+    return false;
+}
+
+void ScheduleSaveReadingState() {
+    if (gDontSaveSettings || gReloadingSettings) {
+        return;
+    }
+    // with no window, SetTimer restarts the timer with the given id
+    UINT_PTR id = gSaveReadingStateTimer;
+    gSaveReadingStateTimer = SetTimer(nullptr, id, kSaveReadingStateDelayMs, SaveReadingStateTimerProc);
+}
+
+void SaveReadingStateNow() {
+    if (gSaveReadingStateTimer) {
+        KillTimer(nullptr, gSaveReadingStateTimer);
+        gSaveReadingStateTimer = 0;
+    }
+    if (gDontSaveSettings) {
+        return;
+    }
+    if (IsSaveDeferred()) {
+        ScheduleSaveReadingState();
+        return;
+    }
+    SaveSettings();
+}
+
+static void CALLBACK SaveReadingStateTimerProc(HWND, UINT, UINT_PTR, DWORD) {
+    SaveReadingStateNow();
+}
+
+static void MarkViewUsed(WindowTab* tab) {
+    if (tab && gReplacingDocument == 0) {
+        tab->useStamp = ++gLastUseStamp;
+    }
+}
+
+void ReadingStateChanged(MainWindow* win) {
+    if (gReloadingSettings) {
+        return;
+    }
+    // restoring the session at startup is not a use of the restored views
+    if (!gIsStartup) {
+        MarkViewUsed(win ? win->CurrentTab() : nullptr);
+    }
+    ScheduleSaveReadingState();
+}
+
+static bool IsOpenInAnotherView(WindowTab* tab) {
+    for (MainWindow* win : gWindows) {
+        for (WindowTab* other : win->Tabs()) {
+            if (other != tab && other->ctrl && str::EqI(other->filePath, tab->filePath)) {
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
 void UpdateTabFileDisplayStateForTab(WindowTab* tab) {
     if (!tab || !tab->ctrl) {
         return;
@@ -589,6 +674,14 @@ void UpdateTabFileDisplayStateForTab(WindowTab* tab) {
     const char* fp = tab->filePath;
     FileState* fs = gFileHistory.FindByName(fp, nullptr);
     if (!fs) {
+        return;
+    }
+    // a document open in several views keeps the place of the one used most recently;
+    // views not used since startup leave the place it was saved with
+    if (tab->useStamp == 0 && IsOpenInAnotherView(tab)) {
+        return;
+    }
+    if (!gFileStateWriters.Claim(fs->filePath, tab->useStamp)) {
         return;
     }
     tab->ctrl->GetDisplayState(fs);
@@ -949,6 +1042,7 @@ void ControllerCallbackHandler::ZoomChanged(DocController* ctrl, float zoomVirtu
     if (win->ctrl != ctrl) {
         return;
     }
+    ReadingStateChanged(win);
     NotificationWnd* wnd = GetNotificationForGroup(win->hwndCanvas, kNotifPageInfo);
     if (!wnd) {
         return;
@@ -983,6 +1077,7 @@ void ControllerCallbackHandler::PageNoChanged(DocController* ctrl, int pageNo) {
 
     UpdateTocSelection(win, pageNo);
     win->currPageNo = pageNo;
+    ReadingStateChanged(win);
 
     NotificationWnd* wnd = GetNotificationForGroup(win->hwndCanvas, kNotifPageInfo);
     if (!wnd) {
@@ -1164,6 +1259,11 @@ static bool showTocByDefault(const char* path) {
 //   to the 'state' information even if the window was already placed
 //   before (isNewWindow=false)
 static void ReplaceDocumentInCurrentTab(LoadArgs* args, DocController* ctrl, FileState* fs) {
+    // the page and zoom a document starts with are not a use of the view
+    gReplacingDocument++;
+    defer {
+        gReplacingDocument--;
+    };
     MainWindow* win = args->win;
     ReportIf(!win);
     if (!win) {
@@ -1466,6 +1566,7 @@ void ReloadDocument(MainWindow* win, bool autoRefresh) {
         DeleteFileState(fs);
         return;
     }
+    ScheduleSaveReadingState();
 
     // after reload, refresh the annotations list in the edit window
     // so that it stays in sync with the new engine
@@ -1980,6 +2081,15 @@ MainWindow* LoadDocumentFinish(LoadArgs* args) {
             uitask::Post(fn, "SaveSettingsAfterDocLoad");
         }
     }
+    if (!lazyLoad) {
+        if (args->noSavePrefs) {
+            // restored from the session or reloaded: saved soon, but not a use of the view
+            ScheduleSaveReadingState();
+        } else {
+            // opened by the user
+            MarkViewUsed(currTab);
+        }
+    }
 
     // Add the file also to Windows' recently used documents (this doesn't
     // happen automatically on drag&drop, reopening from history, etc.)
@@ -2286,6 +2396,8 @@ void LoadModelIntoTab(WindowTab* tab) {
             }
         }
     }
+    // selecting a tab is a use of its view
+    ReadingStateChanged(win);
     win->RedrawAll(true);
 }
 
@@ -3022,6 +3134,14 @@ void CloseWindow(MainWindow* win, bool quitIfLast, bool forceClose) {
     };
     // RememberDefaultWindowPosition becomes a no-op once the window is hidden
     RememberDefaultWindowPosition(win);
+    // the save after closing no longer sees this window: remember the places of its
+    // documents now (a document also open in another window keeps the place of the
+    // view used most recently)
+    if (!lastWindow) {
+        for (WindowTab* tab : win->Tabs()) {
+            UpdateTabFileDisplayStateForTab(tab);
+        }
+    }
     // if this is the last window, save state before closing it (#5418).
     // Persist before ShowWindow(SW_HIDE): hiding can pump WM_DESTROY and
     // return with win already freed.
@@ -3514,6 +3634,7 @@ void DuplicateTabInNewWindow(WindowTab* tab) {
         return;
     }
     // so that the file is opened in the same state
+    MarkViewUsed(tab);
     SaveSettings();
 
     const char* path = tab->filePath;
@@ -3567,6 +3688,7 @@ static void DuplicateInNewTab(MainWindow* win) {
     }
 
     // Save current window/tab state before loading new tab
+    MarkViewUsed(currentTab);
     SaveSettings();
 
     // TODO: should copy the display state from current file
@@ -4654,9 +4776,11 @@ static bool FrameOnKeydown(MainWindow* win, WPARAM key, LPARAM lp) {
     } else if (VK_MULTIPLY == key && dm) {
         logf("VK_MULTIPLY\n");
         dm->RotateBy(90);
+        ReadingStateChanged(win);
     } else if (VK_DIVIDE == key && dm) {
         logf("VK_DIVIDE\n");
         dm->RotateBy(-90);
+        ReadingStateChanged(win);
         gIsDivideKeyDown = true;
     } else if (VK_DELETE == key && !isCtrl && !isShift) {
         WindowTab* tab = win->CurrentTab();
@@ -6118,12 +6242,14 @@ static LRESULT FrameOnCommand(MainWindow* win, HWND hwnd, UINT msg, WPARAM wp, L
         case CmdRotateLeft:
             if (dm) {
                 dm->RotateBy(-90);
+                ReadingStateChanged(win);
             }
             break;
 
         case CmdRotateRight:
             if (dm) {
                 dm->RotateBy(90);
+                ReadingStateChanged(win);
             }
             break;
 
@@ -6695,6 +6821,13 @@ LRESULT CALLBACK WndProcSumatraFrame(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) 
                 gLastActiveFrameHwnd = hwnd;
             }
             break;
+
+        case WM_ACTIVATEAPP:
+            if (!wp) {
+                // another application is becoming active: save the reading state now
+                SaveReadingStateNow();
+            }
+            return DefWindowProc(hwnd, msg, wp, lp);
 
         case WM_APPCOMMAND:
             // both keyboard and mouse drivers should produce WM_APPCOMMAND

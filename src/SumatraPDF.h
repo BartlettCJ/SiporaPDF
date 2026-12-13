@@ -110,6 +110,13 @@ void CloseWindow(MainWindow* win, bool quitIfLast, bool forceClose);
 void SetSidebarVisibility(MainWindow* win, bool tocVisible, bool showFavorites);
 // the saved sidebar width in the pixels of win's frame
 int SidebarDxForNewWindow(MainWindow* win);
+// saves the settings a few seconds after the last call (a burst of changes is saved once)
+void ScheduleSaveReadingState();
+// saves the settings now, unless startup or a window close is in progress (then soon)
+void SaveReadingStateNow();
+// the current view of win was navigated, zoomed, re-laid out or selected: it becomes
+// the view whose place is saved for its document, and the settings are saved soon
+void ReadingStateChanged(MainWindow* win);
 void RememberFavTreeExpansionState(MainWindow* win);
 void LayoutTreeContainer(LabelWithCloseWnd* l, HWND hwndTree);
 void AdvanceFocus(MainWindow* win);

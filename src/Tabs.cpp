@@ -194,6 +194,7 @@ static void MaybeMigrateTab(WindowTab* tab, MainWindow* newWin) {
     // TabsOnChangedDoc(newWin);
     WindowTab* newTab = new WindowTab(newWin);
     newTab->SetFilePath(tab->filePath);
+    newTab->useStamp = tab->useStamp;
     newWin->currentTabTemp = AddTabToWindow(newWin, newTab);
     newWin->ctrl = nullptr;
     LoadArgs args(tab->filePath, newWin);

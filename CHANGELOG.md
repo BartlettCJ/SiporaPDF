@@ -20,6 +20,13 @@ version.
   an HD one. The saved width (`SidebarDx`) is now independent of the monitor and the UI scale, so it fits whichever
   monitor the window opens on. A width saved by an earlier version is used as it is the first time, then saved in
   the new form.
+- The reading state is saved while SiporaPDF is in use, not only when it closes: three seconds after the page, zoom,
+  layout, rotation or current tab last changed, and at once when you switch to another program. A crash or power
+  cut no longer loses your place, and a run of page turns is written once.
+- A document open in several windows or tabs at different places reopens from the Recent list at the place you read
+  in most recently. Closing the other window leaves that place alone, and closing the window you were reading in
+  keeps its place even if the other window stays open. Each window and tab still comes back at its own place with
+  the session.
 
 ## SiporaPDF v1.042
 

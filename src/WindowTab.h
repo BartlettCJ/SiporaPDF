@@ -55,6 +55,11 @@ struct WindowTab {
     // TODO: arguably a hack
     bool ignoreNextAutoReload = false;
 
+    // when this view was last used (navigated, zoomed or selected), from a
+    // process-wide counter; decides which view of a document open in several
+    // views saves its place in the document's FileState
+    u64 useStamp = 0;
+
     WindowTab(MainWindow* win);
     ~WindowTab();
 

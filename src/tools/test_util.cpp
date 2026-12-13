@@ -13,6 +13,7 @@
 #include "DisplayMode.h"
 #include "SiporaPresentationLayout.h"
 #include "SiporaSidebarWidth.h"
+#include "SiporaReadingState.h"
 
 // must be last due to assert() over-write
 #include "utils/UtAssert.h"
@@ -772,6 +773,44 @@ static void TestPresentationDisplayMode() {
     }
 }
 
+// a document open in two views keeps the place of the view used most recently,
+// whichever order the views are saved in
+static void TestFileStateWriters() {
+    {
+        FileStateWriters w;
+        utassert(w.Claim("a.pdf", 0));
+        utassert(w.Claim("a.pdf", 0));
+        utassert(w.Claim("a.pdf", 5));
+        utassert(!w.Claim("a.pdf", 3));
+        utassert(!w.Claim("A.PDF", 4));
+        utassert(w.Claim("a.pdf", 5));
+        utassert(w.Claim("b.pdf", 1));
+        utassert(w.Claim("A.pdf", 7));
+        utassert(!w.Claim("a.pdf", 5));
+        utassert(!w.Claim("a.pdf", 0));
+        utassert(!w.Claim("b.pdf", 0));
+        utassert(w.Claim("b.pdf", 2));
+    }
+    // reading view stamp 9, reference view stamp 4: both save orders keep the reading view
+    for (int order = 0; order < 2; order++) {
+        FileStateWriters w;
+        const char* place = "saved";
+        u64 stamps[2] = {4, 9};
+        const char* places[2] = {"reference", "reading"};
+        for (int i = 0; i < 2; i++) {
+            int view = order == 0 ? i : 1 - i;
+            if (w.Claim("doc.pdf", stamps[view])) {
+                place = places[view];
+            }
+        }
+        utassert(str::Eq(place, "reading"));
+        // the reading view is closed: its last write stands against the reference view
+        utassert(!w.Claim("doc.pdf", 4));
+        // the reference view is used again: it takes over
+        utassert(w.Claim("doc.pdf", 10));
+    }
+}
+
 static void TestSidebarWidth() {
     const int base = SidebarLayoutScale(96, 100);
     const int hd = SidebarLayoutScale(120, 100);  // 1920x1080 at 125%, automatic UI scale 100%
@@ -878,6 +917,7 @@ int main(int, char**) {
     TestPastedPaths();
     TestPresentationDisplayMode();
     TestSidebarWidth();
+    TestFileStateWriters();
 
     int res = utassert_print_results();
     DestroyTempAllocator();

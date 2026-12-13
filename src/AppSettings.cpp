@@ -43,6 +43,7 @@
 // workaround for OnMenuExit
 // if this flag is set, CloseWindow will not save prefs before closing the window.
 bool gDontSaveSettings = false;
+bool gReloadingSettings = false;
 
 ExtendedCacheSwitch gExtendedCache;
 
@@ -501,6 +502,12 @@ static void ReloadSettings() {
     const char* uiLanguage = str::DupTemp(gGlobalPrefs->uiLanguage);
     bool showToolbar = gGlobalPrefs->showToolbar;
 
+    // nothing the reload changes is a change of the reading state: saving it would
+    // make two processes rewrite the file for each other
+    gReloadingSettings = true;
+    defer {
+        gReloadingSettings = false;
+    };
     gFileHistory.UpdateStatesSource(nullptr);
     CleanUpSettings();
 
