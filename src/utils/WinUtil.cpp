@@ -1021,7 +1021,7 @@ void OpenPathInDefaultFileManager(const char* path) {
     if (len == 0 || len >= MAX_PATH) return;
     TempStr explorer = ToUtf8Temp(winDir);
     explorer = path::JoinTemp(explorer, "explorer.exe");
-    if (file::Exists(explorer)) return;
+    if (!file::Exists(explorer)) return;
     TempStr args = str::FormatTemp("/select,\"%s\"", path);
     CreateProcessHelper(explorer, args);
 }

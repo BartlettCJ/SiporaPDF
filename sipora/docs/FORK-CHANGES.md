@@ -136,7 +136,7 @@
 - `src/Installer.h` and `src/InstallerCommon.cpp` define and create protected staging directories for temporary uninstall workers.
 - `src/Uninstaller.cpp` launches the worker from protected staging, schedules its removal and preserves a retry path when an installed file is locked.
 - `src/Installer.cpp` starts an interactive installation without a scope or folder on the command line as an install for all users, because Windows 11's Default apps page does not list per-user installations; an existing per-user installation keeps its scope (`SiporaDefaultInstallForAllUsers` in `src/SiporaInstall.h`, covered by `src/tools/test_util.cpp`). The options panel opens by itself only for `-all-users`, and a declined elevation prompt shows how to install for one user.
-- `src/utils/WinUtil.cpp` quotes the executable path in the non-elevated launch fallback. `src/ExternalViewers.cpp` resolves configured executable paths and quotes the document argument for viewer commands without a template.
+- `src/utils/WinUtil.cpp` quotes the executable path in the non-elevated launch fallback, and its Show in folder fallback runs `explorer.exe` from the Windows folder when that file exists (the check was inverted, so the fallback never ran). `src/ExternalViewers.cpp` resolves configured executable paths and quotes the document argument for viewer commands without a template.
 
 ## Document-format hardening
 
