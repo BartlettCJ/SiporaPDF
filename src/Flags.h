@@ -39,6 +39,8 @@ struct Flags {
     StrVec pathsToBenchmark;
     bool exitWhenDone = false;
     bool printDialog = false;
+    // -open-dialog: with no files given, pick them in the Open dialog first
+    bool openDialog = false;
     char* printerName = nullptr;
     char* printSettings = nullptr;
     char* forwardSearchOrigin = nullptr;

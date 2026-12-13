@@ -18,6 +18,8 @@
 #include "SiporaPresentationLayout.h"
 #include "SiporaSidebarWidth.h"
 #include "SiporaReadingState.h"
+#include "Flags.h"
+#include "SiporaJumpListTasks.h"
 
 // must be last due to assert() over-write
 #include "utils/UtAssert.h"
@@ -1264,6 +1266,44 @@ static void TestTilePinSettings() {
     FreeStruct(&gFileStateInfo, fs);
 }
 
+static void TestJumpListTasks() {
+    // menu labels without their access keys
+    utassert(str::Eq(StripAccessKeyTemp("New &window"), "New window"));
+    utassert(str::Eq(StripAccessKeyTemp("Novi p&rozor"), "Novi prozor"));
+    utassert(str::Eq(StripAccessKeyTemp("&Open..."), "Open..."));
+    // "(&W)" suffix (Chinese, Japanese, Korean), with or without a space before it
+    utassert(str::Eq(StripAccessKeyTemp("\xe6\x96\xb0\xe5\xbb\xba\xe7\xaa\x97\xe5\x8f\xa3(&W)"),
+                     "\xe6\x96\xb0\xe5\xbb\xba\xe7\xaa\x97\xe5\x8f\xa3"));
+    utassert(str::Eq(StripAccessKeyTemp("Open (&O)..."), "Open..."));
+    utassert(str::Eq(StripAccessKeyTemp("Save && close"), "Save & close"));
+    utassert(str::Eq(StripAccessKeyTemp("A (&&) B"), "A (&) B"));
+    utassert(str::Eq(StripAccessKeyTemp("Plain"), "Plain"));
+    utassert(str::Eq(StripAccessKeyTemp("ends with &"), "ends with "));
+    utassert(str::Eq(StripAccessKeyTemp(""), ""));
+    utassert(str::Eq(StripAccessKeyTemp(nullptr), ""));
+
+    // each task's arguments parse to the intended switches and name no file
+    for (int i = 0; i < kJumpListTaskCount; i++) {
+        auto task = (JumpListTask)i;
+        TempStr cmdLine = str::JoinTemp(R"("C:\Program Files\SiporaPDF\SiporaPDF.exe" )", JumpListTaskArgs(task));
+        Flags f;
+        ParseFlags(ToWStrTemp(cmdLine), f);
+        utassert(f.fileNames.Size() == 0);
+        utassert(!f.inNewWindow);
+        utassert(f.openDialog == (task == JumpListTask::OpenFile));
+    }
+    utassert(str::Eq(JumpListTaskArgs(JumpListTask::NewWindow), ""));
+    utassert(str::Eq(JumpListTaskArgs(JumpListTask::OpenFile), "-open-dialog"));
+
+    // the switch keeps files given with it (they are opened and the dialog is not shown)
+    Flags f;
+    ParseFlags(L"SiporaPDF.exe -open-dialog foo.pdf", f);
+    utassert(f.openDialog && f.fileNames.Size() == 1 && str::Eq(f.fileNames.At(0), "foo.pdf"));
+    Flags g;
+    ParseFlags(L"SiporaPDF.exe foo.pdf", g);
+    utassert(!g.openDialog);
+}
+
 int main(int, char**) {
     printf("Running unit tests\n");
 
@@ -1303,6 +1343,7 @@ int main(int, char**) {
     TestHomeOrder();
     TestHomeGrid();
     TestTilePinSettings();
+    TestJumpListTasks();
 
     int res = utassert_print_results();
     DestroyTempAllocator();

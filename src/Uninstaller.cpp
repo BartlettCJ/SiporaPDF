@@ -22,6 +22,7 @@
 #include "SumatraPDF.h"
 #include "Installer.h"
 #include "SiporaInstallerArt.h"
+#include "SiporaJumpList.h"
 #include "AppTools.h"
 #include "Translations.h"
 #include "Version.h"
@@ -80,6 +81,8 @@ static void UninstallerThread() {
             }
         }
         if (ok) {
+            // the taskbar's task entries point at the removed executable
+            DeleteJumpList();
             // Windows removes the folder only if it is empty.
             RemoveDirectoryW(ToWStrTemp(dir));
         } else {

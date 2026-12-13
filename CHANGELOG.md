@@ -6,6 +6,11 @@ version.
 
 ## Next release
 
+- Right-clicking SiporaPDF's taskbar button now offers **New window** and **Open file...** below the Recent list.
+  New window opens another window with the start page (or starts SiporaPDF if it is not running). Open file... shows
+  the Open dialog, and the chosen documents open as double-clicked ones do. The entries follow the interface
+  language, appear only for the installed copy, and are removed by the uninstaller. Open file... uses the new
+  `-open-dialog` command-line option, which can also be used on its own.
 - `Ctrl + V` or `Shift + Insert` opens the files on the clipboard: files copied in File Explorer, or text that
   is nothing but full file paths or `file:` URLs, up to 20, one per line. They open as dropped files do. With
   anything else on the clipboard, a short message says there is nothing to open. In the Find and page boxes the

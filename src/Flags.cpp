@@ -38,6 +38,7 @@ enum class Arg {
     MangaMode = 58, Search = 59, AllUsers = 60, AllUsers2 = 61,
     RunInstallNow = 62, Adobe = 63, DDE = 64, EngineDump = 65,
     SetColorRange = 66, PreviewPipe = 67, IFilterPipe = 68, TestPreviewPipe = 69,
+    OpenDialog = 70,
 };
 
 static const char* gArgNames =
@@ -59,7 +60,8 @@ static const char* gArgNames =
     "fwdsearch-offset\0" "fwdsearch-width\0" "fwdsearch-color\0" "fwdsearch-permanent\0"
     "manga-mode\0" "search\0" "all-users\0" "allusers\0"
     "run-install-now\0" "a\0" "dde\0" "engine-dump\0"
-    "set-color-range\0" "preview-pipe\0" "ifilter-pipe\0" "test-preview-pipe\0";
+    "set-color-range\0" "preview-pipe\0" "ifilter-pipe\0" "test-preview-pipe\0"
+    "open-dialog\0";
 // clang-format on
 // @gen-end flags
 
@@ -374,6 +376,10 @@ void ParseFlags(const WCHAR* cmdLine, Flags& i) {
         }
         if (arg == Arg::PrintDialog) {
             i.printDialog = true;
+            continue;
+        }
+        if (arg == Arg::OpenDialog) {
+            i.openDialog = true;
             continue;
         }
         if (arg == Arg::Help || arg == Arg::Help2 || arg == Arg::Help3) {

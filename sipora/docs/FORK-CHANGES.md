@@ -331,6 +331,29 @@
   languages. `CHANGELOG.md`, `docs/md/Privacy.md`, `docs/md/Advanced-options-settings.md` and `docs/manual.dat`
   describe the behaviour and settings.
 
+## Taskbar jump list tasks
+
+- `src/SiporaJumpList.cpp` and `src/SiporaJumpList.h` (new) write the jump list with `ICustomDestinationList` for
+  `kAppUserModelId`: Windows' Recent category (`AppendKnownCategory(KDC_RECENT)`) and two tasks, shortcuts to the
+  executable with its icon and a `PKEY_Title`. **New window** has no arguments (a plain start asks a running
+  instance for a new window through the `[NewWindow]` DDE command); **Open file...** passes `-open-dialog`. The list
+  is written on a background thread, only by the installed copy (`HasBeenInstalled()`), and the newest request wins.
+  `DeleteJumpList()` removes it. `src/SiporaJumpListTasks.h` (new, header only) holds the task arguments and
+  `StripAccessKeyTemp()`, which turns the menu string `New &window` into the title.
+- `src/SumatraStartup.cpp` writes the list before the message loop (not in plugin or stress-test mode), and with
+  `-open-dialog` and no files shows the Open dialog before looking for a running instance, then continues with the
+  chosen files as if they had been on the command line; cancelling exits with code 0. `src/Flags.cpp`, `src/Flags.h`
+  and `cmd/gen-flags.ts` add `-open-dialog`.
+- `src/SumatraPDF.cpp`: `PickFilesToOpen()` (declared in `src/SumatraPDF.h`) is the dialog part of `OpenFile()`, with
+  an optional owner window; `SetCurrentLanguageAndRefreshUI()` rewrites the list so the titles follow the language.
+  `src/Uninstaller.cpp` deletes the list after a successful uninstall.
+- `premake5.files.lua`, `cmd/build-with-mingw.ts` and the `vs2022` and `vs2026` project and filter files for
+  `SumatraPDF` and `SumatraPDF-dll` include the new files. `src/tools/test_util.cpp` tests the access-key stripping
+  and that the task arguments parse to the intended switches.
+- `translations/translations-good.txt` and `translations/translations.txt` add `Open file...` in all 72 languages.
+  `CHANGELOG.md`, `docs/md/Command-line-arguments.md`, `docs/md/Supported-document-formats.md`,
+  `docs/md/Uninstalling-SumatraPDF.md` and `docs/manual.dat` describe the entries and the switch.
+
 ## Shared security and stability fixes
 
 - `src/AppTools.cpp`, `src/PdfSync.cpp` and `src/SearchAndDDE.cpp` validate inverse-search paths and preserve editor template quoting.

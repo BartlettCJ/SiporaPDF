@@ -13,6 +13,7 @@ Anything that is not recognized as a known option is interpreted as a file path 
 - `-presentation` : start in [presentation view](Scrolling-and-zooming.md#presentation-mode). It shows one page or two facing pages, following the document's view; add `-view`, for example `-view facing`, to choose it.
 - `-fullscreen` : start in full screen view
 - `-new-window` : when opening a file, always open it in a new window, as opposed to in a tab (**ver 3.2+**)
+- `-open-dialog` : show the Open dialog first. The files you choose open as if they had been given on the command line, so they go to a running SiporaPDF when `ReuseInstance` or tabs are on. Closing the dialog without choosing ends the program. Ignored when file paths are given. The **Open file...** entry in the taskbar menu uses it.
 - `-appdata <directory>` : select the [profile directory](How-we-store-settings.md), including `SiporaPDF-settings.txt`.
 - `-restrict` : start with the [restricted-use policy](Configure-for-restricted-use.md) for kiosk-like use.
 - `-version` or `--version` as the first argument prints the release version, Windows architecture, build revision, upstream revision and MuPDF version, then exits.

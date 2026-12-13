@@ -4,6 +4,7 @@
 #include "utils/BaseUtil.h"
 #include "UltraDiagnostics.h"
 #include "SiporaCacheSwitch.h"
+#include "SiporaJumpList.h"
 #include "utils/ScopedWin.h"
 #include "utils/WinDynCalls.h"
 #include "utils/CmdLineArgsIter.h"
@@ -2241,6 +2242,14 @@ int APIENTRY WinMain(_In_ HINSTANCE hInstance, _In_opt_ HINSTANCE, _In_ LPSTR, _
         goto Exit;
     }
 
+    // -open-dialog: the chosen files open as if they had been given on the command line
+    if (flags.openDialog && flags.fileNames.Size() == 0 && !gPluginMode && CanAccessDisk()) {
+        if (!PickFilesToOpen(nullptr, flags.fileNames)) {
+            exitCode = 0;
+            goto Exit;
+        }
+    }
+
     // only call FindPrevInstWindow() once
     existingInstanceHwnd = FindPrevInstWindow(&hMutex);
 
@@ -2425,6 +2434,9 @@ ContinueOpenWindow:
 
     BringWindowToTop(win->hwndFrame);
 
+    if (!gPluginMode && !flags.stressTestPath) {
+        UpdateJumpList();
+    }
 
     exitCode = RunMessageLoop();
     SafeCloseHandle(&hMutex);

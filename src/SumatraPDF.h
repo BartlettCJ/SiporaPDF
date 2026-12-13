@@ -2,6 +2,7 @@
    License: GPLv3 */
 
 struct AnnotCreateArgs;
+struct StrVec;
 
 #define CANVAS_CLASS_NAME L"SUMATRA_PDF_CANVAS"
 #define FRAME_CLASS_NAME L"SUMATRA_PDF_ULTRA_FRAME"
@@ -103,6 +104,7 @@ bool AnnotationsAreDisabled();
 bool IsUIRtl();
 bool SumatraLaunchBrowser(const char* url);
 bool OpenFileExternally(const char* path);
+bool PickFilesToOpen(HWND hwndOwner, StrVec& files);
 void CloseCurrentTab(MainWindow* win, bool quitIfLast);
 void CloseTab(WindowTab* tab, bool quitIfLast);
 bool CanCloseWindow(MainWindow* win);

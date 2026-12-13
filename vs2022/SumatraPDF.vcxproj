@@ -1058,11 +1058,13 @@
     <ClInclude Include="..\src\SiporaKf8Index.h" />
     <ClInclude Include="..\src\SiporaOpenError.h" />
     <ClInclude Include="..\src\SiporaPasteOpen.h" />
+    <ClInclude Include="..\src\SiporaJumpList.h" />
     <ClInclude Include="..\src\SiporaPastePaths.h" />
     <ClInclude Include="..\src\SiporaHomeThumbnails.h" />
     <ClInclude Include="..\src\SiporaLastView.h" />
     <ClInclude Include="..\src\SiporaHomePage.h" />
     <ClInclude Include="..\src\SiporaHomeOrder.h" />
+    <ClInclude Include="..\src\SiporaJumpListTasks.h" />
     <ClInclude Include="..\src\Notifications.h" />
     <ClInclude Include="..\src\PalmDbReader.h" />
     <ClInclude Include="..\src\PdfCreator.h" />
@@ -1179,6 +1181,7 @@
     <ClCompile Include="..\src\SiporaKpf.cpp" />
     <ClCompile Include="..\src\SiporaOpenError.cpp" />
     <ClCompile Include="..\src\SiporaPasteOpen.cpp" />
+    <ClCompile Include="..\src\SiporaJumpList.cpp" />
     <ClCompile Include="..\src\SiporaPastePaths.cpp" />
     <ClCompile Include="..\src\SiporaHomeThumbnails.cpp" />
     <ClCompile Include="..\src\SiporaLastView.cpp" />

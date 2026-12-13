@@ -73,6 +73,7 @@ const args = [
     "PreviewPipe", "preview-pipe",
     "IFilterPipe", "ifilter-pipe",
     "TestPreviewPipe", "test-preview-pipe",
+    "OpenDialog", "open-dialog",
 ];
 
 function generateCode(): string {

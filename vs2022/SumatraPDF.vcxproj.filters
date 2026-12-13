@@ -228,6 +228,9 @@
     <ClInclude Include="..\src\SiporaPasteOpen.h">
       <Filter>src</Filter>
     </ClInclude>
+    <ClInclude Include="..\src\SiporaJumpList.h">
+      <Filter>src</Filter>
+    </ClInclude>
     <ClInclude Include="..\src\SiporaPastePaths.h">
       <Filter>src</Filter>
     </ClInclude>
@@ -241,6 +244,9 @@
       <Filter>src</Filter>
     </ClInclude>
     <ClInclude Include="..\src\SiporaHomeOrder.h">
+      <Filter>src</Filter>
+    </ClInclude>
+    <ClInclude Include="..\src\SiporaJumpListTasks.h">
       <Filter>src</Filter>
     </ClInclude>
     <ClInclude Include="..\src\Notifications.h">
@@ -579,6 +585,9 @@
       <Filter>src</Filter>
     </ClCompile>
     <ClCompile Include="..\src\SiporaPasteOpen.cpp">
+      <Filter>src</Filter>
+    </ClCompile>
+    <ClCompile Include="..\src\SiporaJumpList.cpp">
       <Filter>src</Filter>
     </ClCompile>
     <ClCompile Include="..\src\SiporaPastePaths.cpp">

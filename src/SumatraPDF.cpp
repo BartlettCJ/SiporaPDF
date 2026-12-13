@@ -99,6 +99,7 @@
 #include "SiporaLastView.h"
 #include "SiporaHomePage.h"
 #include "SiporaHomeThumbnails.h"
+#include "SiporaJumpList.h"
 
 #include "utils/Log.h"
 
@@ -3824,19 +3825,12 @@ static TempWStr GetFileFilterTemp() {
     return ToWStrTemp(fileFilter);
 }
 
-static void OpenFile(MainWindow* win) {
-    if (!CanAccessDisk()) {
-        return;
-    }
-
-    // don't allow opening different files in plugin mode
-    if (gPluginMode) {
-        return;
-    }
-
+// Shows the Open dialog (hwndOwner may be nullptr) and appends the chosen paths to files.
+// Returns false if it was cancelled.
+bool PickFilesToOpen(HWND hwndOwner, StrVec& files) {
     OPENFILENAMEW ofn{};
     ofn.lStructSize = sizeof(ofn);
-    ofn.hwndOwner = win->hwndFrame;
+    ofn.hwndOwner = hwndOwner;
 
     ofn.lpstrFilter = GetFileFilterTemp();
     ofn.nFilterIndex = 1;
@@ -3864,11 +3858,26 @@ static void OpenFile(MainWindow* win) {
     ofn.lpstrFile = file;
 
     if (!GetOpenFileNameW(&ofn)) {
+        return false;
+    }
+    GetFilesFromGetOpenFileName(&ofn, files);
+    return files.Size() > 0;
+}
+
+static void OpenFile(MainWindow* win) {
+    if (!CanAccessDisk()) {
+        return;
+    }
+
+    // don't allow opening different files in plugin mode
+    if (gPluginMode) {
         return;
     }
 
     StrVec files;
-    GetFilesFromGetOpenFileName(&ofn, files);
+    if (!PickFilesToOpen(win->hwndFrame, files)) {
+        return;
+    }
     for (char* path : files) {
         LoadArgs args(path, win);
         LoadDocument(&args);
@@ -4185,6 +4194,8 @@ void SetCurrentLanguageAndRefreshUI(const char* langCode) {
         UpdateToolbarSidebarText(win);
         UpdateWindowRtlLayout(win);
     }
+    // the taskbar's task titles
+    UpdateJumpList();
 
     SaveSettings();
 }

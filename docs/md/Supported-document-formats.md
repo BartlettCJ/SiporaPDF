@@ -36,6 +36,10 @@ You can [set SiporaPDF as the default viewer](Set-as-default-PDF-viewer.md) for 
   as `file:///C:/Books/My%20novel.epub`. Up to 20 paths can be pasted at once, one per line. If the clipboard holds
   anything else, nothing opens and a short message says so. In the Find and page boxes the two keys paste text as
   usual.
+- Right-click SiporaPDF's taskbar button and choose **Open file...** (installed copies). The documents you choose
+  open as double-clicked ones do: in the SiporaPDF already running, unless both `ReuseInstance` and tabs are turned
+  off. **New window** in the same menu opens another window with the start page, or starts SiporaPDF if it is not
+  running.
 
 A document opened by dropping or pasting replaces the start page, or opens in a new tab when a document is already
 open (in a new window when tabs are turned off).
