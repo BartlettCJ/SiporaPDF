@@ -69,7 +69,7 @@ You can [customize keyboard shortcuts](Customizing-keyboard-shortcuts.md). Also 
 - `g` Go to page
 - `Home` Go to first page
 - `End` Go to last page
-- `b` Flip a page in book mode
+- `b` Flip a page in book mode (in presentation mode, make the screen black)
 - `Ctrl + Shift + Right` Open next document in the directory
 - `Ctrl + Shift + Left` Open previous document in the directory
 
@@ -85,7 +85,10 @@ You can [customize keyboard shortcuts](Customizing-keyboard-shortcuts.md). Also 
 - `*` on numeric keypad rotate left
 - `F12` show/hide bookmarks (table of contents)
 - `F6` switch focus between bookmarks window and main window
-- `Ctrl + L`, `F5`, `Shift + F11`- Enter / exit presentation mode (minimal full screen mode)
+- `Ctrl + L`, `F5`, `Shift + F11`- Enter / exit presentation mode (minimal full screen mode). It shows one page or
+  two facing pages, following the current view. See [Presentation mode](Scrolling-and-zooming.md#presentation-mode)
+- `Ctrl + 6`, `Ctrl + 7`, `Ctrl + 8` in presentation mode, show one page, two facing pages or book view
+- `c` and `Ctrl + 9` do nothing in presentation mode
 - `F11`, `Ctrl + Shift + L`, `f` Enter / Exit full screen mode
 - `ESC` exit full screen or presentation mode
 - mouse double click exit full screen or presentation mode
@@ -97,7 +100,7 @@ You can [customize keyboard shortcuts](Customizing-keyboard-shortcuts.md). Also 
 - `F8` show/hide toolbar
 - `F9` show/hide menu
 - `w` in presentation mode, make whole screen white
-- `.` in presentation mode, make whole screen black
+- `.`, `b` in presentation mode, make whole screen black
 
 ### Actions
 

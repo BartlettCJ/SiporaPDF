@@ -10,7 +10,7 @@ Anything that is not recognized as a known option is interpreted as a file path 
 
 ## List of command line options
 
-- `-presentation` : start in presentation view
+- `-presentation` : start in [presentation view](Scrolling-and-zooming.md#presentation-mode). It shows one page or two facing pages, following the document's view; add `-view`, for example `-view facing`, to choose it.
 - `-fullscreen` : start in full screen view
 - `-new-window` : when opening a file, always open it in a new window, as opposed to in a tab (**ver 3.2+**)
 - `-appdata <directory>` : select the [profile directory](How-we-store-settings.md), including `SiporaPDF-settings.txt`.

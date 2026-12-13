@@ -10,6 +10,11 @@ version.
   is nothing but full file paths or `file:` URLs, up to 20, one per line. They open as dropped files do. With
   anything else on the clipboard, a short message says there is nothing to open. In the Find and page boxes the
   keys still paste text.
+- Presentation mode shows two facing pages when the document is in facing or book view (continuous or not), and
+  one page otherwise. Page turning moves a whole spread, with the cover alone in book view and right-to-left order
+  kept for manga. `Ctrl + 6`, `Ctrl + 7` and `Ctrl + 8` switch the layout while presenting; continuous view and the
+  spread overview stay off. Leaving the presentation restores the earlier view and zoom, and `b` still blanks the
+  screen. On the command line, `-view` sets the view that `-presentation` starts from.
 
 ## SiporaPDF v1.042
 

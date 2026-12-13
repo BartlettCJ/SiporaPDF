@@ -194,6 +194,21 @@
   languages. `docs/md/Keyboard-shortcuts.md`, `docs/md/Supported-document-formats.md` and `docs/manual.dat`
   describe the shortcut.
 
+## Two facing pages in presentation mode
+
+- `src/SiporaPresentationLayout.h` (new, header only, listed in `premake5.files.lua`) maps a layout to the one
+  presentation mode uses: its non-continuous form (one page, two facing pages or book view).
+- `src/DisplayModel.cpp`: `SetInPresentation` starts the presentation in that form instead of always one page.
+  `SetDisplayMode` ignores any other layout while presenting, so no route (the `c` key, the command palette, the
+  zoom-and-layout commands, DDE `SetView`) makes a presentation continuous. Leaving restores the earlier layout and
+  zoom as before, and `GetDisplayState` still saves the earlier ones.
+- `src/SumatraPDF.cpp`: `OnFrameKeyB` keeps `b` as "black screen" in presentation mode when two pages are shown,
+  instead of flipping a page.
+- `src/SumatraStartup.cpp`: `-view` is applied before `-presentation` enters presentation mode, so the presentation
+  starts from that view and leaving it returns to it.
+- `src/tools/test_util.cpp` tests the layout mapping. `docs/md/Scrolling-and-zooming.md`,
+  `docs/md/Keyboard-shortcuts.md`, `docs/md/Command-line-arguments.md` and `docs/manual.dat` describe the behaviour.
+
 ## Shared security and stability fixes
 
 - `src/AppTools.cpp`, `src/PdfSync.cpp` and `src/SearchAndDDE.cpp` validate inverse-search paths and preserve editor template quoting.

@@ -239,10 +239,11 @@ static MainWindow* LoadOnStartup(const char* filePath, const Flags& flags, bool 
     if (!win->IsDocLoaded() || !isFirstWin) {
         return win;
     }
-    FlagsEnterFullscreen(flags, win);
+    // the view is set first so that presentation mode starts from it
     if (flags.startView != DisplayMode::Automatic) {
         SwitchToDisplayMode(win, flags.startView);
     }
+    FlagsEnterFullscreen(flags, win);
     if (flags.startZoom != kInvalidZoom) {
         SmartZoom(win, flags.startZoom, nullptr, false);
     }

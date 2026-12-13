@@ -60,6 +60,7 @@
 #include "UltraDiagnostics.h"
 #include "UltraOverview.h"
 #include "SiporaCacheSwitch.h"
+#include "SiporaPresentationLayout.h"
 #include "RenderCache.h"
 #include "GlobalPrefs.h"
 #include "SumatraPDF.h"
@@ -1507,6 +1508,10 @@ void DisplayModel::SetDisplayMode(DisplayMode newDisplayMode, bool keepContinuou
                 break;
         }
     }
+    if (inPresentation && PresentationDisplayMode(newDisplayMode) != newDisplayMode) {
+        // presentation mode never shows a continuous layout
+        return;
+    }
     if (IsSpreadOverview()) {
         LeaveSpreadOverview(CurrentPageNo(), newDisplayMode);
         return;
@@ -1545,7 +1550,7 @@ void DisplayModel::SetInPresentation(bool inPres) {
         presZoomVirtual = zoomVirtual;
         // disable the window margin during presentations
         windowMargin.top = windowMargin.right = windowMargin.bottom = windowMargin.left = 0;
-        SetDisplayMode(DisplayMode::SinglePage);
+        SetDisplayMode(PresentationDisplayMode(displayMode));
         SetZoomVirtual(kZoomFitPage, nullptr);
         return;
     }

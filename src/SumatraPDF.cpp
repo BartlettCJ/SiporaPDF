@@ -4677,7 +4677,8 @@ static void OnFrameKeyB(MainWindow* win) {
     bool isSinglePage = IsSingle(ctrl->GetDisplayMode());
 
     DisplayModel* dm = win->AsFixed();
-    if (dm && !isSinglePage) {
+    // in presentation mode 'b' always blanks the screen, also when two pages are shown
+    if (dm && !isSinglePage && !win->presentation) {
         bool forward = !IsShiftPressed();
         int currPage = ctrl->CurrentPageNo();
         bool isVisible = dm->FirstBookPageVisible();

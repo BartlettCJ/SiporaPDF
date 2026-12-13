@@ -9,6 +9,9 @@
 #include "SiporaKf8Index.h"
 #include "SiporaCacheSwitch.h"
 #include "SiporaPastePaths.h"
+#include "Settings.h"
+#include "DisplayMode.h"
+#include "SiporaPresentationLayout.h"
 
 // must be last due to assert() over-write
 #include "utils/UtAssert.h"
@@ -739,6 +742,35 @@ static void TestPastedPaths() {
     str::Free(b);
 }
 
+static void TestPresentationDisplayMode() {
+    // presentation shows the non-continuous form of the normal layout
+    utassert(PresentationDisplayMode(DisplayMode::SinglePage) == DisplayMode::SinglePage);
+    utassert(PresentationDisplayMode(DisplayMode::Continuous) == DisplayMode::SinglePage);
+    utassert(PresentationDisplayMode(DisplayMode::Facing) == DisplayMode::Facing);
+    utassert(PresentationDisplayMode(DisplayMode::ContinuousFacing) == DisplayMode::Facing);
+    utassert(PresentationDisplayMode(DisplayMode::BookView) == DisplayMode::BookView);
+    utassert(PresentationDisplayMode(DisplayMode::ContinuousBookView) == DisplayMode::BookView);
+    utassert(PresentationDisplayMode(DisplayMode::Automatic) == DisplayMode::SinglePage);
+
+    // the layouts presentation accepts: exactly the non-continuous ones
+    DisplayMode modes[] = {DisplayMode::Automatic,         DisplayMode::SinglePage, DisplayMode::Facing,
+                           DisplayMode::BookView,          DisplayMode::Continuous, DisplayMode::ContinuousFacing,
+                           DisplayMode::ContinuousBookView};
+    for (DisplayMode mode : modes) {
+        DisplayMode pres = PresentationDisplayMode(mode);
+        utassert(!IsContinuous(pres));
+        utassert(PresentationDisplayMode(pres) == pres);
+        bool accepted = PresentationDisplayMode(mode) == mode;
+        utassert(accepted == (mode != DisplayMode::Automatic && !IsContinuous(mode)));
+        // the number of pages side by side is kept
+        if (mode != DisplayMode::Automatic) {
+            utassert(IsSingle(pres) == IsSingle(mode));
+            utassert(IsFacing(pres) == IsFacing(mode));
+            utassert(IsBookView(pres) == IsBookView(mode));
+        }
+    }
+}
+
 int main(int, char**) {
     printf("Running unit tests\n");
 
@@ -770,6 +802,7 @@ int main(int, char**) {
     TestKf8Index();
     TestExtendedCacheSwitch();
     TestPastedPaths();
+    TestPresentationDisplayMode();
 
     int res = utassert_print_results();
     DestroyTempAllocator();

@@ -69,6 +69,20 @@ Other wheel actions are unchanged: `Ctrl` + wheel still zooms, `Alt` + wheel sti
 * `Ctrl` + touch pad scroll gesture : zoom in / out
 * pinch zoom gesture on touch screen
 
+## Presentation mode
+
+`F5` (or `Ctrl + L`, `Shift + F11`) fills the screen with the document and nothing else. Presentation keeps the layout of the view you were in, but never scrolls continuously: single page and continuous view show one page, facing view shows two facing pages, and book view shows the cover on its own and then pairs. The pages are zoomed to fit the screen, with the usual gap between two pages.
+
+While presenting:
+
+* `Ctrl + 6`, `Ctrl + 7` and `Ctrl + 8` switch between one page, two facing pages and book view
+* when two pages are shown, turning the page moves to the next or previous pair. This applies to a left click (forward), a right click (back), `Space`, the arrow keys, `Page Down` / `Page Up`, the mouse wheel, `Home` and `End`. An odd page left at the end is shown alone. Documents that read right to left, and comic books in Manga Mode, keep their right-to-left order
+* `c` (continuous view) and `Ctrl + 9` ([spread overview](Spread-overview.md)) do nothing
+* `.` or `b` makes the screen black and `w` makes it white. A click, or a letter key, shows the pages again
+* `Esc`, or a double-click in the top right corner, ends the presentation
+
+When the presentation ends, the document returns to the view and zoom it had before, whatever layout you chose while presenting, and that earlier view is the one saved for the document. With the `-presentation` [command-line argument](Command-line-arguments.md), add `-view` to choose the view the presentation starts from.
+
 ## Navigating history
 
 Certain actions add navigation point. You can go back and forward in the history of navigation points (similar to browser back button) with:
