@@ -229,6 +229,8 @@ def check_binary(path, forbidden):
             if prefix == "\\\\":
                 if not UNC_BODY.fullmatch(body):
                     continue
+            elif len(body) < 5:
+                continue  # A drive and a few bytes, such as "M:\_g/", is chance data in compressed sections.
             elif "/" not in normalized[3:] and not re.fullmatch(r"[\w.$@~-]{4,}", normalized[3:]):
                 continue  # Ignore short drive-like strings in machine code and compressed data.
             if normalized not in PUBLIC_PATHS:
