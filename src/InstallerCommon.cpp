@@ -22,6 +22,7 @@
 #include "resource.h"
 #include "Version.h"
 #include "Installer.h"
+#include "SiporaInstallerArt.h"
 
 #include "utils/Log.h"
 
@@ -402,12 +403,14 @@ static FrameTimeoutCalculator* gRevealingLettersAnim = nullptr;
 
 int gRevealingLettersAnimLettersToShow;
 
+#if 0 // SiporaPDF draws its own artwork (SiporaInstallerArt.h)
 static void RevealingLettersAnimStart() {
     int framesPerSec = (int)(double(kSumatraLettersCount) / REVEALING_ANIM_DUR);
     gRevealingLettersAnim = new FrameTimeoutCalculator(framesPerSec);
     gRevealingLettersAnimLettersToShow = 0;
     SetLettersSumatraUpTo(0);
 }
+#endif
 
 static void RevealingLettersAnimStop() {
     delete gRevealingLettersAnim;
@@ -436,6 +439,7 @@ void AnimStep() {
     }
 }
 
+#if 0 // SiporaPDF draws its own artwork (SiporaInstallerArt.h)
 static void CalcLettersLayout(Graphics& g, Font* f, int dx) {
     static BOOL didLayout = FALSE;
     if (didLayout) {
@@ -572,6 +576,7 @@ static void DrawFrame2(Graphics& g, Rect r, bool skipMessage) {
         DrawMessage(g, gMsgError, msgY, (float)r.dx, COLOR_MSG_FAILED);
     }
 }
+#endif
 
 static void DrawFrame(HWND hwnd, HDC dc, PAINTSTRUCT*, bool skipMessage) {
     // TODO: cache bmp object?
@@ -579,7 +584,7 @@ static void DrawFrame(HWND hwnd, HDC dc, PAINTSTRUCT*, bool skipMessage) {
     Rect rc = ClientRect(hwnd);
     Bitmap bmp(rc.dx, rc.dy, &g);
     Graphics g2((Image*)&bmp);
-    DrawFrame2(g2, rc, skipMessage);
+    sipora::InstallerDrawFrame(g2, hwnd, rc, gBottomPartDy, skipMessage, gMsg, gMsgError, trans::IsCurrLangRtl());
     g.DrawImage(&bmp, 0, 0);
 }
 

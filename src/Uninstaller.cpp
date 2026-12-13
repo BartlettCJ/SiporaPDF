@@ -21,6 +21,7 @@
 #include "Annotation.h"
 #include "SumatraPDF.h"
 #include "Installer.h"
+#include "SiporaInstallerArt.h"
 #include "AppTools.h"
 #include "Translations.h"
 #include "Version.h"
@@ -173,10 +174,10 @@ static LRESULT CALLBACK WndProcUninstallerFrame(HWND hwnd, UINT msg, WPARAM wp, 
     switch (msg) {
         case WM_CTLCOLORSTATIC: {
             if (ghbrBackground == nullptr) {
-                ghbrBackground = CreateSolidBrush(RGB(0xff, 0xf2, 0));
+                ghbrBackground = CreateSolidBrush(sipora::InstallerBgColor());
             }
             HDC hdc = (HDC)wp;
-            SetTextColor(hdc, RGB(0, 0, 0));
+            SetTextColor(hdc, sipora::InstallerTextColor());
             SetBkMode(hdc, TRANSPARENT);
             return (LRESULT)ghbrBackground;
         }

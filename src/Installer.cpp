@@ -28,6 +28,7 @@
 #include "SumatraPDF.h"
 #include "AppTools.h"
 #include "Installer.h"
+#include "SiporaInstallerArt.h"
 #include "SumatraConfig.h"
 #include "Translations.h"
 
@@ -718,10 +719,10 @@ static LRESULT CALLBACK WndProcInstallerFrame(HWND hwnd, UINT msg, WPARAM wp, LP
     switch (msg) {
         case WM_CTLCOLORSTATIC: {
             if (gWnd->hbrBackground == nullptr) {
-                gWnd->hbrBackground = CreateSolidBrush(RGB(0xff, 0xf2, 0));
+                gWnd->hbrBackground = CreateSolidBrush(sipora::InstallerBgColor());
             }
             HDC hdc = (HDC)wp;
-            SetTextColor(hdc, RGB(0, 0, 0));
+            SetTextColor(hdc, sipora::InstallerTextColor());
             SetBkMode(hdc, TRANSPARENT);
             return (LRESULT)gWnd->hbrBackground;
         }

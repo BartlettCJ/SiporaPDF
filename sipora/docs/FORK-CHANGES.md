@@ -41,6 +41,11 @@
   DPI) above the version. In high-contrast mode, or if the image cannot be drawn, it shows the application name and
   tagline as text.
 - `src/SumatraPDF.rc` and `src/resource.h` add the two banner images as RCDATA resources.
+- The installer and uninstaller window uses the same banner across the top of an ivory page, with the version under
+  it and the status message in the brand's ink colour, in place of SumatraPDF's yellow page and coloured letters. The
+  drawing is in `src/SiporaInstallerArt.h`. `src/InstallerCommon.cpp` calls it from its paint routine and disables the
+  letter layout and reveal animation with `#if 0`; `src/Installer.cpp` and `src/Uninstaller.cpp` take the background
+  and text colours of their option controls from it. High-contrast mode uses system colours and the name as text.
 
 ## First window
 
@@ -249,9 +254,9 @@
 | src/Flags.cpp | Remove retired switches and scope instance reuse. |
 | src/Flags.h | Remove state for retired switches. |
 | src/HomePage.cpp | Display build provenance and link to project, upstream credit and bundled notices. |
-| src/Installer.cpp | Use owned installation paths, a restricted payload and scope-specific shortcuts. Finalize setup logs before opening them in interactive mode. |
+| src/Installer.cpp | Use owned installation paths, a restricted payload and scope-specific shortcuts. Finalize setup logs before opening them in interactive mode. Use the SiporaPDF window colours. |
 | src/Installer.h | Declare the scoped setup and ownership APIs. |
-| src/InstallerCommon.cpp | Enforce directory ownership and allocate unique setup staging paths. |
+| src/InstallerCommon.cpp | Enforce directory ownership and allocate unique setup staging paths. Draw the SiporaPDF artwork in place of the letter logo. |
 | src/Menu.cpp | Remove dormant service menu items. |
 | src/RegistryInstaller.cpp | Register additive, namespaced file associations and Windows Apps metadata; remove the app key on uninstall only when empty. |
 | src/SearchAndDDE.cpp | Accept the namespaced copy-data message tag. |
@@ -262,7 +267,7 @@
 | src/SumatraPDF.cpp | Scope restrictions, logs and support data, and remove dormant runtime routes. |
 | src/SumatraPDF.rc | Stamp product metadata and embed notices. |
 | src/SumatraStartup.cpp | Dispatch setup safely, print version information and scope instance reuse. |
-| src/Uninstaller.cpp | Prove scope and ownership before narrow file and registration removal. |
+| src/Uninstaller.cpp | Prove scope and ownership before narrow file and registration removal. Use the SiporaPDF window colours. |
 | src/Version.h | Include SiporaPDF constants while preserving the upstream version macros. |
 | src/libmupdf.def | Export the annotation runner already called by the maintenance viewer, and `pdf_to_int64` for bounded page labels. |
 | src/libmupdf.rc | Stamp the DLL's SiporaPDF product metadata. |
