@@ -35,6 +35,15 @@ The full list is in [CHANGELOG.md](CHANGELOG.md). In short:
 - Fast scrolling: `Shift` + mouse wheel scrolls several times faster when there is nothing to scroll sideways.
 - UI scale: a larger or smaller interface, set automatically on 4K screens.
 
+**Start page and history**
+
+- Your place in each document is saved as you read, so a crash or power cut no longer loses it.
+- Each document on the start page shows its last view, the page as you left it. Tiles can be pinned or dragged into
+  your own order. **Clear history** asks whether pinned documents go too, and **Save history** turns the history off.
+- Presentation mode shows two facing pages when the document is in facing or book view.
+- `Ctrl + V` opens a file copied in File Explorer or a pasted file path, and the taskbar button offers **New window**
+  and **Open file...**.
+
 **Formats**
 
 - RAR 5 comic books, JPEG XL images and HEIC photos.
