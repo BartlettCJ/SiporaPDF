@@ -2,7 +2,7 @@
 
 // build.py advances the minor counter and carries every 1000 builds.
 #define SIPORA_VERSION_MAJOR 1
-#define SIPORA_VERSION_MINOR 45
+#define SIPORA_VERSION_MINOR 46
 
 #define SIPORA_VERSION_STRINGIFY_IMPL(value) #value
 #define SIPORA_VERSION_STRINGIFY(value) SIPORA_VERSION_STRINGIFY_IMPL(value)
