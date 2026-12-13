@@ -218,7 +218,5 @@ constexpr const char* kCmdArgFocusList = "focuslist";
 constexpr int CmdUltraScaleFirst = CmdLast + 1;
 constexpr int CmdUltraScaleLast = CmdUltraScaleFirst + 7;
 constexpr int CmdUltraReview = CmdUltraScaleLast + 1;
-constexpr int CmdUltraToggleCache = CmdUltraReview + 1;
-constexpr int CmdUltraToggleDiagnostics = CmdUltraToggleCache + 1;
-constexpr int CmdUltraScaleAuto = CmdUltraToggleDiagnostics + 1;
+constexpr int CmdUltraScaleAuto = CmdUltraReview + 1;
 static_assert(CmdUltraScaleAuto < CmdFirstCustom);

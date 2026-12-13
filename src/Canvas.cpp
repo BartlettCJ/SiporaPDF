@@ -30,6 +30,7 @@
 #include "DisplayModel.h"
 #include "UltraPresentation.h"
 #include "UltraRetention.h"
+#include "SiporaCacheSwitch.h"
 #include "Theme.h"
 #include "GlobalPrefs.h"
 #include "RenderCache.h"
@@ -1325,7 +1326,7 @@ static bool DrawDocument(MainWindow* win, HDC hdc, RECT* rcArea, Vec<UltraPaintR
         GradientFill(hdc, tv, dimof(tv), gr, nMesh, GRADIENT_FILL_RECT_V);
     }
 
-    const bool strictProof = gGlobalPrefs->ultraCacheEnabled || gGlobalPrefs->ultraMissedPageWarning;
+    const bool strictProof = ExtendedCacheEnabled() || gGlobalPrefs->ultraMissedPageWarning;
     bool rendering = false;
     Rect screen(Point(), dm->GetViewPort().Size());
     const Rect dirty(rcArea->left, rcArea->top, rcArea->right - rcArea->left, rcArea->bottom - rcArea->top);
@@ -1483,8 +1484,7 @@ static void OnPaintDocument(MainWindow* win) {
             const u64 epoch = dm && dm->ultraProof ? dm->ultraProof->epoch() : 0;
             bool shouldPaint = DrawDocument(win, win->buffer->GetDC(), &ps.rcPaint, receipts,
                                             (trace || initialView) ? &frame : nullptr);
-            if (!gNoFlickerRender || shouldPaint || gGlobalPrefs->ultraCacheEnabled ||
-                gGlobalPrefs->ultraMissedPageWarning) {
+            if (!gNoFlickerRender || shouldPaint || ExtendedCacheEnabled() || gGlobalPrefs->ultraMissedPageWarning) {
                 const u64 beforeFlush = trace ? UltraNowUs() : 0;
                 flushed = win->buffer->Flush(hdc);
                 if (trace) {
@@ -2484,7 +2484,7 @@ static void MaintainUltraWindows(MainWindow* timerWindow) {
         gRenderCache->MaintainUltraCache(preferred ? preferred->AsFixed() : nullptr, views.LendData(), views.size(),
                                          standDownAt);
     }
-    if (gGlobalPrefs->ultraCacheEnabled && timerWindow->hwndFrame == warmWindow) {
+    if (ExtendedCacheEnabled() && timerWindow->hwndFrame == warmWindow) {
         if (DisplayModel* dm = timerWindow->AsFixed()) {
             dm->UltraWarm();
         }

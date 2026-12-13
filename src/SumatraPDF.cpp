@@ -91,6 +91,7 @@
 #include "Caption.h"
 #include "DarkModeSubclass.h"
 #include "SiporaOpenError.h"
+#include "SiporaCacheSwitch.h"
 
 #include "utils/Log.h"
 
@@ -3928,8 +3929,12 @@ static void ShowOptionsDialog(HWND hwnd) {
         return;
     }
 
+    bool extendedCacheWasEnabled = ExtendedCacheEnabled();
     if (IDOK != Dialog_Settings(hwnd, gGlobalPrefs)) {
         return;
+    }
+    if (ExtendedCacheEnabled() != extendedCacheWasEnabled) {
+        ApplyExtendedCacheToWindows();
     }
 
     if (!gGlobalPrefs->rememberOpenedFiles) {
@@ -5527,24 +5532,6 @@ static LRESULT FrameOnCommand(MainWindow* win, HWND hwnd, UINT msg, WPARAM wp, L
                                               75 + 25 * (cmdId - CmdUltraScaleFirst);
         SaveSettings();
         ShowTemporaryNotification(win->hwndCanvas, _TRA("Restart SiporaPDF to apply the UI scale."));
-        return 0;
-    }
-    if (cmdId == CmdUltraToggleCache) {
-        gGlobalPrefs->ultraCacheEnabled = !gGlobalPrefs->ultraCacheEnabled;
-        if (dm) {
-            dm->UltraTouch();
-            dm->ultraPrefetchRank = 0;
-            dm->RepaintDisplay();
-        }
-        SaveSettings();
-        ShowTemporaryNotification(win->hwndCanvas, gGlobalPrefs->ultraCacheEnabled ? _TRA("Extended cache enabled") :
-                                                               _TRA("Standard cache enabled"));
-        return 0;
-    }
-    if (cmdId == CmdUltraToggleDiagnostics) {
-        gGlobalPrefs->ultraDiagnostics = !gGlobalPrefs->ultraDiagnostics;
-        SaveSettings();
-        ShowTemporaryNotification(win->hwndCanvas, _TRA("Restart SiporaPDF to apply the diagnostics setting."));
         return 0;
     }
     if (cmdId == CmdUltraReview) {

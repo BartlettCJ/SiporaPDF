@@ -4,6 +4,7 @@
 #include "utils/BaseUtil.h"
 #include "utils/Dpi.h"
 #include "UltraRetention.h"
+#include "SiporaCacheSwitch.h"
 #include "utils/FileUtil.h"
 #include "utils/FileWatcher.h"
 #include "utils/UITask.h"
@@ -42,6 +43,20 @@
 // workaround for OnMenuExit
 // if this flag is set, CloseWindow will not save prefs before closing the window.
 bool gDontSaveSettings = false;
+
+ExtendedCacheSwitch gExtendedCache;
+
+// apply a change of the extended render cache's run state to open documents
+void ApplyExtendedCacheToWindows() {
+    for (MainWindow* win : gWindows) {
+        DisplayModel* dm = win->AsFixed();
+        if (dm) {
+            dm->UltraTouch();
+            dm->ultraPrefetchRank = 0;
+            dm->RepaintDisplay();
+        }
+    }
+}
 
 // SumatraPDF.cpp
 extern void RememberDefaultWindowPosition(MainWindow* win);
@@ -199,6 +214,11 @@ bool LoadSettings() {
         SetUltraDpiScale(gprefs->ultraAutoUIScale && gprefs->ultraUIScalePercent == 100 ? 0 :
                                                                                        gprefs->ultraUIScalePercent);
         initializedChromeScale = true;
+    }
+    static bool initializedCacheSwitch = false;
+    if (!initializedCacheSwitch) {
+        gExtendedCache = ExtendedCacheAtStart(gprefs->ultraCacheEnabled);
+        initializedCacheSwitch = true;
     }
 
     if (!gprefs->uiLanguage || !trans::ValidateLangCode(gprefs->uiLanguage)) {
@@ -486,6 +506,9 @@ static void ReloadSettings() {
 
     ok = LoadSettings();
     ReportIf(!ok || !gGlobalPrefs);
+    if (ExtendedCacheOnReload(gExtendedCache, gGlobalPrefs->ultraCacheEnabled)) {
+        ApplyExtendedCacheToWindows();
+    }
 
     // TODO: about window doesn't have to be at position 0
     if (gWindows.size() > 0 && gWindows.at(0)->IsCurrentTabAbout()) {

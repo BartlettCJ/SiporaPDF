@@ -6,6 +6,7 @@
 #include "SiporaInstall.h"
 #include "SiporaLzsaEntryName.h"
 #include "SiporaKf8Index.h"
+#include "SiporaCacheSwitch.h"
 
 // must be last due to assert() over-write
 #include "utils/UtAssert.h"
@@ -567,6 +568,47 @@ static void TestLzsaEntryNames() {
     utassert(!lzma::IsSafeEntryName(embeddedNul, sizeof(embeddedNul) - 1));
 }
 
+static void TestExtendedCacheSwitch() {
+    // on at start unless PageCacheEnabled = false
+    ExtendedCacheSwitch s = ExtendedCacheAtStart(true);
+    utassert(s.savedEnabled && !s.offThisRun);
+    // ticking the Options checkbox turns the cache off for this run only
+    utassert(ExtendedCacheFromOptions(s, true));
+    utassert(s.savedEnabled && s.offThisRun);
+    // unticking it turns the cache on again
+    utassert(ExtendedCacheFromOptions(s, false));
+    utassert(s.savedEnabled && !s.offThisRun);
+    // OK with an unchanged checkbox changes nothing
+    utassert(!ExtendedCacheFromOptions(s, false));
+    utassert(s.savedEnabled && !s.offThisRun);
+
+    // PageCacheEnabled = false: off at start, so the checkbox starts ticked
+    s = ExtendedCacheAtStart(false);
+    utassert(!s.savedEnabled && s.offThisRun);
+    // OK with the checkbox still ticked keeps the permanent setting
+    utassert(!ExtendedCacheFromOptions(s, true));
+    utassert(!s.savedEnabled && s.offThisRun);
+    // unticking clears the permanent setting and turns the cache on
+    utassert(ExtendedCacheFromOptions(s, false));
+    utassert(s.savedEnabled && !s.offThisRun);
+    // ticking it after that is for this run only
+    utassert(ExtendedCacheFromOptions(s, true));
+    utassert(s.savedEnabled && s.offThisRun);
+
+    // settings file reloaded with the setting unchanged: the run state is kept
+    utassert(!ExtendedCacheOnReload(s, true));
+    utassert(s.savedEnabled && s.offThisRun);
+    // PageCacheEnabled set to false while the cache is already off for this run
+    utassert(!ExtendedCacheOnReload(s, false));
+    utassert(!s.savedEnabled && s.offThisRun);
+    // set back to true: the cache comes on
+    utassert(ExtendedCacheOnReload(s, true));
+    utassert(s.savedEnabled && !s.offThisRun);
+    // set to false while the cache is on: it goes off
+    utassert(ExtendedCacheOnReload(s, false));
+    utassert(!s.savedEnabled && s.offThisRun);
+}
+
 int main(int, char**) {
     printf("Running unit tests\n");
 
@@ -596,6 +638,7 @@ int main(int, char**) {
     TestArchiveBudget();
     TestLzsaEntryNames();
     TestKf8Index();
+    TestExtendedCacheSwitch();
 
     int res = utassert_print_results();
     DestroyTempAllocator();

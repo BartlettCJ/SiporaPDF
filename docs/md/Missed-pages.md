@@ -20,7 +20,7 @@ If you later go back to a missed page and it is drawn properly, it comes off the
 
 ## Reviewing missed pages
 
-Click the counter, press `Ctrl + Shift + M`, or choose **Settings > Review missed pages** to open the review menu:
+Click the counter, press `Ctrl + Shift + M`, or choose **Go To > Review missed pages** to open the review menu:
 
 - **Go to first missed page**
 - **Acknowledge all missed pages** clears the list, once you have dealt with the pages or decided they do not matter

@@ -59,6 +59,7 @@
 #include "UltraPresentation.h"
 #include "UltraDiagnostics.h"
 #include "UltraOverview.h"
+#include "SiporaCacheSwitch.h"
 #include "RenderCache.h"
 #include "GlobalPrefs.h"
 #include "SumatraPDF.h"
@@ -1204,8 +1205,8 @@ void DisplayModel::RenderVisibleParts(bool sequential, u64 startedUs) {
     }
     RecordUltraViewport(sequential, startedUs);
 
-    if (gGlobalPrefs->ultraCacheEnabled || IsSpreadOverview()) {
-        if (gGlobalPrefs->ultraCacheEnabled) {
+    if (ExtendedCacheEnabled() || IsSpreadOverview()) {
+        if (ExtendedCacheEnabled()) {
             gRenderCache->DiscardOldVisibleRequests(this, firstVisiblePage, lastVisiblePage);
         }
         for (int pageNo = lastVisiblePage; pageNo >= firstVisiblePage; --pageNo) {
@@ -1283,7 +1284,7 @@ void DisplayModel::RecordUltraPrefetch(UltraReason reason, int first, i64 detail
 
 void DisplayModel::UltraWarm() {
     const u64 now = GetTickCount64();
-    if (!gGlobalPrefs->ultraCacheEnabled || !gPredictiveRender) {
+    if (!ExtendedCacheEnabled() || !gPredictiveRender) {
         RecordUltraPrefetch(UltraReason::Disabled);
         return;
     }

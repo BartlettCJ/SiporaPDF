@@ -333,6 +333,14 @@ static MenuDef menuDefGoTo[] = {
         CmdFindFirst,
     },
     {
+        kMenuSeparator,
+        0,
+    },
+    {
+        _TRN("Review missed pages"),
+        CmdUltraReview,
+    },
+    {
         nullptr,
         0,
     },
@@ -479,9 +487,6 @@ static MenuDef menuDefUltraScale[] = {
 //[ ACCESSKEY_GROUP Settings Menu
 static MenuDef menuDefSettings[] = {
     {_TRN("UI Scale (applies on restart)"), (UINT_PTR)menuDefUltraScale},
-    {_TRN("Extended render cache"), CmdUltraToggleCache},
-    {_TRN("Local performance diagnostics (applies on restart)"), CmdUltraToggleDiagnostics},
-    {_TRN("Review missed pages"), CmdUltraReview},
     {
         _TRN("Change Language"),
         CmdChangeLanguage,
@@ -899,6 +904,7 @@ static UINT_PTR disableIfNoDocument[] = {
     CmdNavigateForward,
     CmdGoToPage,
     CmdFindFirst,
+    CmdUltraReview,
     CmdSaveAs,
     CmdCreateShortcutToFile,
     CmdSendByEmail,
@@ -1431,12 +1437,6 @@ HMENU BuildMenuFromDef(MenuDef* menuDef, HMENU menu, BuildMenuCtx* ctx) {
             title = (TempStr)AppendAccelKeyToMenuStringTemp((TempStr)title, cmdId);
             UINT flags = MF_STRING | (disableMenu ? MF_DISABLED : MF_ENABLED);
             TempWStr ws = ToWStrTemp(title);
-            if (cmdId == CmdUltraToggleCache && gGlobalPrefs->ultraCacheEnabled) {
-                flags |= MF_CHECKED;
-            }
-            if (cmdId == CmdUltraToggleDiagnostics && gGlobalPrefs->ultraDiagnostics) {
-                flags |= MF_CHECKED;
-            }
             const bool autoScale = gGlobalPrefs->ultraAutoUIScale && gGlobalPrefs->ultraUIScalePercent == 100;
             if ((cmdId == CmdUltraScaleAuto && autoScale) ||
                 (!autoScale && cmdId >= CmdUltraScaleFirst && cmdId <= CmdUltraScaleLast &&

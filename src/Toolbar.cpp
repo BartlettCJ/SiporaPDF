@@ -22,6 +22,7 @@ extern "C" {
 #include "DisplayModel.h"
 #include "RenderCache.h"
 #include "UltraPresentation.h"
+#include "SiporaCacheSwitch.h"
 #include "FzImgReader.h"
 #include "AppColors.h"
 #include "GlobalPrefs.h"
@@ -477,7 +478,7 @@ LRESULT CALLBACK ReBarWndProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam
 }
 
 static const char* UltraCacheLabel(MainWindow* win, DisplayModel* dm, bool canWarm, bool recovering) {
-    if (!gGlobalPrefs->ultraCacheEnabled || !gPredictiveRender) {
+    if (!ExtendedCacheEnabled() || !gPredictiveRender) {
         return _TRA("Cache off");
     }
     if (recovering) {

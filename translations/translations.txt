@@ -29441,6 +29441,79 @@ tw:使用 DeepL 翻譯(&D)
 uk:Перекласти за допомогою &DeepL
 uz:&DeepL bilan tarjima qilish
 vn:Dịch với &DeepL
+:Turn &extended render cache off until next restart
+af:Skakel die &uitgebreide weergee-kasgeheue af tot die volgende herbegin
+am:Անջատել &ընդլայնված պատկերման քեշը մինչև հաջորդ վերագործարկումը
+ar:&إيقاف ذاكرة العرض المؤقتة الموسّعة حتى إعادة التشغيل التالية
+az:&Genişləndirilmiş render keşini növbəti yenidən başladılanadək söndür
+bg:Изключи разширения &кеш за изобразяване до следващия рестарт
+bn:&পরবর্তী বার পুনরায় চালু না হওয়া পর্যন্ত বর্ধিত রেন্ডার ক্যাশ বন্ধ রাখুন
+br:&Desligar o cache de renderização estendido até o próximo reinício
+bs:Isključi &prošireni keš iscrtavanja do sljedećeg ponovnog pokretanja
+by:&Выключыць пашыраны кэш візуалізацыі да наступнага перазапуску
+ca-xv:&Desactivar la memòria cau de renderització ampliada fins al pròxim reinici
+ca:Desactiva la memòria &cau de renderització ampliada fins al proper reinici
+cn:在下次重启前关闭扩展渲染缓存(&E)
+co:&Disattivà a cache di restituzione allargata finu à u prossimu rilanciu
+cy:Diffodd y storfa gyflwyno &estynedig tan yr ailgychwyn nesaf
+cz:&Vypnout rozšířenou mezipaměť vykreslování do příštího restartu
+de:Erweiterten Render-Cache bis zum nächsten Neustart &ausschalten
+dk:&Slå udvidet gengivelsescache fra indtil næste genstart
+el:Απενεργοποίηση της εκτεταμένης κρυφής μνήμης απόδοσης έως την επόμενη &επανεκκίνηση
+es:&Apagar la caché de renderizado ampliada hasta el próximo reinicio
+et:Lülita laiendatud renderduse vahemälu kuni järgmise taaskäivituseni &välja
+eu:&Desgaitu aurkezpen-cache hedatua hurrengo berrabiarazi arte
+fa:&غیرفعال کردن حافظه‌ی نهان گسترده برای رندر تا راه‌اندازی مجدد بعدی
+fi:Poista &laajennettu piirtovälimuisti käytöstä seuraavaan uudelleenkäynnistykseen asti
+fo:Sløkk víðkaðu skjótgoymsluna til &tekning inntil næstu endurbyrjan
+fr:Désactiver le cache de génération étendu jusqu'au prochain &redémarrage
+fy-nl:&Utwreide werjeftebuffer útsette oant de folgjende kear opnij starten
+ga:Múch an taisce chóirithe leathnaithe go dtí an chéad &atosú eile
+gl:&Desactivar a caché de renderizado ampliada ata o seguinte reinicio
+he:&כבה את מטמון העיבוד המורחב עד להפעלה מחדש הבאה
+hi:अगली बार &रीस्टार्ट होने तक विस्तारित रेंडर कैश बंद करें
+hr:Isključi &prošireni međuspremnik iscrtavanja do sljedećeg ponovnog pokretanja
+hu:A bővített renderelési gyorsítótár &kikapcsolása a következő újraindításig
+id:Matikan &cache rendering diperluas sampai mulai ulang berikutnya
+it:&Disattiva la cache di rendering estesa fino al prossimo riavvio
+ja:次回の再起動まで拡張描画キャッシュをオフにする(&E)
+jv:&Pateni cache rendering sing ditambahi nganti diwiwiti manèh sabanjuré
+ka:&გამორთე რენდერის გაფართოებული ქეში შემდეგ გადატვირთვამდე
+kr:다음에 다시 시작할 때까지 확장 렌더링 캐시 끄기(&E)
+ku:&ڕاگرتنی کاشی فراوانکراوی پوختەکردن تا دووبارە کردنەوەی داهاتوو
+kw:&Hedhi an gwithva rendra efanhes bys an dastalleth nessa
+lt:&Išjungti išplėstinį atvaizdavimo podėlį iki kito paleidimo iš naujo
+lv:Izslēgt paplašināto &renderēšanas kešatmiņu līdz nākamajai restartēšanai
+mk:&Исклучи го проширениот кеш за рендерирање до следниот рестарт
+ml:അടുത്ത പുനരാരംഭം വരെ വിപുലീകരിച്ച റെൻഡർ കാഷെ &ഓഫാക്കുക
+mm:နောက်တစ်ကြိမ် ပြန်စတင်သည်အထိ တိုးချဲ့ထားသော ပုံဖော်မှု ကက်ရှ်ကို ပိတ်ရန် (&E)
+my:Matikan &cache pemaparan lanjutan sehingga mula semula seterusnya
+ne:अर्को पटक पुन: सुरु नभएसम्म विस्तारित रेन्डर क्यास &बन्द गर्नुहोस्
+nl:&Uitgebreide weergavecache uitschakelen tot de volgende herstart
+nn:&Slå av utvida snøggbuffer for gjengjeving til neste omstart
+no:&Slå av utvidet hurtigbuffer for gjengivelse til neste omstart
+pa:ਅਗਲੀ ਵਾਰ ਮੁੜ-ਚਾਲੂ ਹੋਣ ਤੱਕ ਵਿਸਤ੍ਰਿਤ ਰੈਂਡਰ ਕੈਸ਼ &ਬੰਦ ਕਰੋ
+pl:&Wyłącz rozszerzoną pamięć podręczną renderowania do następnego uruchomienia
+pt:&Desligar a cache de renderização alargada até ao próximo reinício
+ro:&Dezactivează cache-ul de randare extins până la următoarea repornire
+ru:Отключить &расширенный кэш отрисовки до следующего перезапуска
+sat:ᱤᱱᱟᱹ ᱛᱟᱭᱚᱢ ᱫᱩᱦᱲᱟᱹ ᱮᱛᱦᱚᱵ ᱦᱟᱹᱵᱤᱡ ᱯᱟᱥᱱᱟᱣ ᱨᱮᱱᱰᱚᱨ ᱠᱮᱥ &ᱵᱚᱸᱫᱚᱭ ᱢᱮ
+si:ඊළඟ නැවත ආරම්භය තෙක් දිගු කළ render හැඹිලිය &අක්‍රිය කරන්න
+sk:Vypnúť &rozšírenú vyrovnávaciu pamäť vykresľovania do ďalšieho reštartu
+sl:&Izklopi razširjeni predpomnilnik upodabljanja do naslednjega ponovnega zagona
+sn:&Dzima cache yekuratidza yakawedzerwa kusvikira patichatangazve
+sp-rs:&Isključi prošireni keš renderovanja do sledećeg ponovnog pokretanja
+sq:&Çaktivizo fshehtinën e zgjeruar të radhitjes deri në rinisjen e ardhshme
+sr-rs:&Искључи проширени кеш рендеровања до следећег поновног покретања
+sv:&Stäng av utökad renderingscache till nästa omstart
+ta:அடுத்த மறுதொடக்கம் வரை நீட்டிக்கப்பட்ட ரெண்டர் கேச்சை அணை (&E)
+th:&ปิดแคชการเรนเดอร์แบบขยายจนกว่าจะเริ่มใหม่ครั้งถัดไป
+tl:I-&off ang pinalawak na render cache hanggang sa susunod na restart
+tr:Genişletilmiş oluşturma önbelleğini bir sonraki yeniden başlatmaya kadar &kapat
+tw:在下次重新啟動前關閉擴充渲染快取(&E)
+uk:&Вимкнути розширений кеш візуалізації до наступного перезапуску
+uz:&Kengaytirilgan render keshini keyingi qayta ishga tushirishgacha o‘chirish
+vn:Tắt bộ đệm kết xuất &mở rộng cho đến lần khởi động lại tiếp theo
 :UI Scale (applies on restart)
 af:UI-skaal (geld ná herbegin)
 am:Միջերեսի մասշտաբ (կիրառվում է վերագործարկումից հետո)

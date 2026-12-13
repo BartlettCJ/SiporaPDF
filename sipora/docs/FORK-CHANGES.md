@@ -138,6 +138,23 @@
   `WM_ENDSESSION` leave saving on when a window stays open or the session end is cancelled (`02e9b7036e`). Saving
   stays off once the last window has closed and the quit message is posted.
 
+## Settings menu and the extended cache switch
+
+- `src/Menu.cpp` removes the extended render cache and performance diagnostics toggles from the Settings menu and
+  moves missed-page review to the end of the Go To menu, where it is disabled without a document. `src/Commands.h`
+  drops the two toggle command IDs and `src/SumatraPDF.cpp` their handlers.
+- `src/SiporaCacheSwitch.h` (new) holds the cache's run state: off when `PageCacheEnabled` is false at start, and set
+  for the current run only by the Options dialog, where a changed checkbox also sets `PageCacheEnabled` back to true.
+  `src/AppSettings.cpp` initializes it on the first settings load, applies a changed `PageCacheEnabled` from a
+  reloaded settings file, and applies a change to open documents. `src/Canvas.cpp`, `src/DisplayModel.cpp`,
+  `src/RenderCache.cpp`, `src/Toolbar.cpp` and `src/SumatraStartup.cpp` read the run state instead of the setting.
+- `src/SumatraPDF.rc`, `src/resource.h` and `src/SumatraDialogs.cpp` add the Options checkbox, and
+  `src/SumatraPDF.cpp` applies its change after the dialog closes.
+- `premake5.files.lua` lists the new header. `src/tools/test_util.cpp` tests the switch rules.
+- `translations/translations-good.txt` and `translations/translations.txt` add the checkbox label in all 72
+  languages. `docs/md/Page-cache.md`, `docs/md/Page-cache-map.md`, `docs/md/Missed-pages.md`,
+  `docs/md/Advanced-options-settings.md` and `docs/manual.dat` describe the new places.
+
 ## Shared security and stability fixes
 
 - `src/AppTools.cpp`, `src/PdfSync.cpp` and `src/SearchAndDDE.cpp` validate inverse-search paths and preserve editor template quoting.

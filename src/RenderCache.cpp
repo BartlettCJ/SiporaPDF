@@ -16,6 +16,7 @@
 #include "GlobalPrefs.h"
 #include "RenderCache.h"
 #include "UltraRetention.h"
+#include "SiporaCacheSwitch.h"
 #include "TextSelection.h"
 
 #include "utils/Log.h"
@@ -378,7 +379,7 @@ void RenderCache::FreeNotVisible() {
 // keep the cached bitmaps for visible pages to avoid flickering during a reload.
 // mark invisible pages as out-of-date to prevent inconsistencies
 void RenderCache::KeepForDisplayModel(DisplayModel* oldDm, DisplayModel* newDm) {
-    if (gGlobalPrefs->ultraCacheEnabled || gGlobalPrefs->ultraMissedPageWarning) {
+    if (ExtendedCacheEnabled() || gGlobalPrefs->ultraMissedPageWarning) {
         FreeForDisplayModel(oldDm);
         return;
     }
@@ -525,7 +526,7 @@ void RenderCache::MaintainUltraCache(DisplayModel* dm, const UltraCacheView* vie
         selected->ultraCacheLast = view.last;
     }
     primaryView = dm;
-    ultraMode = gGlobalPrefs->ultraCacheEnabled && sizeof(void*) == 8;
+    ultraMode = ExtendedCacheEnabled() && sizeof(void*) == 8;
     if (!ultraMode) {
         while (cacheCount > kStandardBitmapLimit && EvictColdBitmap()) {
         }
@@ -1209,7 +1210,7 @@ int RenderCache::PaintTile(HDC hdc, Rect bounds, DisplayModel* dm, int pageNo, T
     int renderDelay = 0;
 
     if (!entry) {
-        if (!isRemoteSession && !gGlobalPrefs->ultraMissedPageWarning && !gGlobalPrefs->ultraCacheEnabled) {
+        if (!isRemoteSession && !gGlobalPrefs->ultraMissedPageWarning && !ExtendedCacheEnabled()) {
             if (renderedReplacement) {
                 *renderedReplacement = true;
             }
@@ -1342,7 +1343,7 @@ int RenderCache::Paint(HDC hdc, Rect bounds, DisplayModel* dm, int pageNo, PageI
         maxRes = targetRes;
     }
 
-    const bool exactOnly = gGlobalPrefs->ultraCacheEnabled || gGlobalPrefs->ultraMissedPageWarning;
+    const bool exactOnly = ExtendedCacheEnabled() || gGlobalPrefs->ultraMissedPageWarning;
     Vec<TilePosition> queue;
     queue.Append(TilePosition(0, 0, 0));
     int renderDelayMin = RENDER_DELAY_UNDEFINED;
@@ -1396,7 +1397,7 @@ int RenderCache::Paint(HDC hdc, Rect bounds, DisplayModel* dm, int pageNo, PageI
         }
     }
 
-    if (gConserveMemory && !gGlobalPrefs->ultraCacheEnabled) {
+    if (gConserveMemory && !ExtendedCacheEnabled()) {
         if (!neededScaling) {
             if (renderOutOfDateCue) {
                 *renderOutOfDateCue = false;

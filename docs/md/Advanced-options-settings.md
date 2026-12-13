@@ -27,7 +27,7 @@ Advanced settings file also stores the history and state of opened files so that
 
 | Setting | Default | Values and behavior |
 | --- | --- | --- |
-| `PageCacheEnabled` | `true` | Enable the [extended render cache](Page-cache.md). |
+| `PageCacheEnabled` | `true` | `false` turns the [extended render cache](Page-cache.md#turning-the-extended-cache-off) off every time SiporaPDF starts. Changing **Turn extended render cache off until next restart** in **Settings > Options...** sets it back to `true`. |
 | `PageCacheMiB` | `0` | Cache limit in MiB, from 0 to 262144. Use 0 for automatic sizing. |
 | `MemoryReserveMiB` | `0` | Physical memory reserve in MiB, from 0 to 262144. Use 0 for automatic sizing. |
 | `CacheIdleSeconds` | `900` | Idle time before [cache recovery](Idle-recovery.md), from 5 to 3600 seconds. |

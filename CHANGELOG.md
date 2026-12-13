@@ -36,6 +36,16 @@ version.
   installer's and uninstaller's messages, and the messages for DRM-protected and reflowable (KFX) Kindle books.
 - Translations that named SumatraPDF, such as the installer's buttons and the uninstall prompt, now name SiporaPDF.
 
+### Settings
+
+- The extended render cache is now turned off in **Settings > Options...**: tick **Turn extended render cache off
+  until next restart**. It comes back on when SiporaPDF next starts, or at once if you untick the box. To keep it off
+  at every start, set `PageCacheEnabled = false` in the advanced settings; changing the box in Options sets it back
+  to `true`. The **Extended render cache** item has left the Settings menu.
+- **Local performance diagnostics** has left the Settings menu too. Performance traces are still available as the
+  `PerformanceTraces` advanced setting.
+- **Review missed pages** has moved from the Settings menu to the Go To menu. `Ctrl + Shift + M` still opens it.
+
 ### Fixes
 
 - Settings are saved again for the rest of the run after a window is closed. Closing any SiporaPDF window,

@@ -35,7 +35,15 @@ With the extended cache or [missed-page warnings](Missed-pages.md) on, SiporaPDF
 
 ## Turning the extended cache off
 
-Choose **Settings > Extended render cache** to turn the extended cache off or on again. With it off, SiporaPDF uses the smaller standard cache of SumatraPDF, which draws only the neighbouring pages in advance, and the cache map shows **Cache off**.
+To turn the extended cache off for a while, choose **Settings > Options...** and tick **Turn extended render cache off until next restart**. It goes off at once and comes back on the next time SiporaPDF starts. To turn it back on sooner, untick the box. With it off, SiporaPDF uses the smaller standard cache of SumatraPDF, which draws only the neighbouring pages in advance, and the cache map shows **Cache off**.
+
+To keep it off every time SiporaPDF starts, set the `PageCacheEnabled` [advanced setting](Advanced-options-settings.md) to `false`:
+
+```
+PageCacheEnabled = false
+```
+
+The box in Options is then ticked when SiporaPDF starts. Unticking it, or changing it in any other way and choosing **OK**, sets `PageCacheEnabled` back to `true`, so from then on the box again applies until the next restart only.
 
 ## Settings
 
@@ -43,7 +51,7 @@ These [advanced settings](Advanced-options-settings.md) control the cache:
 
 | Setting | Default | What it does |
 | --- | --- | --- |
-| `PageCacheEnabled` | `true` | Turns the extended cache on or off, like **Settings > Extended render cache**. |
+| `PageCacheEnabled` | `true` | `false` turns the extended cache off every time SiporaPDF starts, as described [above](#turning-the-extended-cache-off). |
 | `PrefetchWholeDocument` | `true` | `true` warms the whole document when it fits in the cache. `false` warms only the pages near you. |
 | `PageCacheMiB` | `0` | The largest size of the cache, in MiB. `0` chooses it automatically, as described above. |
 | `MemoryReserveMiB` | `0` | How much memory to keep free for other programs, in MiB. `0` chooses it automatically. At most a third of the computer's memory is kept free. |

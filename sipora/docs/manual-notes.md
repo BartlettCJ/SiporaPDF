@@ -28,13 +28,13 @@ The text beside the bar gives the cache state and how many pages are fully cache
 | Cache paused | Caching is waiting, for example while the window is inactive or the computer is saving power. |
 | Cache limited | Caching stopped early because memory, the bitmap budget or Windows graphics handles are running short. |
 | Cache recovering | SiporaPDF is releasing cached pages after a period of inactivity, to give memory back to other programs. |
-| Cache off | The extended cache is turned off in the settings. |
+| Cache off | The extended cache is turned off, in Options or in the settings file. |
 
 When missed-page warnings are on, the control also shows `Missed: N`, the number of pages that went past before they
 were drawn. Click the control, or press **Ctrl+Shift+M**, to open the review menu: go to the first missed page,
 acknowledge all of them, or jump to a particular page or range. Each entry says why the page was missed: it was
-bypassed, its rendering was still pending, or its rendering failed. The same command is in the menu as **Review missed
-pages**.
+bypassed, its rendering was still pending, or its rendering failed. The same command is in the Go To menu as **Review
+missed pages**.
 
 The map needs room on the toolbar. If the toolbar is hidden or too narrow, the map is not shown, and the missed-page
 count appears in the corner of the document area instead.

@@ -8,6 +8,7 @@
 
 #include "Settings.h"
 #include "UltraRetention.h"
+#include "SiporaCacheSwitch.h"
 #include "AppSettings.h"
 
 #include "GlobalPrefs.h"
@@ -817,6 +818,7 @@ static INT_PTR CALLBACK Dialog_Settings_Proc(HWND hDlg, UINT msg, WPARAM wp, LPA
             EnableWindow(GetDlgItem(hDlg, IDC_REMEMBER_STATE_PER_DOCUMENT), prefs->rememberOpenedFiles);
             CheckDlgButton(hDlg, IDC_USE_TABS, prefs->useTabs ? BST_CHECKED : BST_UNCHECKED);
             CheckDlgButton(hDlg, IDC_REMEMBER_OPENED_FILES, prefs->rememberOpenedFiles ? BST_CHECKED : BST_UNCHECKED);
+            CheckDlgButton(hDlg, IDC_EXTENDED_CACHE_OFF, ExtendedCacheEnabled() ? BST_UNCHECKED : BST_CHECKED);
 
             HwndSetText(hDlg, _TRA("SiporaPDF Options"));
             HwndSetDlgItemText(hDlg, IDC_SECTION_VIEW, _TRA("View"));
@@ -828,6 +830,8 @@ static INT_PTR CALLBACK Dialog_Settings_Proc(HWND hDlg, UINT msg, WPARAM wp, LPA
             HwndSetDlgItemText(hDlg, IDC_SECTION_ADVANCED, _TRA("Advanced"));
             HwndSetDlgItemText(hDlg, IDC_USE_TABS, _TRA("Use &tabs"));
             HwndSetDlgItemText(hDlg, IDC_REMEMBER_OPENED_FILES, _TRA("Remember &opened files"));
+            HwndSetDlgItemText(hDlg, IDC_EXTENDED_CACHE_OFF,
+                               _TRA("Turn &extended render cache off until next restart"));
             HwndSetDlgItemText(hDlg, IDC_SECTION_CACHE_RECOVERY, _TRA("Cache recovery (minutes)"));
             HwndSetDlgItemText(hDlg, IDC_CACHE_IDLE_LABEL, _TRA("&Idle time before recovery (1-60)"));
             HwndSetDlgItemText(hDlg, IDC_CACHE_GRACE_LABEL, _TRA("&Grace after focus loss or cover (5-60)"));
@@ -908,6 +912,12 @@ static INT_PTR CALLBACK Dialog_Settings_Proc(HWND hDlg, UINT msg, WPARAM wp, LPA
                         (BST_CHECKED == IsDlgButtonChecked(hDlg, IDC_REMEMBER_STATE_PER_DOCUMENT));
                     prefs->useTabs = (BST_CHECKED == IsDlgButtonChecked(hDlg, IDC_USE_TABS));
                     prefs->rememberOpenedFiles = (BST_CHECKED == IsDlgButtonChecked(hDlg, IDC_REMEMBER_OPENED_FILES));
+                    // a changed checkbox clears PageCacheEnabled = false and sets the cache's
+                    // run state; ShowOptionsDialog() applies the change to open documents
+                    bool cacheOff = (BST_CHECKED == IsDlgButtonChecked(hDlg, IDC_EXTENDED_CACHE_OFF));
+                    if (ExtendedCacheFromOptions(gExtendedCache, cacheOff)) {
+                        prefs->ultraCacheEnabled = gExtendedCache.savedEnabled;
+                    }
                     if (prefs->enableTeXEnhancements && CanAccessDisk()) {
                         char* tmp = HwndGetTextTemp(GetDlgItem(hDlg, IDC_CMDLINE));
                         char* cmdLine = str::Dup(tmp);
@@ -929,6 +939,7 @@ static INT_PTR CALLBACK Dialog_Settings_Proc(HWND hDlg, UINT msg, WPARAM wp, LPA
 
                 case IDC_DEFAULT_SHOW_TOC:
                 case IDC_REMEMBER_STATE_PER_DOCUMENT:
+                case IDC_EXTENDED_CACHE_OFF:
                     return TRUE;
             }
             break;

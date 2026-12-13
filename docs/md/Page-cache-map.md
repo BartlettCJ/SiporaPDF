@@ -28,7 +28,7 @@ The text above the map gives the state of the cache and how many pages are fully
 | Cache paused | Warm-up is waiting, because another SiporaPDF window is being warmed or because the computer is running on battery or with battery saver on. |
 | Cache limited | Warm-up stopped early because the cache is full, free memory is low, or Windows graphics resources are running short. See [memory limits](Page-cache.md#memory-limits). |
 | Cache recovering | SiporaPDF is giving memory back after a period of inactivity. See [idle recovery](Idle-recovery.md). |
-| Cache off | The extended cache is turned off with **Settings > Extended render cache**. |
+| Cache off | The extended cache is turned off, in **Settings > Options...** or with the `PageCacheEnabled` setting. See [turning the extended cache off](Page-cache.md#turning-the-extended-cache-off). |
 
 When [missed-page warnings](Missed-pages.md) are on, the label also shows the number of missed pages, for example `Caching 120/400 | Missed: 3`. Click anywhere on the map, or press `Ctrl + Shift + M`, to review them.
 

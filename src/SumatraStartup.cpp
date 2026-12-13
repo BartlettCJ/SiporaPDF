@@ -3,6 +3,7 @@
 
 #include "utils/BaseUtil.h"
 #include "UltraDiagnostics.h"
+#include "SiporaCacheSwitch.h"
 #include "utils/ScopedWin.h"
 #include "utils/WinDynCalls.h"
 #include "utils/CmdLineArgsIter.h"
@@ -2165,7 +2166,7 @@ int APIENTRY WinMain(_In_ HINSTANCE hInstance, _In_opt_ HINSTANCE, _In_ LPSTR, _
     }
 
     LoadSettings();
-    gRenderCache->ultraMode = gGlobalPrefs->ultraCacheEnabled && sizeof(void*) == 8;
+    gRenderCache->ultraMode = ExtendedCacheEnabled() && sizeof(void*) == 8;
     UpdateGlobalPrefs(flags);
     SetCurrentLang(flags.lang ? flags.lang : gGlobalPrefs->uiLanguage);
     FileWatcherInit();
