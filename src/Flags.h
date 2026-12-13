@@ -121,6 +121,10 @@ struct Flags {
     // for testing preview pipe functionality
     char* testPreviewPipePath = nullptr;
 
+    // -package-restarted <pid>: started outside another app's package by process <pid>
+    bool packageRestarted = false;
+    DWORD packageRestartPid = 0;
+
     Flags() = default;
     ~Flags();
 };

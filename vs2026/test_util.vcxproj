@@ -857,6 +857,8 @@
     <ClInclude Include="..\src\Commands.h" />
     <ClInclude Include="..\src\SiporaKf8Index.h" />
     <ClInclude Include="..\src\SiporaPastePaths.h" />
+    <ClInclude Include="..\src\SiporaPackageRestart.h" />
+    <ClInclude Include="..\src\SiporaPackage.h" />
     <ClInclude Include="..\src\DisplayMode.h" />
     <ClInclude Include="..\src\Flags.h" />
     <ClInclude Include="..\src\SumatraConfig.h" />
@@ -900,6 +902,8 @@
     <ClCompile Include="..\src\SumatraUnitTests.cpp" />
     <ClCompile Include="..\src\SiporaKf8Index.cpp" />
     <ClCompile Include="..\src\SiporaPastePaths.cpp" />
+    <ClCompile Include="..\src\SiporaPackageRestart.cpp" />
+    <ClCompile Include="..\src\SiporaPackage.cpp" />
     <ClCompile Include="..\src\tools\test_util.cpp" />
     <ClCompile Include="..\src\utils\BaseUtil.cpp" />
     <ClCompile Include="..\src\utils\ByteOrderDecoder.cpp" />

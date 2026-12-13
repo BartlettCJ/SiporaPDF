@@ -74,6 +74,7 @@ const args = [
     "IFilterPipe", "ifilter-pipe",
     "TestPreviewPipe", "test-preview-pipe",
     "OpenDialog", "open-dialog",
+    "PackageRestarted", "package-restarted",
 ];
 
 function generateCode(): string {

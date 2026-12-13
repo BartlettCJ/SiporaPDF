@@ -38,7 +38,7 @@ enum class Arg {
     MangaMode = 58, Search = 59, AllUsers = 60, AllUsers2 = 61,
     RunInstallNow = 62, Adobe = 63, DDE = 64, EngineDump = 65,
     SetColorRange = 66, PreviewPipe = 67, IFilterPipe = 68, TestPreviewPipe = 69,
-    OpenDialog = 70,
+    OpenDialog = 70, PackageRestarted = 71,
 };
 
 static const char* gArgNames =
@@ -61,7 +61,7 @@ static const char* gArgNames =
     "manga-mode\0" "search\0" "all-users\0" "allusers\0"
     "run-install-now\0" "a\0" "dde\0" "engine-dump\0"
     "set-color-range\0" "preview-pipe\0" "ifilter-pipe\0" "test-preview-pipe\0"
-    "open-dialog\0";
+    "open-dialog\0" "package-restarted\0";
 // clang-format on
 // @gen-end flags
 
@@ -672,6 +672,13 @@ void ParseFlags(const WCHAR* cmdLine, Flags& i) {
         }
         if (arg == Arg::TestPreviewPipe) {
             i.testPreviewPipePath = str::Dup(param);
+            continue;
+        }
+        if (arg == Arg::PackageRestarted) {
+            // internal: -package-restarted <pid> is added when a viewer started inside another app's package
+            // restarts outside it; <pid> is the original process (see SiporaPackageRestart.h)
+            i.packageRestarted = true;
+            i.packageRestartPid = (DWORD)strtoul(param, nullptr, 10);
             continue;
         }
         // again, argName is any of the known args, so assume it's a file starting with '-'

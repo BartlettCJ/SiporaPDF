@@ -60,6 +60,12 @@ version.
   recent items. **Clear history** removes the documents with their places, settings and pictures, and takes them off
   the taskbar's recent list; open documents stay open. When documents are pinned, it asks whether to clear those too,
   and **Clear thumbnails** asks the same about their thumbnails.
+- A document opened from an app that runs as a Windows package, such as most Microsoft Store apps, now opens in
+  an ordinary SiporaPDF. Before, SiporaPDF ran inside that app's package and kept its settings, history and
+  thumbnails in the app's private storage, so a SiporaPDF started any other way never saw them, and later opens from
+  the same app read back old copies. SiporaPDF now starts itself again through File Explorer, outside the package,
+  before it reads any settings. Printing from the command line, `-exit-when-done`, `-dde`, plugin mode and an `-appdata`
+  folder outside AppData carry on as before, and a file that only the other app can see still opens.
 
 ## SiporaPDF v1.042
 

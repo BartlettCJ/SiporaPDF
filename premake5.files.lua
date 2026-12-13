@@ -602,6 +602,8 @@ function engines_files()
     "SiporaPasteOpen.*",
     "SiporaJumpList.*",
     "SiporaPastePaths.*",
+    "SiporaPackageRestart.*",
+    "SiporaPackage.*",
     "SiporaHomeThumbnails.*",
     "SiporaLastView.*",
     "SiporaHomePage.*",
@@ -997,6 +999,8 @@ function test_util_files()
     "UltraOverview.*",
     "SiporaKf8Index.*",
     "SiporaPastePaths.*",
+    "SiporaPackageRestart.*",
+    "SiporaPackage.*",
     "tools/test_util.cpp"
   })
 end

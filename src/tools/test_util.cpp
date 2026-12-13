@@ -9,6 +9,7 @@
 #include "SiporaKf8Index.h"
 #include "SiporaCacheSwitch.h"
 #include "SiporaPastePaths.h"
+#include "SiporaPackageRestart.h"
 #include "utils/SettingsUtil.h"
 #define INCLUDE_SETTINGSSTRUCTS_METADATA
 #include "Settings.h"
@@ -20,6 +21,7 @@
 #include "SiporaReadingState.h"
 #include "Flags.h"
 #include "SiporaJumpListTasks.h"
+#include "utils/CmdLineArgsIter.h"
 
 // must be last due to assert() over-write
 #include "utils/UtAssert.h"
@@ -1304,6 +1306,204 @@ static void TestJumpListTasks() {
     utassert(!g.openDialog);
 }
 
+static bool SameStr(const char* a, const char* b) {
+    return (!a && !b) || (a && b && str::Eq(a, b));
+}
+
+// The flags a viewer reads from its command line, apart from the hidden restart switch.
+static bool SameFlags(const Flags& a, const Flags& b) {
+    if (a.fileNames.Size() != b.fileNames.Size()) {
+        return false;
+    }
+    for (int i = 0; i < a.fileNames.Size(); i++) {
+        if (!str::Eq(a.fileNames[i], b.fileNames[i])) {
+            return false;
+        }
+    }
+    if (a.globalPrefArgs.Size() != b.globalPrefArgs.Size()) {
+        return false;
+    }
+    for (int i = 0; i < a.globalPrefArgs.Size(); i++) {
+        if (!SameStr(a.globalPrefArgs[i], b.globalPrefArgs[i])) {
+            return false;
+        }
+    }
+    return a.exitWhenDone == b.exitWhenDone && a.printDialog == b.printDialog &&
+           SameStr(a.printerName, b.printerName) && SameStr(a.printSettings, b.printSettings) &&
+           SameStr(a.forwardSearchOrigin, b.forwardSearchOrigin) && a.forwardSearchLine == b.forwardSearchLine &&
+           a.reuseDdeInstance == b.reuseDdeInstance && SameStr(a.destName, b.destName) &&
+           a.pageNumber == b.pageNumber && a.restrictedUse == b.restrictedUse &&
+           a.enterPresentation == b.enterPresentation && a.enterFullScreen == b.enterFullScreen &&
+           a.startView == b.startView && a.startZoom == b.startZoom && a.startScroll.x == b.startScroll.x &&
+           a.startScroll.y == b.startScroll.y && SameStr(a.appdataDir, b.appdataDir) &&
+           SameStr(a.inverseSearchCmdLine, b.inverseSearchCmdLine) && a.invertColors == b.invertColors &&
+           a.inNewWindow == b.inNewWindow && SameStr(a.search, b.search) && SameStr(a.lang, b.lang) && a.log == b.log &&
+           a.silent == b.silent;
+}
+
+// cmdLine's arguments survive the restart unchanged, after the hidden switch
+static bool SameArgsAfterRestart(const WCHAR* cmdLine) {
+    TempWStr params = PackageRestartParamsTemp(cmdLine, 4321);
+    if (!params) {
+        return false;
+    }
+    TempWStr restarted = str::JoinTemp(L"\"C:\\Program Files\\SiporaPDF\\SiporaPDF.exe\" ", params);
+    StrVec before;
+    StrVec after;
+    ParseCmdLine(cmdLine, before);
+    ParseCmdLine(restarted, after);
+    if (after.Size() != before.Size() + 2) {
+        return false;
+    }
+    if (!str::Eq(after[1], "-package-restarted") || !str::Eq(after[2], "4321")) {
+        return false;
+    }
+    for (int i = 1; i < before.Size(); i++) {
+        if (!str::Eq(before[i], after[i + 2])) {
+            return false;
+        }
+    }
+    Flags f1;
+    Flags f2;
+    ParseFlags(cmdLine, f1);
+    ParseFlags(restarted, f2);
+    return !f1.packageRestarted && f2.packageRestarted && f2.packageRestartPid == 4321 && SameFlags(f1, f2);
+}
+
+static const char* const kTestRedirectedDirs[] = {
+    "C:\\Users\\me\\AppData\\Local",
+    "C:\\Users\\me\\AppData\\LocalLow",
+    "C:\\Users\\me\\AppData\\Roaming\\",
+};
+
+// the reason a viewer started with cmdLine stays in the package (nullptr: it restarts)
+static const char* BlockerFor(const WCHAR* cmdLine, const char* appDataDir = nullptr) {
+    Flags flags;
+    ParseFlags(cmdLine, flags);
+    return PackageRestartBlocker(flags, appDataDir, kTestRedirectedDirs, (int)dimof(kTestRedirectedDirs));
+}
+
+static bool TestFileExists(const char* path) {
+    return str::EqI(path, "C:\\a.pdf") || str::EqI(path, "C:\\b c\\d\xC3\xA9.pdf");
+}
+
+static bool NamedFilesExist(const char* name1, const char* name2 = nullptr) {
+    StrVec names;
+    if (name1) {
+        names.Append(name1);
+    }
+    if (name2) {
+        names.Append(name2);
+    }
+    return AllNamedFilesExist(names, TestFileExists);
+}
+
+static void TestPackageRestart() {
+    // the program name, as CommandLineToArgvW() splits it
+    utassert(str::Eq(SkipProgramName(L"\"C:\\a b\\x.exe\"  a.pdf"), L"a.pdf"));
+    utassert(str::Eq(SkipProgramName(L"x.exe\t\tb.pdf c"), L"b.pdf c"));
+    utassert(str::Eq(SkipProgramName(L"\"C:\\a b\\x.exe\"b.pdf"), L"b.pdf"));
+    utassert(str::Eq(SkipProgramName(L"x.exe"), L""));
+    utassert(str::Eq(SkipProgramName(L"\"x.exe"), L""));
+    utassert(!SkipProgramName(nullptr));
+    utassert(!SkipProgramName(L""));
+    utassert(!SkipProgramName(L" x.exe a.pdf"));
+    utassert(!SkipProgramName(L"\"\" a.pdf"));
+    utassert(str::Eq(PackageRestartParamsTemp(L"x.exe \"a b.pdf\"", 12), L"-package-restarted 12 \"a b.pdf\""));
+    utassert(!PackageRestartParamsTemp(L" x.exe a.pdf", 12));
+
+    // arguments reach the restarted viewer exactly: spaces, Unicode, quotes, backslashes, tabs, switches
+    utassert(SameArgsAfterRestart(L"\"C:\\Program Files\\SiporaPDF\\SiporaPDF.exe\" \"C:\\My Docs\\a b.pdf\""));
+    utassert(
+        SameArgsAfterRestart(L"SiporaPDF.exe C:\\x.pdf -page 3 -zoom \"fit width\" "
+                             L"\"D:\\B\u00FCcher\\\u65E5\u672C\u8A9E file.epub\" C:\\\U0001F600.pdf"));
+    utassert(
+        SameArgsAfterRestart(L"\"x.exe\" \"C:\\dir with space\\\\\" \"a\\\"b.pdf\" -search \"say \\\"hi\\\"\" "
+                             L"C:\\trailing\\\\ \"\" \"c\"\"d.pdf\""));
+    utassert(SameArgsAfterRestart(L"x.exe\t\"a b.pdf\"\t\tc.pdf"));
+    utassert(SameArgsAfterRestart(L"\"C:\\a b\\x.exe\"first.pdf second.pdf"));
+    utassert(SameArgsAfterRestart(L"x.exe"));
+    utassert(SameArgsAfterRestart(L"x.exe \"\" a.pdf \"\""));
+    utassert(SameArgsAfterRestart(L"x.exe %USERPROFILE%\\a.pdf C:\\100%.pdf ^&|<>.pdf"));
+    utassert(SameArgsAfterRestart(
+        L"x.exe -appdata \"C:\\Users\\me\\AppData\\Local\\Sipora Test\" -new-window -reuse-instance "
+        L"-named-dest \"Chapter 1\" -view \"continuous facing\" -scroll 10,20 "
+        L"-forward-search \"C:\\tex\\a b.tex\" 12 \"C:\\tex\\a b.pdf\" "
+        L"-inverse-search \"\\\"C:\\editor.exe\\\" -g \\\"%f:%l\\\"\" -bg-color #ffffff "
+        L"-set-color-range #dddddd #333333 -lang de -invert-colors -presentation -fullscreen -restrict -log "
+        L"-search needle C:\\a.pdf?page=4 a.pdf#page=2"));
+    {
+        str::WStr many;
+        many.Append(L"\"C:\\Program Files\\SiporaPDF\\SiporaPDF.exe\"");
+        for (int i = 0; i < 300; i++) {
+            many.Append(i % 2 ? L" \"C:\\docs\\file " : L" C:\\docs\\\u00E9t\u00E9_");
+            WCHAR num[16];
+            _snwprintf_s(num, dimof(num), _TRUNCATE, L"%d", i);
+            many.Append(num);
+            many.Append(i % 2 ? L".pdf\"" : L".pdf");
+        }
+        utassert(SameArgsAfterRestart(many.Get()));
+    }
+
+    // which command lines restart and which carry on in place
+    utassert(!BlockerFor(L"x.exe"));
+    utassert(!BlockerFor(L"x.exe a.pdf \"b c.pdf\""));
+    utassert(
+        !BlockerFor(L"x.exe -new-window -reuse-instance -page 3 -search x -log -silent -restrict -lang de "
+                    L"-forward-search a.tex 3 a.pdf -presentation a.pdf"));
+    utassert(str::Eq(BlockerFor(L"x.exe -package-restarted 12 a.pdf"), "restarted once already"));
+    utassert(str::Eq(BlockerFor(L"x.exe -print-to-default a.pdf"), "printing"));
+    utassert(str::Eq(BlockerFor(L"x.exe -print-to \"My Printer\" a.pdf"), "printing"));
+    utassert(str::Eq(BlockerFor(L"x.exe -print-dialog a.pdf"), "printing"));
+    utassert(str::Eq(BlockerFor(L"x.exe -print-dialog -exit-when-done a.pdf"), "printing"));
+    utassert(str::Eq(BlockerFor(L"x.exe -exit-when-done a.pdf"), "-exit-when-done"));
+    utassert(str::Eq(BlockerFor(L"x.exe -exit-on-print a.pdf"), "-exit-when-done"));
+    utassert(str::Eq(BlockerFor(L"x.exe -dde \"[Open(\\\"C:\\a.pdf\\\")]\""), "-dde"));
+    utassert(str::Eq(BlockerFor(L"x.exe -plugin 1234 a.pdf"), "plugin mode"));
+    utassert(str::Eq(BlockerFor(L"x.exe -plugin http://example.com/a.pdf 1234 a.pdf"), "plugin mode"));
+    utassert(str::Eq(BlockerFor(L"x.exe -stress-test C:\\docs 2x"), "stress test"));
+    utassert(str::Eq(BlockerFor(L"x.exe -bench a.pdf"), "developer mode"));
+    utassert(str::Eq(BlockerFor(L"x.exe -render 1 a.pdf"), "developer mode"));
+    utassert(str::Eq(BlockerFor(L"x.exe -extract-text 1 a.pdf"), "developer mode"));
+    utassert(str::Eq(BlockerFor(L"x.exe -console a.pdf"), "developer mode"));
+    utassert(str::Eq(BlockerFor(L"x.exe -tester"), "developer mode"));
+    utassert(str::Eq(BlockerFor(L"x.exe -regress"), "developer mode"));
+    utassert(str::Eq(BlockerFor(L"x.exe -testapp"), "developer mode"));
+    utassert(str::Eq(BlockerFor(L"x.exe -preview-pipe pipe"), "developer mode"));
+    utassert(str::Eq(BlockerFor(L"x.exe -ifilter-pipe pipe"), "developer mode"));
+    utassert(str::Eq(BlockerFor(L"x.exe -test-preview-pipe a.pdf"), "developer mode"));
+    utassert(str::Eq(BlockerFor(L"x.exe -install"), "installer"));
+    utassert(str::Eq(BlockerFor(L"x.exe -uninstall"), "installer"));
+    utassert(str::Eq(BlockerFor(L"x.exe -fast-install"), "installer"));
+    utassert(str::Eq(BlockerFor(L"x.exe -run-install-now"), "installer"));
+    utassert(str::Eq(BlockerFor(L"x.exe -x"), "installer"));
+    // -appdata: only inside the redirected folders (the caller passes the absolute directory)
+    utassert(str::Eq(BlockerFor(L"x.exe -appdata D:\\Profile a.pdf", "D:\\Profile"), "-appdata outside AppData"));
+    utassert(str::Eq(BlockerFor(L"x.exe a.pdf", "C:\\Users\\me\\AppData\\LocalData"), "-appdata outside AppData"));
+    utassert(str::Eq(BlockerFor(L"x.exe a.pdf", "C:\\Users\\me"), "-appdata outside AppData"));
+    utassert(!BlockerFor(L"x.exe a.pdf", "C:\\Users\\me\\AppData\\Local\\SiporaPDF Test"));
+    utassert(!BlockerFor(L"x.exe a.pdf", "c:\\users\\ME\\appdata\\local"));
+    utassert(!BlockerFor(L"x.exe a.pdf", "C:\\Users\\me\\AppData\\LocalLow\\p"));
+    utassert(!BlockerFor(L"x.exe a.pdf", "C:\\Users\\me\\AppData\\Roaming\\p\\"));
+
+    utassert(IsPathInDir("C:\\a\\b", "C:\\a"));
+    utassert(IsPathInDir("C:\\a", "C:\\a\\"));
+    utassert(IsPathInDir("c:\\A\\x", "C:\\a"));
+    utassert(IsPathInDir("C:\\x", "C:\\"));
+    utassert(!IsPathInDir("C:\\ab", "C:\\a"));
+    utassert(!IsPathInDir("C:\\a", "C:\\a\\b"));
+    utassert(!IsPathInDir(nullptr, "C:\\a"));
+    utassert(!IsPathInDir("C:\\a", nullptr));
+
+    // a restarted viewer declines a command line naming a file it cannot see
+    utassert(NamedFilesExist(nullptr));
+    utassert(NamedFilesExist("C:\\a.pdf"));
+    utassert(NamedFilesExist("C:\\a.pdf", "C:\\b c\\d\xC3\xA9.pdf"));
+    utassert(NamedFilesExist("C:\\a.pdf?page=3"));
+    utassert(!NamedFilesExist("C:\\a.pdf", "C:\\missing.pdf"));
+    utassert(!NamedFilesExist("C:\\missing.pdf?page=3"));
+}
+
 int main(int, char**) {
     printf("Running unit tests\n");
 
@@ -1344,6 +1544,7 @@ int main(int, char**) {
     TestHomeGrid();
     TestTilePinSettings();
     TestJumpListTasks();
+    TestPackageRestart();
 
     int res = utassert_print_results();
     DestroyTempAllocator();

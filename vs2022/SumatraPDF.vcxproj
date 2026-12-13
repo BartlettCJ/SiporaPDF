@@ -1060,6 +1060,8 @@
     <ClInclude Include="..\src\SiporaPasteOpen.h" />
     <ClInclude Include="..\src\SiporaJumpList.h" />
     <ClInclude Include="..\src\SiporaPastePaths.h" />
+    <ClInclude Include="..\src\SiporaPackageRestart.h" />
+    <ClInclude Include="..\src\SiporaPackage.h" />
     <ClInclude Include="..\src\SiporaHomeThumbnails.h" />
     <ClInclude Include="..\src\SiporaLastView.h" />
     <ClInclude Include="..\src\SiporaHomePage.h" />
@@ -1183,6 +1185,8 @@
     <ClCompile Include="..\src\SiporaPasteOpen.cpp" />
     <ClCompile Include="..\src\SiporaJumpList.cpp" />
     <ClCompile Include="..\src\SiporaPastePaths.cpp" />
+    <ClCompile Include="..\src\SiporaPackageRestart.cpp" />
+    <ClCompile Include="..\src\SiporaPackage.cpp" />
     <ClCompile Include="..\src\SiporaHomeThumbnails.cpp" />
     <ClCompile Include="..\src\SiporaLastView.cpp" />
     <ClCompile Include="..\src\SiporaHomePage.cpp" />

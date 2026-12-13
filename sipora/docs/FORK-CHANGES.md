@@ -354,6 +354,30 @@
   `CHANGELOG.md`, `docs/md/Command-line-arguments.md`, `docs/md/Supported-document-formats.md`,
   `docs/md/Uninstalling-SumatraPDF.md` and `docs/manual.dat` describe the entries and the switch.
 
+## Starting outside another app's package
+
+- `src/SiporaPackage.cpp` and `src/SiporaPackage.h` (new, Win32 and COM only) detect package identity
+  (`GetCurrentPackageFullName`, loaded at run time) and redirected AppData writes (a hidden delete-on-close file
+  whose final path, from `GetFinalPathNameByHandleW`, lies outside the folder it was created in). Some packaged apps
+  start processes without package identity whose writes are still redirected, so both are checked. They start the
+  viewer again through the desktop shell (`IShellWindows::FindWindowSW(SWC_DESKTOP)`, the desktop view's
+  `IShellFolderViewDual`, `IShellDispatch2::ShellExecute`), after `AllowSetForegroundWindow` for the shell's process,
+  and run a hand-off through named kernel objects keyed on the original process id: the new process takes over or
+  declines; the original waits for that answer (15 s), then for the new process to finish handling its command line
+  (at most 2 min).
+- `src/SiporaPackageRestart.cpp` and `src/SiporaPackageRestart.h` (new) decide which command lines restart, rebuild
+  the parameters (the hidden switch, then the original arguments exactly as they were), and run the startup step.
+  Printing, `-exit-when-done`, `-dde`, plugin mode, the stress test, developer and installer modes, and an
+  `-appdata` folder outside the user's AppData folders carry on in place, as do an executable or working directory
+  that exists only in the package's private store. A restarted viewer declines when a file named on its command line
+  is missing, and the original then opens it in place.
+- `src/Flags.cpp`, `src/Flags.h` and `cmd/gen-flags.ts` add the internal switch `-package-restarted <pid>`, which
+  also keeps a restarted viewer from restarting again. `src/SumatraStartup.cpp` runs the startup step before the log and the settings, and
+  ends the hand-off before the message loop and on exit.
+- `premake5.files.lua`, `cmd/build-with-mingw.ts` and the `vs2022` and `vs2026` project and filter files for
+  `SumatraPDF`, `SumatraPDF-dll` and `test_util` include the new files. `src/tools/test_util.cpp` tests the argument
+  rebuilding (spaces, Unicode, quotes, many files, every switch) and the restart decision.
+
 ## Shared security and stability fixes
 
 - `src/AppTools.cpp`, `src/PdfSync.cpp` and `src/SearchAndDDE.cpp` validate inverse-search paths and preserve editor template quoting.

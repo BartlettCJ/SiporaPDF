@@ -5,6 +5,8 @@
 #include "UltraDiagnostics.h"
 #include "SiporaCacheSwitch.h"
 #include "SiporaJumpList.h"
+#include "SiporaPackage.h"
+#include "SiporaPackageRestart.h"
 #include "utils/ScopedWin.h"
 #include "utils/WinDynCalls.h"
 #include "utils/CmdLineArgsIter.h"
@@ -2067,6 +2069,11 @@ int APIENTRY WinMain(_In_ HINSTANCE hInstance, _In_opt_ HINSTANCE, _In_ LPSTR, _
     bool isUninstaller = flags.uninstall;
     bool noLogHere = isInstaller || isUninstaller;
 
+    // inside another app's package, start again outside it before anything is read or written
+    if (!noLogHere && RestartOutsidePackageIfNeeded(flags)) {
+        ::ExitProcess(0);
+    }
+
     if (flags.log && !noLogHere) {
         logFilePath = GetLogFilePathTemp();
         if (logFilePath) {
@@ -2433,6 +2440,7 @@ ContinueOpenWindow:
 
 
     BringWindowToTop(win->hwndFrame);
+    PackageRestartDone();
 
     if (!gPluginMode && !flags.stressTestPath) {
         UpdateJumpList();
@@ -2443,6 +2451,7 @@ ContinueOpenWindow:
     CleanUpThumbnailCache();
 
 Exit:
+    PackageRestartDone();
     StopUltraDiagnostics();
     logf("Exiting with exit code: %d\n", exitCode);
     UnregisterSettingsForFileChanges();
