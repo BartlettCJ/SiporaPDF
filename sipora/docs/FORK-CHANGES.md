@@ -22,7 +22,8 @@
 
 ## Local-only services and start page
 
-- `src/SumatraPDF.cpp` removes `CreateThumbnailForFile`. SiporaPDF does not create start-page thumbnails.
+- Start-page thumbnails, which SiporaPDF first removed, are created again under a setting; see "Start page
+  thumbnails".
 - `src/UpdateCheck.cpp` and `src/UpdateCheck.h` remove the updater. `src/utils/HttpUtil.cpp` stubs in-process HTTP while explicit browser actions still use the shell.
 - `src/SumatraStartup.cpp`, `src/SumatraPDF.cpp`, `src/CrashHandler.cpp` and `src/CrashHandler.h` drop remote update and crash-reporting routes. Optional performance traces stay in the application profile.
 - `.github/workflows/build.yml`, `.github/workflows/codeql.yml` and `.github/workflows/daily.yml` are removed in favor of local release builds and checks.
@@ -154,6 +155,26 @@
 - `translations/translations-good.txt` and `translations/translations.txt` add the checkbox label in all 72
   languages. `docs/md/Page-cache.md`, `docs/md/Page-cache-map.md`, `docs/md/Missed-pages.md`,
   `docs/md/Advanced-options-settings.md` and `docs/manual.dat` describe the new places.
+
+## Start page thumbnails
+
+- `src/SumatraPDF.cpp` has upstream's thumbnail creation again (`ShouldSaveThumbnail`, `CreateThumbnailForFile` and
+  their calls in `ReloadDocument` and `LoadDocumentFinish`), skipped while `SaveThumbnails` is off. A thumbnail that
+  finishes rendering after the setting was turned off is discarded.
+- `cmd/gen-settings.ts` and `src/Settings.h` add `SaveThumbnails` (default true).
+- `src/SiporaHomeThumbnails.cpp` and `src/SiporaHomeThumbnails.h` (new) lay out and draw the start page's
+  "Save thumbnails" tick box and "Clear thumbnails" button, draw the tile shown for a document without a thumbnail,
+  and delete the stored thumbnails. `src/HomePage.cpp` places the controls at the right end of the header row, or on a
+  row of their own under it when the header row has no room, shows thumbnails only while `SaveThumbnails` is on and
+  draws the tile otherwise. `src/CanvasAboutUI.cpp` handles the two
+  controls' clicks.
+- `src/SumatraPDF.rc`, `src/resource.h` and `src/SumatraDialogs.cpp` add "Save thumbnails" to the Options dialog,
+  disabled while "Remember opened files" is off.
+- `premake5.files.lua`, `cmd/build-with-mingw.ts` and the `vs2022` and `vs2026` project and filter files for
+  `SumatraPDF` and `SumatraPDF-dll` include the new files.
+- `translations/translations-good.txt` and `translations/translations.txt` add the three new strings in all 72
+  languages. `docs/md/Privacy.md`, `docs/md/How-we-store-settings.md`, `docs/md/Advanced-options-settings.md` and
+  `docs/manual.dat` describe the thumbnails and how to turn them off and clear them.
 
 ## Shared security and stability fixes
 

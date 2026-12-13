@@ -3723,6 +3723,79 @@ tw:另存新檔(&S)...
 uk:Зберегти як...
 uz:&Quyidagicha saqlash...
 vn:Lưu thành...
+:&Save thumbnails
+af:&Stoor duimnaels
+am:Պահել &մանրապատկերները
+ar:&حفظ الصور المصغرة
+az:Eskizləri &saxla
+bg:Запазвай &миниатюри
+bn:থাম্বনেইল &সংরক্ষণ করুন
+br:&Salvar miniaturas
+bs:&Spremaj sličice
+by:Захоўваць &эскізы
+ca:De&sa les miniatures
+ca-xv:&Guardar les miniatures
+cn:保存缩略图(&S)
+co:Arre&gistrà e vignette
+cy:Cadw lluniau &bach
+cz:Ukládat &miniatury
+de:&Miniaturansichten speichern
+dk:&Gem miniaturer
+el:Αποθήκευ&ση μικρογραφιών
+es:&Guardar miniaturas
+et:Salvesta &pisipildid
+eu:Gorde &koadro txikiak
+fa:&ذخیره‌ی تصاویر بند انگشتی
+fi:Tallenna &pikkukuvat
+fo:Goym s&mámyndir
+fr:&Enregistrer les vignettes
+fy-nl:&Miniatuerôfbyldingen bewarje
+ga:Sábháil &mionsamhlacha
+gl:&Gardar miniaturas
+he:&שמור תמונות ממוזערות
+hi:थंबनेल &सहेजें
+hr:&Spremaj minijature
+hu:&Miniatűrök mentése
+id:Sim&pan thumbnail
+it:&Salva anteprime
+ja:サムネイルを保存する(&S)
+jv:&Simpen gambar cilik
+ka:&შეინახე მინიატურები
+kr:썸네일 저장(&S)
+ku:&پاشەکەوتکردنی وێنۆچکەکان
+kw:Gwitha skeusednow &byhan
+lt:&Saugoti miniatiūras
+lv:&Saglabāt sīktēlus
+mk:Зачувувај &слики за преглед
+ml:ലഘുചിത്രങ്ങൾ സം&രക്ഷിക്കുക
+mm:ပုံသေးများ သိမ်းဆည်းရန် (&S)
+my:&Simpan imej kecil
+ne:&थम्बनेलहरू सुरक्षित गर्नुहोस्
+nl:&Miniaturen opslaan
+nn:&Lagra miniatyrbilete
+no:&Lagre miniatyrbilder
+pa:ਥੰਬਨੇਲ &ਸੰਭਾਲੋ
+pl:Zapisuj &miniatury
+pt:&Guardar miniaturas
+ro:&Salvează miniaturile
+ru:Сохранять &миниатюры
+sat:ᱛᱷᱤᱢᱵᱽᱱᱮᱞᱠᱚ &ᱥᱟᱺᱪᱟᱣ ᱢᱮ
+si:සිඟිති රූප &සුරකින්න
+sk:&Ukladať náhľady
+sl:&Shranjuj sličice
+sn:&Chengetedza mifananidzo midiki
+sp-rs:&Sačuvaj sličice
+sq:&Ruaj miniaturat
+sr-rs:&Сачувај сличице
+sv:Spara &miniatyrbilder
+ta:சிறு படங்களைச் சேமி (&S)
+th:&บันทึกภาพขนาดย่อ
+tl:I-&save ang mga thumbnail
+tr:Küçük &resimleri kaydet
+tw:儲存縮圖(&S)
+uk:Зберігати &мініатюри
+uz:Miniatyuralarni &saqlash
+vn:&Lưu hình thu nhỏ
 :&Save to existing PDF
 af:Stoor na bestaande PDF
 am:&Պահել առկա PDF-ում
@@ -9928,6 +10001,79 @@ tw:清除歷程記錄
 uk:Очистити історію
 uz:Tarixni tozalash
 vn:Xóa lịch sử
+:Clear thumbnails
+af:Wis duimnaels
+am:Մաքրել մանրապատկերները
+ar:مسح الصور المصغرة
+az:Eskizləri təmizlə
+bg:Изчисти миниатюрите
+bn:থাম্বনেইল মুছুন
+br:Limpar miniaturas
+bs:Obriši sličice
+by:Ачысціць эскізы
+ca:Esborra les miniatures
+ca-xv:Esborrar les miniatures
+cn:清除缩略图
+co:Viutà e vignette
+cy:Clirio lluniau bach
+cz:Vymazat miniatury
+de:Miniaturansichten löschen
+dk:Ryd miniaturer
+el:Εκκαθάριση μικρογραφιών
+es:Borrar miniaturas
+et:Kustuta pisipildid
+eu:Garbitu koadro txikiak
+fa:پاک کردن تصاویر بند انگشتی
+fi:Tyhjennä pikkukuvat
+fo:Rudda smámyndir
+fr:Effacer les vignettes
+fy-nl:Miniatuerôfbyldingen wiskje
+ga:Glan mionsamhlacha
+gl:Limpar miniaturas
+he:נקה תמונות ממוזערות
+hi:थंबनेल साफ़ करें
+hr:Obriši minijature
+hu:Miniatűrök törlése
+id:Hapus thumbnail
+it:Cancella anteprime
+ja:サムネイルをクリア
+jv:Busek gambar cilik
+ka:მინიატურების გასუფთავება
+kr:썸네일 지우기
+ku:سڕینەوەی وێنۆچکەکان
+kw:Klerhe skeusednow byhan
+lt:Išvalyti miniatiūras
+lv:Notīrīt sīktēlus
+mk:Исчисти ги сликите за преглед
+ml:ലഘുചിത്രങ്ങൾ മായ്ക്കുക
+mm:ပုံသေးများ ရှင်းလင်းရန်
+my:Kosongkan imej kecil
+ne:थम्बनेलहरू मेटाउनुहोस्
+nl:Miniaturen wissen
+nn:Tøm miniatyrbilete
+no:Tøm miniatyrbilder
+pa:ਥੰਬਨੇਲ ਸਾਫ਼ ਕਰੋ
+pl:Wyczyść miniatury
+pt:Limpar miniaturas
+ro:Șterge miniaturile
+ru:Очистить миниатюры
+sat:ᱛᱷᱤᱢᱵᱽᱱᱮᱞᱠᱚ ᱥᱟᱯᱷᱟ ᱢᱮ
+si:සිඟිති රූප මකන්න
+sk:Vymazať náhľady
+sl:Počisti sličice
+sn:Bvisa mifananidzo midiki
+sp-rs:Obriši sličice
+sq:Pastro miniaturat
+sr-rs:Обриши сличице
+sv:Rensa miniatyrbilder
+ta:சிறு படங்களை அழி
+th:ล้างภาพขนาดย่อ
+tl:I-clear ang mga thumbnail
+tr:Küçük resimleri temizle
+tw:清除縮圖
+uk:Очистити мініатюри
+uz:Miniatyuralarni tozalash
+vn:Xóa hình thu nhỏ
 :Cleared history of %d files, deleted thumbnails.
 af:Geskiedenis van %d lêers gewis, duimnaels uitgevee.
 am:%d ֆայլերի մաքրված պատմություն, ջնջված մանրապատկերներ:
@@ -34018,6 +34164,79 @@ tw:儲存變更到現有的 PDF 檔
 uk:Зберегти зміни в поточний PDF
 uz:O‘zgarishlarni mavjud PDF-ga saqlash
 vn:Lưu thay đổi và thoát PDF
+:Save thumbnails
+af:Stoor duimnaels
+am:Պահել մանրապատկերները
+ar:حفظ الصور المصغرة
+az:Eskizləri saxla
+bg:Запазвай миниатюри
+bn:থাম্বনেইল সংরক্ষণ করুন
+br:Salvar miniaturas
+bs:Spremaj sličice
+by:Захоўваць эскізы
+ca:Desa les miniatures
+ca-xv:Guardar les miniatures
+cn:保存缩略图
+co:Arregistrà e vignette
+cy:Cadw lluniau bach
+cz:Ukládat miniatury
+de:Miniaturansichten speichern
+dk:Gem miniaturer
+el:Αποθήκευση μικρογραφιών
+es:Guardar miniaturas
+et:Salvesta pisipildid
+eu:Gorde koadro txikiak
+fa:ذخیره‌ی تصاویر بند انگشتی
+fi:Tallenna pikkukuvat
+fo:Goym smámyndir
+fr:Enregistrer les vignettes
+fy-nl:Miniatuerôfbyldingen bewarje
+ga:Sábháil mionsamhlacha
+gl:Gardar miniaturas
+he:שמור תמונות ממוזערות
+hi:थंबनेल सहेजें
+hr:Spremaj minijature
+hu:Miniatűrök mentése
+id:Simpan thumbnail
+it:Salva anteprime
+ja:サムネイルを保存する
+jv:Simpen gambar cilik
+ka:შეინახე მინიატურები
+kr:썸네일 저장
+ku:پاشەکەوتکردنی وێنۆچکەکان
+kw:Gwitha skeusednow byhan
+lt:Saugoti miniatiūras
+lv:Saglabāt sīktēlus
+mk:Зачувувај слики за преглед
+ml:ലഘുചിത്രങ്ങൾ സംരക്ഷിക്കുക
+mm:ပုံသေးများ သိမ်းဆည်းရန်
+my:Simpan imej kecil
+ne:थम्बनेलहरू सुरक्षित गर्नुहोस्
+nl:Miniaturen opslaan
+nn:Lagra miniatyrbilete
+no:Lagre miniatyrbilder
+pa:ਥੰਬਨੇਲ ਸੰਭਾਲੋ
+pl:Zapisuj miniatury
+pt:Guardar miniaturas
+ro:Salvează miniaturile
+ru:Сохранять миниатюры
+sat:ᱛᱷᱤᱢᱵᱽᱱᱮᱞᱠᱚ ᱥᱟᱺᱪᱟᱣ ᱢᱮ
+si:සිඟිති රූප සුරකින්න
+sk:Ukladať náhľady
+sl:Shranjuj sličice
+sn:Chengetedza mifananidzo midiki
+sp-rs:Sačuvaj sličice
+sq:Ruaj miniaturat
+sr-rs:Сачувај сличице
+sv:Spara miniatyrbilder
+ta:சிறு படங்களைச் சேமி
+th:บันทึกภาพขนาดย่อ
+tl:I-save ang mga thumbnail
+tr:Küçük resimleri kaydet
+tw:儲存縮圖
+uk:Зберігати мініатюри
+uz:Miniatyuralarni saqlash
+vn:Lưu hình thu nhỏ
 :Save to &new PDF
 af:Stoor na nuwe PDF
 am:Պահել &նոր PDF-ում

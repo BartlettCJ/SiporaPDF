@@ -818,6 +818,8 @@ static INT_PTR CALLBACK Dialog_Settings_Proc(HWND hDlg, UINT msg, WPARAM wp, LPA
             EnableWindow(GetDlgItem(hDlg, IDC_REMEMBER_STATE_PER_DOCUMENT), prefs->rememberOpenedFiles);
             CheckDlgButton(hDlg, IDC_USE_TABS, prefs->useTabs ? BST_CHECKED : BST_UNCHECKED);
             CheckDlgButton(hDlg, IDC_REMEMBER_OPENED_FILES, prefs->rememberOpenedFiles ? BST_CHECKED : BST_UNCHECKED);
+            CheckDlgButton(hDlg, IDC_SAVE_THUMBNAILS, prefs->saveThumbnails ? BST_CHECKED : BST_UNCHECKED);
+            EnableWindow(GetDlgItem(hDlg, IDC_SAVE_THUMBNAILS), prefs->rememberOpenedFiles);
             CheckDlgButton(hDlg, IDC_EXTENDED_CACHE_OFF, ExtendedCacheEnabled() ? BST_UNCHECKED : BST_CHECKED);
 
             HwndSetText(hDlg, _TRA("SiporaPDF Options"));
@@ -830,6 +832,7 @@ static INT_PTR CALLBACK Dialog_Settings_Proc(HWND hDlg, UINT msg, WPARAM wp, LPA
             HwndSetDlgItemText(hDlg, IDC_SECTION_ADVANCED, _TRA("Advanced"));
             HwndSetDlgItemText(hDlg, IDC_USE_TABS, _TRA("Use &tabs"));
             HwndSetDlgItemText(hDlg, IDC_REMEMBER_OPENED_FILES, _TRA("Remember &opened files"));
+            HwndSetDlgItemText(hDlg, IDC_SAVE_THUMBNAILS, _TRA("&Save thumbnails"));
             HwndSetDlgItemText(hDlg, IDC_EXTENDED_CACHE_OFF,
                                _TRA("Turn &extended render cache off until next restart"));
             HwndSetDlgItemText(hDlg, IDC_SECTION_CACHE_RECOVERY, _TRA("Cache recovery (minutes)"));
@@ -912,6 +915,7 @@ static INT_PTR CALLBACK Dialog_Settings_Proc(HWND hDlg, UINT msg, WPARAM wp, LPA
                         (BST_CHECKED == IsDlgButtonChecked(hDlg, IDC_REMEMBER_STATE_PER_DOCUMENT));
                     prefs->useTabs = (BST_CHECKED == IsDlgButtonChecked(hDlg, IDC_USE_TABS));
                     prefs->rememberOpenedFiles = (BST_CHECKED == IsDlgButtonChecked(hDlg, IDC_REMEMBER_OPENED_FILES));
+                    prefs->saveThumbnails = (BST_CHECKED == IsDlgButtonChecked(hDlg, IDC_SAVE_THUMBNAILS));
                     // a changed checkbox clears PageCacheEnabled = false and sets the cache's
                     // run state; ShowOptionsDialog() applies the change to open documents
                     bool cacheOff = (BST_CHECKED == IsDlgButtonChecked(hDlg, IDC_EXTENDED_CACHE_OFF));
@@ -934,12 +938,14 @@ static INT_PTR CALLBACK Dialog_Settings_Proc(HWND hDlg, UINT msg, WPARAM wp, LPA
                 case IDC_REMEMBER_OPENED_FILES: {
                     bool rememberOpenedFiles = (BST_CHECKED == IsDlgButtonChecked(hDlg, IDC_REMEMBER_OPENED_FILES));
                     EnableWindow(GetDlgItem(hDlg, IDC_REMEMBER_STATE_PER_DOCUMENT), rememberOpenedFiles);
+                    EnableWindow(GetDlgItem(hDlg, IDC_SAVE_THUMBNAILS), rememberOpenedFiles);
                 }
                     return TRUE;
 
                 case IDC_DEFAULT_SHOW_TOC:
                 case IDC_REMEMBER_STATE_PER_DOCUMENT:
                 case IDC_EXTENDED_CACHE_OFF:
+                case IDC_SAVE_THUMBNAILS:
                     return TRUE;
             }
             break;

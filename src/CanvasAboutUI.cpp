@@ -25,6 +25,7 @@
 #include "Canvas.h"
 #include "Menu.h"
 #include "HomePage.h"
+#include "SiporaHomeThumbnails.h"
 #include "Translations.h"
 #include "Theme.h"
 
@@ -89,6 +90,10 @@ static void OnMouseLeftButtonUpAbout(MainWindow* win, int x, int y, WPARAM) {
     } else if (str::Eq(url, kLinkShowList)) {
         gGlobalPrefs->showStartPage = true;
         win->RedrawAll(true);
+    } else if (str::Eq(url, kLinkSaveThumbnails)) {
+        ToggleSaveThumbnails();
+    } else if (str::Eq(url, kLinkClearThumbnails)) {
+        ClearThumbnails();
     } else if (IsLink(url)) {
         SumatraLaunchBrowser(url);
     } else {

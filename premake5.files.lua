@@ -593,6 +593,7 @@ function engines_files()
     "SiporaKf8*.*",
     "SiporaKpf.*",
     "SiporaOpenError.*",
+    "SiporaHomeThumbnails.*",
     "PdfCreator.*",
     "PalmDbReader.*",
   })

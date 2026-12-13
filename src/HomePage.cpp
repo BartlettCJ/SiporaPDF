@@ -33,6 +33,7 @@
 #include "AppSettings.h"
 #include "AppTools.h"
 #include "DarkModeSubclass.h"
+#include "SiporaHomeThumbnails.h"
 #include "utils/Log.h"
 
 #ifndef ABOUT_USE_LESS_COLORS
@@ -784,6 +785,7 @@ struct HomePageLayout {
     VirtWndText* openDoc = nullptr;
     VirtWndText* hideShowFreqRead = nullptr;
     Vec<ThumbnailLayout> thumbnails; // info for each thumbnail
+    ThumbnailControls thumbControls;
 
     ~HomePageLayout();
 };
@@ -884,6 +886,32 @@ void LayoutHomePage(HomePageLayout& l) {
     openDoc->SetBounds(rcOpenDoc);
 
     rcOpenDoc = rcOpenDoc.Union(rcIconOpen);
+    {
+        // "Save thumbnails" and "Clear thumbnails" end at the right edge of the grid, after
+        // "Open a document...". Without room on the header row, they get a row of their own
+        // under the header and the grid moves down. Positions are measured from the leading
+        // edge and mirrored for right-to-left layouts.
+        Size ctl = MeasureThumbnailControls(hdc, fontText);
+        int gridDx = thumbsCols * kThumbnailDx + (thumbsCols - 1) * kThumbsSpaceBetweenX;
+        int openEnd = isRtl ? rc.dx - rcOpenDoc.x : rcOpenDoc.x + rcOpenDoc.dx;
+        int start = std::max(ptOff.x + gridDx - ctl.dx, openEnd + DpiScale(hdc, 24));
+        int ctlY = rcHdr.y + rcHdr.dy - txtSize.dy - kOpenDocumentYShift;
+        int ctlDy = txtSize.dy;
+        if (start + ctl.dx > rc.dx - DpiScale(hdc, kInnerPadding)) {
+            start = ptOff.x;
+            ctlY = rcHdr.y + rcHdr.dy + DpiScale(hdc, 6);
+            ctlDy = ctl.dy;
+            int gridY = ctlY + ctlDy + DpiScale(hdc, 16);
+            if (gridY > ptOff.y) {
+                ptOff.y = gridY;
+                int rows = (rc.dy - ptOff.y - kThumbsMarginBottom + kThumbsSpaceBetweenY) /
+                           (kThumbnailDy + kThumbsSpaceBetweenY);
+                thumbsRows = limitValue(rows, 0, thumbsRows);
+            }
+        }
+        int ctlX = isRtl ? rc.dx - start - ctl.dx : start;
+        l.thumbControls = LayoutThumbnailControls(win, hdc, fontText, ctlX, ctlY, ctlDy, isRtl);
+    }
     rcOpenDoc.Inflate(10, 10);
     l.openDoc = openDoc;
     auto sl = new StaticLink(rcOpenDoc, kLinkOpenFile);
@@ -907,7 +935,7 @@ void LayoutHomePage(HomePageLayout& l) {
             if (isRtl) {
                 rcPage.x = rc.dx - rcPage.x - rcPage.dx;
             }
-            RenderedBitmap* thumbImg = LoadThumbnail(fs);
+            RenderedBitmap* thumbImg = gGlobalPrefs->saveThumbnails ? LoadThumbnail(fs) : nullptr;
             if (thumbImg) {
                 Size szThumb = thumbImg->GetSize();
                 if (szThumb.dx != kThumbnailDx || szThumb.dy != kThumbnailDy) {
@@ -978,14 +1006,19 @@ static void DrawHomePageLayout(const HomePageLayout& l) {
     SetTextColor(hdc, color);
 
     l.freqRead->Paint(hdc);
+    DrawThumbnailControls(hdc, l.thumbControls, fontText, isRtl);
     SelectObject(hdc, GetStockBrush(NULL_BRUSH));
 
     for (const ThumbnailLayout& thumb : l.thumbnails) {
         FileState* fs = thumb.fs;
         const Rect& page = thumb.rcPage;
 
-        RenderedBitmap* thumbImg = LoadThumbnail(fs);
-        if (thumbImg) {
+        GetFileStateIcon(fs);
+        RenderedBitmap* thumbImg = gGlobalPrefs->saveThumbnails ? LoadThumbnail(fs) : nullptr;
+        if (!thumbImg) {
+            // no picture: a plain tile with the file type's icon instead of an empty frame
+            DrawFileTypeTile(hdc, page, fs->iconIdx);
+        } else {
             HRGN clip = CreateRoundRectRgn(page.x, page.y, page.x + page.dx, page.y + page.dy, 10, 10);
             SelectClipRgn(hdc, clip);
             // note: we used to invert bitmaps in dark theme but that doesn't
@@ -1000,8 +1033,8 @@ static void DrawHomePageLayout(const HomePageLayout& l) {
             }
             SelectClipRgn(hdc, nullptr);
             DeleteObject(clip);
+            RoundRect(hdc, page.x, page.y, page.x + page.dx, page.y + page.dy, 10, 10);
         }
-        RoundRect(hdc, page.x, page.y, page.x + page.dx, page.y + page.dy, 10, 10);
 
         const Rect& rect = thumb.rcText;
         char* path = fs->filePath;
@@ -1009,7 +1042,6 @@ static void DrawHomePageLayout(const HomePageLayout& l) {
         UINT fmt = DT_SINGLELINE | DT_END_ELLIPSIS | DT_NOPREFIX | (isRtl ? DT_RIGHT : DT_LEFT);
         HdcDrawText(hdc, fileName, rect, fmt, fontText);
 
-        GetFileStateIcon(fs);
         int x = isRtl ? page.x + page.dx - DpiScale(hdc, 16) : page.x;
         ImageList_Draw(fs->himl, fs->iconIdx, hdc, x, rect.y, ILD_TRANSPARENT);
     }

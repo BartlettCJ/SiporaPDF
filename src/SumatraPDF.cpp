@@ -668,6 +668,30 @@ void RebuildMenuBarForWindow(MainWindow* win) {
     DestroyMenu(oldMenu);
 }
 
+static bool ShouldSaveThumbnail(FileState* ds) {
+    // don't create thumbnails if we won't be needing them at all
+    if (!HasPermission(Perm::SavePreferences) || !gGlobalPrefs->saveThumbnails) {
+        return false;
+    }
+
+    // don't create thumbnails for files that won't need them anytime soon
+    Vec<FileState*> list;
+    if (gGlobalPrefs->homePageSortByFrequentlyRead) {
+        gFileHistory.GetFrequencyOrder(list);
+    } else {
+        gFileHistory.GetRecentlyOpenedOrder(list);
+    }
+    int idx = list.Find(ds);
+    if (idx < 0 || kFileHistoryMaxFrequent * 2 <= idx) {
+        return false;
+    }
+
+    if (HasThumbnail(ds)) {
+        return false;
+    }
+    return true;
+}
+
 struct ControllerCallbackHandler : DocControllerCallback {
     MainWindow* win{nullptr};
 
@@ -704,6 +728,59 @@ void ControllerCallbackHandler::RenderThumbnail(DisplayModel* dm, Size size, con
     pageRect = engine->Transform(pageRect, 1, 1.0f, 0, true);
 
     gRenderCache->Render(dm, 1, 0, zoom, pageRect, *saveThumbnail);
+}
+
+struct CreateThumbnailData {
+    char* filePath = nullptr;
+    RenderedBitmap* bmp = nullptr;
+
+    ~CreateThumbnailData() { str::Free(filePath); }
+};
+
+static void CreateThumbnailFinish(CreateThumbnailData* d) {
+    char* path = d->filePath;
+    if (d->bmp && gGlobalPrefs->saveThumbnails) {
+        SetThumbnail(gFileHistory.FindByPath(path), d->bmp);
+    } else {
+        delete d->bmp;
+    }
+    delete d;
+}
+
+static void CreateThumbnailOnBitmapRendered(CreateThumbnailData* d, RenderedBitmap* bmp) {
+    d->bmp = bmp;
+    auto fn = MkFunc0<CreateThumbnailData>(CreateThumbnailFinish, d);
+    uitask::PostOptimized(fn, "TaskSetThumbnail");
+}
+
+static void CreateThumbnailForFile(MainWindow* win, FileState* ds) {
+    if (!ShouldSaveThumbnail(ds)) {
+        return;
+    }
+
+    ReportIf(!win->IsDocLoaded());
+    if (!win->IsDocLoaded()) {
+        return;
+    }
+
+    // don't create thumbnails for password protected documents
+    // (unless we're also remembering the decryption key anyway)
+    auto* model = win->AsFixed();
+    if (model) {
+        auto* engine = model->GetEngine();
+        bool withPwd = engine->IsPasswordProtected();
+        AutoFreeStr decrKey = engine->GetDecryptionKey();
+        if (withPwd && !decrKey) {
+            RemoveThumbnail(ds);
+            return;
+        }
+    }
+
+    auto size = Size(kThumbnailDx, kThumbnailDy);
+    auto d = new CreateThumbnailData{};
+    d->filePath = str::Dup(win->ctrl->GetFilePath());
+    auto fn = NewFunc1(CreateThumbnailOnBitmapRendered, d);
+    win->ctrl->CreateThumbnail(size, fn);
 }
 
 void ControllerCallbackHandler::RequestRendering(int pageNo) {
@@ -1373,6 +1450,14 @@ void ReloadDocument(MainWindow* win, bool autoRefresh) {
 
     tab->reloadOnFocus = false;
 
+    if (gGlobalPrefs->showStartPage) {
+        // refresh the thumbnail for this file
+        FileState* state = gFileHistory.FindByPath(fs->filePath);
+        if (state) {
+            CreateThumbnailForFile(win, state);
+        }
+    }
+
     if (tab->AsFixed()) {
         // save a newly remembered password into file history so that
         // we don't ask again at the next refresh
@@ -1861,7 +1946,10 @@ MainWindow* LoadDocumentFinish(LoadArgs* args) {
 
     if (gGlobalPrefs->rememberOpenedFiles) {
         ReportIf(!str::Eq(fullPath, path));
-        gFileHistory.MarkFileLoaded(fullPath);
+        FileState* ds = gFileHistory.MarkFileLoaded(fullPath);
+        if (!lazyLoad && gGlobalPrefs->showStartPage) {
+            CreateThumbnailForFile(win, ds);
+        }
         // TODO: this seems to save the state of file that we just opened
         // add a way to skip saving currTab?
         if (!args->noSavePrefs) {

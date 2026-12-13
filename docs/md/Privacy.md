@@ -11,7 +11,6 @@ what it keeps on your computer.
 - It does not send crash reports.
 - It does not collect usage statistics.
 - It does not show promotions or fetch content for the start page.
-- It does not save thumbnail pictures of the documents you open.
 - It does not run JavaScript in PDF documents, so a document cannot run scripts of its own.
 
 The internet functions that SumatraPDF uses for updates and crash reports are switched off in SiporaPDF's code.
@@ -51,6 +50,12 @@ To turn off the search and translate commands, or to limit which kinds of link o
   portable copy, or in the folder given with `-appdata`. See [Where settings are stored](How-we-store-settings.md).
   To stop SiporaPDF remembering documents, set `RememberOpenedFiles = false`. The **Clear History** command in the
   [Command Palette](Command-Palette.md) clears the list.
+- **Start-page thumbnails.** For the documents listed on the start page, SiporaPDF saves a small picture of the
+  first page as a PNG file in the `sumatrapdfcache` folder inside the settings folder, so that the start page can show
+  it. Untick **Save thumbnails** at the top of the start page, or in **Settings > Options...**, to stop saving and
+  showing them (`SaveThumbnails = false` in the [advanced settings](Advanced-options-settings.md)). **Clear
+  thumbnails** on the start page deletes the saved pictures, and so does turning off **Remember opened files** in
+  Options. A password-protected document gets a thumbnail only if SiporaPDF remembers its password.
 - **Windows recent items.** Like many Windows programs, SiporaPDF adds the documents you open to Windows' own list of
   recent items.
 - **The manual.** When you open Help, the manual is unpacked into a `manual-` folder in the settings folder.

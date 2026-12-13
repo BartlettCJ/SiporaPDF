@@ -1105,6 +1105,7 @@
     <ClInclude Include="..\src\SiporaKf8.h" />
     <ClInclude Include="..\src\SiporaKf8Index.h" />
     <ClInclude Include="..\src\SiporaOpenError.h" />
+    <ClInclude Include="..\src\SiporaHomeThumbnails.h" />
     <ClInclude Include="..\src\Notifications.h" />
     <ClInclude Include="..\src\PalmDbReader.h" />
     <ClInclude Include="..\src\PdfCreator.h" />
@@ -1220,6 +1221,7 @@
     <ClCompile Include="..\src\SiporaKf8Index.cpp" />
     <ClCompile Include="..\src\SiporaKpf.cpp" />
     <ClCompile Include="..\src\SiporaOpenError.cpp" />
+    <ClCompile Include="..\src\SiporaHomeThumbnails.cpp" />
     <ClCompile Include="..\src\MuPDF_Exports.cpp" />
     <ClCompile Include="..\src\Notifications.cpp" />
     <ClCompile Include="..\src\PalmDbReader.cpp" />

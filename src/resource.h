@@ -56,6 +56,7 @@
 #define IDC_CACHE_GRACE_LABEL           1083
 #define IDC_CACHE_GRACE                 1084
 #define IDC_EXTENDED_CACHE_OFF          1085
+#define IDC_SAVE_THUMBNAILS             1086
 #define IDC_SECTION_PRINT_RANGE         1050
 #define IDC_PRINT_RANGE_ALL             1051
 #define IDC_PRINT_RANGE_EVEN            1052
@@ -84,7 +85,7 @@
 #define _APS_NO_MFC                     1
 #define _APS_NEXT_RESOURCE_VALUE        141
 #define _APS_NEXT_COMMAND_VALUE         32771
-#define _APS_NEXT_CONTROL_VALUE         1086
+#define _APS_NEXT_CONTROL_VALUE         1087
 #define _APS_NEXT_SYMED_VALUE           110
 #endif
 #endif

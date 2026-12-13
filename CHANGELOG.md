@@ -46,6 +46,13 @@ version.
   `PerformanceTraces` advanced setting.
 - **Review missed pages** has moved from the Settings menu to the Go To menu. `Ctrl + Shift + M` still opens it.
 
+### Start page
+
+- Thumbnails of recently opened documents are back on the start page, as in SumatraPDF. They are saved only in the
+  settings folder. Untick **Save thumbnails** at the top of the start page, or in **Settings > Options...**, to stop
+  saving and showing them (`SaveThumbnails`), and press **Clear thumbnails** to delete the saved ones.
+- A document without a thumbnail shows its file type's icon on a plain tile instead of an empty frame.
+
 ### Fixes
 
 - Settings are saved again for the rest of the run after a window is closed. Closing any SiporaPDF window,

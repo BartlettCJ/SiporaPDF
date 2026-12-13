@@ -575,6 +575,7 @@ const globalPrefs: Field[] = [
   mkRenamedField("AutoUIScale", "UltraAutoUIScale", Bool, true, "Increase the default UI scale on 4K displays when UIScalePercent is 100."),
   mkRenamedField("PerformanceTraces", "UltraDiagnostics", Bool, false, "Save bounded local performance traces. Changes apply on restart."),
   mkField("ShiftScrollSpeed", Int, 3, "Vertical Shift+wheel multiplier when horizontal scrolling is unavailable. Values at or below 1 disable it; maximum 10."),
+  mkField("SaveThumbnails", Bool, true, "Create thumbnails of recently opened documents and show them on the start page."),
   setVersion(
     setExpert(
       mkField(
