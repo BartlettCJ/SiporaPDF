@@ -4,7 +4,7 @@ SiporaPDF's version numbers have the form `vX.XXX`. Each build advances the numb
 can skip numbers. `SiporaPDF.exe -version` prints the version, the build revision, the SumatraPDF base and the MuPDF
 version.
 
-## SiporaPDF v1.052
+## SiporaPDF v1.053
 
 Changes since the first public release, v1.031.
 
@@ -42,6 +42,9 @@ Changes since the first public release, v1.031.
   recent items. **Clear history** removes the documents with their places, settings and pictures, and takes them off
   the taskbar's recent list; open documents stay open. When documents are pinned, it asks whether to clear those too,
   and **Clear thumbnails** asks the same about their thumbnails.
+- The start page draws its tiles several times faster on large screens, so pointing at a document shows its
+  picture straight away, where it could take up to a second on a 4K monitor, and a dragged tile keeps up with
+  the pointer.
 
 ### Saving your place
 

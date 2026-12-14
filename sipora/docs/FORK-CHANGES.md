@@ -340,6 +340,14 @@
   languages. `CHANGELOG.md`, `docs/md/Privacy.md`, `docs/md/Advanced-options-settings.md` and `docs/manual.dat`
   describe the behaviour and settings.
 
+## Start page drawing speed
+
+- `src/SiporaHomeThumbnails.cpp` draws each tile's shadow from a sprite rendered once per look (resting or lifted
+  tile, theme colour, scale) and put together in nine pieces with `GdiAlphaBlend`, instead of filling one antialiased
+  GDI+ layer per pixel of blur (13 for a resting tile at 192 dpi) for every tile at every paint;
+  `src/SiporaHomeOrder.h` holds the sprite and piece geometry. The only upstream file touched is
+  `src/tools/test_util.cpp`, which tests that geometry.
+
 ## Taskbar jump list tasks
 
 - `src/SiporaJumpList.cpp` and `src/SiporaJumpList.h` (new) write the jump list with `ICustomDestinationList` for

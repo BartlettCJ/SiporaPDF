@@ -21,6 +21,7 @@
 #include "Theme.h"
 #include "Translations.h"
 #include "SiporaDocCopies.h"
+#include "SiporaHomeOrder.h"
 #include "SiporaHomeThumbnails.h"
 #include "SiporaLastView.h"
 
@@ -255,24 +256,121 @@ static bool IsDarkBackground() {
     return lum < 128;
 }
 
+// the shadow builds up from layers, darkest under the tile at x, y
+static void FillShadowLayers(Gdiplus::Graphics& g, int x, int y, int dx, int dy, int off, int blur, int corner,
+                             COLORREF col, int alpha) {
+    g.SetSmoothingMode(Gdiplus::SmoothingModeAntiAlias);
+    Gdiplus::SolidBrush brush(GdipColor(col, alpha));
+    for (int i = blur; i >= 0; i--) {
+        Gdiplus::GraphicsPath path;
+        float lx = (float)(x + off - i);
+        float ly = (float)(y + off - i);
+        AddRoundRect(path, lx, ly, (float)(dx + 2 * i), (float)(dy + 2 * i), (float)(corner + 2 * i));
+        g.FillPath(&brush, &path);
+    }
+}
+
+// Antialiased layers are slow to fill for every tile at every paint, so each look of
+// the shadow is rendered once, around a small page, and tiles take it in nine pieces
+// (see HomeShadowSprite).
+struct ShadowSprite {
+    int off = 0;
+    int blur = 0;
+    int corner = 0;
+    COLORREF col = 0;
+    int alpha = 0;
+    HomeShadowSprite geo;
+    // premultiplied 32-bit pixels
+    HBITMAP bmp = nullptr;
+};
+
+// a few looks: resting and lifted tiles, for the themes and scales in use
+static Vec<ShadowSprite*> gShadowSprites;
+constexpr int kMaxShadowSprites = 8;
+
+static ShadowSprite* GetShadowSprite(int off, int blur, int corner, COLORREF col, int alpha) {
+    for (ShadowSprite* s : gShadowSprites) {
+        if (s->off == off && s->blur == blur && s->corner == corner && s->col == col && s->alpha == alpha) {
+            return s;
+        }
+    }
+    HomeShadowSprite geo = HomeShadowSpriteGeometry(off, blur, corner);
+    BITMAPINFO bmi{};
+    bmi.bmiHeader.biSize = sizeof(bmi.bmiHeader);
+    bmi.bmiHeader.biWidth = geo.size;
+    bmi.bmiHeader.biHeight = -geo.size;
+    bmi.bmiHeader.biPlanes = 1;
+    bmi.bmiHeader.biBitCount = 32;
+    bmi.bmiHeader.biCompression = BI_RGB;
+    void* bits = nullptr;
+    HBITMAP bmp = CreateDIBSection(nullptr, &bmi, DIB_RGB_COLORS, &bits, nullptr, 0);
+    if (!bmp || !bits) {
+        if (bmp) {
+            DeleteObject(bmp);
+        }
+        return nullptr;
+    }
+    ZeroMemory(bits, (size_t)geo.size * geo.size * 4);
+    {
+        Gdiplus::Bitmap pixels(geo.size, geo.size, geo.size * 4, PixelFormat32bppPARGB, (BYTE*)bits);
+        Gdiplus::Graphics g(&pixels);
+        FillShadowLayers(g, geo.origin, geo.origin, geo.page, geo.page, off, blur, corner, col, alpha);
+    }
+    GdiFlush();
+    if (gShadowSprites.Size() >= kMaxShadowSprites) {
+        ShadowSprite* oldest = gShadowSprites.at(0);
+        gShadowSprites.RemoveAt(0);
+        DeleteObject(oldest->bmp);
+        delete oldest;
+    }
+    auto s = new ShadowSprite();
+    s->off = off;
+    s->blur = blur;
+    s->corner = corner;
+    s->col = col;
+    s->alpha = alpha;
+    s->geo = geo;
+    s->bmp = bmp;
+    gShadowSprites.Append(s);
+    return s;
+}
+
+static bool DrawShadowFromSprite(HDC hdc, const Rect& tile, ShadowSprite* s) {
+    Rect src[9], dst[9];
+    if (!s || !HomeShadowSlices(s->geo, HomeShadowBounds(s->geo, tile), src, dst)) {
+        return false;
+    }
+    HDC dc = CreateCompatibleDC(hdc);
+    if (!dc) {
+        return false;
+    }
+    HGDIOBJ prev = SelectObject(dc, s->bmp);
+    BLENDFUNCTION bf{AC_SRC_OVER, 0, 255, AC_SRC_ALPHA};
+    for (int i = 0; i < 9; i++) {
+        const Rect& d = dst[i];
+        const Rect& r = src[i];
+        if (!d.IsEmpty()) {
+            GdiAlphaBlend(hdc, d.x, d.y, d.dx, d.dy, dc, r.x, r.y, r.dx, r.dy, bf);
+        }
+    }
+    SelectObject(dc, prev);
+    DeleteDC(dc);
+    return true;
+}
+
 void DrawTileShadow(HDC hdc, const Rect& tile, bool lifted) {
     bool dark = IsDarkBackground();
     COLORREF col = dark ? ThemeWindowTextColor() : RGB(0, 0, 0);
     int off = DpiScale(hdc, lifted ? 6 : 3);
     int blur = std::max(2, DpiScale(hdc, lifted ? 9 : 6));
-    // the shadow builds up from layers, darkest under the tile
-    int layerAlpha = (dark ? 70 : 90) / blur;
-    float corner = (float)TileCornerDiameter(hdc);
-    Gdiplus::Graphics g(hdc);
-    g.SetSmoothingMode(Gdiplus::SmoothingModeAntiAlias);
-    Gdiplus::SolidBrush brush(GdipColor(col, std::max(1, layerAlpha)));
-    for (int i = blur; i >= 0; i--) {
-        Gdiplus::GraphicsPath path;
-        float x = (float)(tile.x + off - i);
-        float y = (float)(tile.y + off - i);
-        AddRoundRect(path, x, y, (float)(tile.dx + 2 * i), (float)(tile.dy + 2 * i), corner + 2 * i);
-        g.FillPath(&brush, &path);
+    int alpha = std::max(1, (dark ? 70 : 90) / blur);
+    int corner = TileCornerDiameter(hdc);
+    if (DrawShadowFromSprite(hdc, tile, GetShadowSprite(off, blur, corner, col, alpha))) {
+        return;
     }
+    // without a sprite, or for a tile too small for the pieces
+    Gdiplus::Graphics g(hdc);
+    FillShadowLayers(g, tile.x, tile.y, tile.dx, tile.dy, off, blur, corner, col, alpha);
 }
 
 void DrawTilePinMark(HDC hdc, const Rect& tile, bool isRtl) {

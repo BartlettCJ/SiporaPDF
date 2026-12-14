@@ -152,9 +152,10 @@ static void OnMouseLeftButtonUpAbout(MainWindow* win, int x, int y, WPARAM) {
         // assume it's a thumbnail of a document
         auto path = url;
         ReportIf(!path);
+        // read before ending the hover: its redraw rebuilds win->staticLinks, which frees link
+        int copyId = (link && link->copyId >= 0) ? link->copyId : 0;
         SetHomeHover(win, nullptr);
         // ctrl forces always opening
-        int copyId = (link && link->copyId >= 0) ? link->copyId : 0;
         OpenDocumentTile(win, path, copyId, false, IsCtrlPressed(), true);
     }
     // HwndSetFocus(win->hwndFrame);

@@ -377,3 +377,61 @@ inline int HomeHistoryCap() {
     int fit = HomeColsThatFit(m) * HomeRowsThatFit(m);
     return fit * 3 / 2;
 }
+
+// --- tile shadows
+
+// A tile's shadow is drawn in layers around the tile, from `off` - `blur` to `off` +
+// `blur` pixels beyond its edges, with corners of `corner` pixels diameter. Along
+// each straight side every layer is the same, so the shadow is rendered once around
+// a small square page, as a square sprite, and put together for any tile in nine
+// pieces (HomeShadowSlices).
+struct HomeShadowSprite {
+    // the small page's size, the sprite's, and the page's top left corner in the sprite
+    int page = 0;
+    int size = 0;
+    int origin = 0;
+    // the corner pieces are this many pixels square; the sprite's rows and columns
+    // between them are all alike
+    int edge = 0;
+};
+
+inline HomeShadowSprite HomeShadowSpriteGeometry(int off, int blur, int corner) {
+    HomeShadowSprite s;
+    // just larger than the corners, which leaves a straight part on each side
+    s.page = corner + 4;
+    // the layers' reach, and a pixel more for antialiasing
+    s.origin = blur - off + 1;
+    s.size = s.page + 2 * blur + 2;
+    // the layers' corners end corner / 2 pixels past the page's edge plus `off`
+    s.edge = s.origin + off + (corner + 1) / 2 + 1;
+    return s;
+}
+
+// Where a tile's shadow goes: the bounds of the sprite's pixels for a tile at `tile`.
+inline Rect HomeShadowBounds(const HomeShadowSprite& s, Rect tile) {
+    int grow = s.size - s.page;
+    return Rect(tile.x - s.origin, tile.y - s.origin, tile.dx + grow, tile.dy + grow);
+}
+
+// The nine pieces, row by row: from `src` in the sprite to `dst` in the shadow's
+// bounds `target`. Corners are copied as they are, sides and middle stretched from
+// the sprite's middle. Returns false if `target` is too small for the corners.
+inline bool HomeShadowSlices(const HomeShadowSprite& s, Rect target, Rect src[9], Rect dst[9]) {
+    int mid = s.size - 2 * s.edge;
+    if (s.edge < 1 || mid < 1 || target.dx < 2 * s.edge || target.dy < 2 * s.edge) {
+        return false;
+    }
+    int srcPos[3] = {0, s.edge, s.size - s.edge};
+    int srcLen[3] = {s.edge, mid, s.edge};
+    int dstX[3] = {target.x, target.x + s.edge, target.x + target.dx - s.edge};
+    int dstDx[3] = {s.edge, target.dx - 2 * s.edge, s.edge};
+    int dstY[3] = {target.y, target.y + s.edge, target.y + target.dy - s.edge};
+    int dstDy[3] = {s.edge, target.dy - 2 * s.edge, s.edge};
+    for (int row = 0; row < 3; row++) {
+        for (int col = 0; col < 3; col++) {
+            src[row * 3 + col] = Rect(srcPos[col], srcPos[row], srcLen[col], srcLen[row]);
+            dst[row * 3 + col] = Rect(dstX[col], dstY[row], dstDx[col], dstDy[row]);
+        }
+    }
+    return true;
+}

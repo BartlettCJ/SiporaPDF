@@ -1218,6 +1218,51 @@ static void TestHomeGrid() {
     utassert(g.cols == 5 && g.rows == 4 && g.shown == 20);
 }
 
+static void TestHomeShadowPieces() {
+    // resting and lifted shadows at UI scales from 75% to 250% of 96 dpi
+    for (int pct = 75; pct <= 250; pct += 5) {
+        for (int lifted = 0; lifted < 2; lifted++) {
+            int off = (lifted ? 6 : 3) * pct / 100;
+            int blur = std::max(2, (lifted ? 9 : 6) * pct / 100);
+            int corner = 10 * pct / 100;
+            HomeShadowSprite s = HomeShadowSpriteGeometry(off, blur, corner);
+            // the layers, from off - blur to off + blur beyond the page, lie inside the sprite
+            utassert(s.origin + off - blur >= 1 && s.origin + s.page + off + blur <= s.size - 1);
+            // the middle starts after the layers' corners on the left and ends before them on the right
+            int mid = s.size - 2 * s.edge;
+            utassert(mid >= 1);
+            utassert(s.edge - s.origin >= off + (corner + 1) / 2);
+            utassert(s.size - s.edge - s.origin <= off + s.page - (corner + 1) / 2);
+            // a tile at 200% and a thin one: the pieces cover the shadow's bounds once
+            Rect tiles[2] = {Rect(37, 53, 424, 300), Rect(-5, 7, s.page - mid, s.page)};
+            for (const Rect& tile : tiles) {
+                Rect target = HomeShadowBounds(s, tile);
+                utassert(target.x == tile.x + off - blur - 1 && target.Right() == tile.Right() + off + blur + 1);
+                Rect src[9], dst[9];
+                utassert(HomeShadowSlices(s, target, src, dst));
+                i64 area = 0;
+                for (int i = 0; i < 9; i++) {
+                    utassert(dst[i].dx >= 0 && dst[i].dy >= 0);
+                    utassert(target.Intersect(dst[i]) == dst[i] || dst[i].IsEmpty());
+                    utassert(src[i].x >= 0 && src[i].y >= 0 && src[i].Right() <= s.size && src[i].Bottom() <= s.size);
+                    area += (i64)dst[i].dx * dst[i].dy;
+                    for (int j = 0; j < i; j++) {
+                        utassert(dst[i].Intersect(dst[j]).IsEmpty());
+                    }
+                }
+                utassert(area == (i64)target.dx * target.dy);
+                // corners as they are
+                for (int i : {0, 2, 6, 8}) {
+                    utassert(src[i].dx == dst[i].dx && src[i].dy == dst[i].dy && src[i].dx == s.edge);
+                }
+            }
+            // too small for the corners
+            Rect src[9], dst[9];
+            utassert(!HomeShadowSlices(s, HomeShadowBounds(s, Rect(0, 0, s.page - mid - 1, 300)), src, dst));
+        }
+    }
+}
+
 static void TestTilePinSettings() {
     // a document without copies keeps its pin and order in FileStates
     FileState* fs = (FileState*)DeserializeStruct(&gFileStateInfo, "FilePath = a.pdf\nIsPinned = true\n");
@@ -1542,6 +1587,7 @@ int main(int, char**) {
     TestDocCopySettings();
     TestHomeOrder();
     TestHomeGrid();
+    TestHomeShadowPieces();
     TestTilePinSettings();
     TestJumpListTasks();
     TestPackageRestart();
