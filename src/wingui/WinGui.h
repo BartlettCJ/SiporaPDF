@@ -619,6 +619,8 @@ struct TreeView : Wnd {
     HWND Create(const CreateArgs&);
 
     void SetColors(COLORREF col, COLORREF bgCol) override;
+    // unlike Wnd::SetFont, also hands the font to the tree control
+    void SetFont(HFONT font);
 
     LRESULT WndProc(HWND hwnd, UINT msg, WPARAM wparam, LPARAM lparam) override;
     LRESULT OnNotifyReflect(WPARAM, LPARAM) override;

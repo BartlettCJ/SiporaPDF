@@ -207,8 +207,23 @@ LRESULT TreeView::WndProc(HWND hwnd, UINT msg, WPARAM wparam, LPARAM lparam) {
         }
     }
 
+    if (WM_SETFONT == msg) {
+        // Wnd::WndProcDefault only records the font; the tree control must get it
+        // too, so it draws with it and re-measures its item height
+        font = (HFONT)wparam;
+        return FinalWindowProc(msg, wparam, lparam);
+    }
+
     res = WndProcDefault(hwnd, msg, wparam, lparam);
     return res;
+}
+
+void TreeView::SetFont(HFONT f) {
+    if (!hwnd || !f) {
+        Wnd::SetFont(f);
+        return;
+    }
+    HwndSetFont(hwnd, f);
 }
 
 bool TreeView::IsExpanded(TreeItem ti) {

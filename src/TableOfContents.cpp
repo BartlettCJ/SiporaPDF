@@ -1000,8 +1000,7 @@ void CreateToc(MainWindow* win) {
         args.parent = win->hwndTocBox;
         args.cmdId = IDC_TOC_LABEL_WITH_CLOSE;
         args.isRtl = IsUIRtl();
-        // TODO: use the same font size as in GetTreeFont()?
-        args.font = GetDefaultGuiFont(true, false);
+        args.font = GetAppSidebarLabelFont(win->hwndFrame);
         l->Create(args);
     }
     win->tocLabelWithClose = l;

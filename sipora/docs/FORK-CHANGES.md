@@ -73,6 +73,15 @@
 - `src/utils/Dpi.cpp` and `Dpi.h` add `ScopedDpiOverride`, which makes `DpiGet()`, `GetUltraDpiScale()` and
   `DpiScale()` report the scale a window is about to have so it can lay out its content for it, and
   `DpiWindowSizeForClient()`. The UI scale rule itself is unchanged.
+- `src/wingui/TreeView.cpp` and `src/wingui/WinGui.h`: `TreeView::SetFont` sends `WM_SETFONT`, and
+  `TreeView::WndProc` passes it on to the tree control after recording it. `Wnd::WndProcDefault` only records the
+  font, so before this the Bookmarks and Favorites trees kept the font they were created with when the window moved
+  to a monitor with a different scale.
+- `src/utils/WinUtil.cpp` and `WinUtil.h` add `GetFontVariant()`, a cached bold and/or italic copy of a font.
+  `src/AppSettings.cpp` and `AppSettings.h` add `GetAppSidebarLabelFont()`, the interface font in bold at a window's
+  scale, which `src/TableOfContents.cpp` (`CreateToc`), `src/Favorites.cpp` (`CreateFavorites`) and
+  `RefreshUltraChrome` in `src/SumatraPDF.cpp` use for the Bookmarks and Favorites headings instead of the system
+  bold font at creation and the regular interface font after a scale change.
 
 ## Settings names
 

@@ -30,4 +30,5 @@ bool IsAppFontSizeDefault(HWND hwnd = nullptr);
 HFONT GetAppMenuFont(HWND hwnd = nullptr);
 HFONT GetAppBiggerFont();
 HFONT GetAppTreeFont(HWND hwnd = nullptr);
+HFONT GetAppSidebarLabelFont(HWND hwnd);
 bool IsMenuFontSizeDefault(HWND hwnd = nullptr);

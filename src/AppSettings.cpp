@@ -635,6 +635,11 @@ HFONT GetAppTreeFont(HWND hwnd) {
     return GetUserGuiFont(fntNameUser, ScaleUltraPixels(fntSize, hwnd));
 }
 
+// heading of the Bookmarks and Favorites panels: the interface font in bold, at the scale of hwnd's monitor
+HFONT GetAppSidebarLabelFont(HWND hwnd) {
+    return GetFontVariant(GetAppFont(hwnd), true, false);
+}
+
 int GetAppMenuFontSize(HWND hwnd) {
     NONCLIENTMETRICS ncm{};
     ncm.cbSize = sizeof(ncm);

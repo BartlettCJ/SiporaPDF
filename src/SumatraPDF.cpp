@@ -4162,10 +4162,10 @@ static void RefreshUltraChrome(MainWindow* win) {
         win->favTreeView->SetFont(treeFont);
     }
     if (win->tocLabelWithClose) {
-        win->tocLabelWithClose->SetFont(GetAppFont(hwnd));
+        win->tocLabelWithClose->SetFont(GetAppSidebarLabelFont(hwnd));
     }
     if (win->favLabelWithClose) {
-        win->favLabelWithClose->SetFont(GetAppFont(hwnd));
+        win->favLabelWithClose->SetFont(GetAppSidebarLabelFont(hwnd));
     }
     if (win->menu) {
         RebuildMenuBarForWindow(win);

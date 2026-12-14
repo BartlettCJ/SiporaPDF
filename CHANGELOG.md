@@ -4,7 +4,7 @@ SiporaPDF's version numbers have the form `vX.XXX`. Each build advances the numb
 can skip numbers. `SiporaPDF.exe -version` prints the version, the build revision, the SumatraPDF base and the MuPDF
 version.
 
-## SiporaPDF v1.051
+## SiporaPDF v1.052
 
 Changes since the first public release, v1.031.
 
@@ -126,6 +126,9 @@ Changes since the first public release, v1.031.
   an HD one. The saved width (`SidebarDx`) is now independent of the monitor and the UI scale, so it fits whichever
   monitor the window opens on. A width saved by an earlier version is used as it is the first time, then saved in
   the new form.
+- The Bookmarks and Favorites lists, and their headings, now change size with the monitor's display scale when a
+  window moves between monitors. They used to keep the size they were created at, so bookmarks moved from an HD
+  monitor to a 4K one came out half size, and twice the size going the other way.
 - Settings are saved again for the rest of the run after a window is closed. Closing any SiporaPDF window,
   for example a second window, used to stop all saving until SiporaPDF was restarted, so recent files,
   reading positions and the open documents were lost when it ended.

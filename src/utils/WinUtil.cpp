@@ -1738,6 +1738,35 @@ HFONT GetDefaultGuiFont(bool bold, bool italic) {
     return RememberCreatedFont(res, nullptr, size, flags, 0);
 }
 
+// `font` made bold and/or italic, at the same face and size
+HFONT GetFontVariant(HFONT font, bool bold, bool italic) {
+    LOGFONTW lf{};
+    if (!font || !GetObjectW(font, sizeof(lf), &lf)) {
+        return GetDefaultGuiFont(bold, italic);
+    }
+    if (!bold && !italic) {
+        return font;
+    }
+    u16 flags = 0;
+    if (bold) {
+        flags |= kFontFlagBold;
+        lf.lfWeight = FW_BOLD;
+    }
+    if (italic) {
+        flags |= kFontFlagItalic;
+        lf.lfItalic = TRUE;
+    }
+    // keyed by face and height, like the other cached fonts
+    TempStr name = ToUtf8Temp(lf.lfFaceName);
+    int size = (int)std::abs(lf.lfHeight);
+    auto f = FindCreatedFont(name, size, flags, 0);
+    if (f) {
+        return f->font;
+    }
+    HFONT res = CreateFontIndirectW(&lf);
+    return RememberCreatedFont(res, name, size, flags, 0);
+}
+
 int GetSizeOfDefaultGuiFont() {
     NONCLIENTMETRICS ncm{};
     ncm.cbSize = sizeof(ncm);

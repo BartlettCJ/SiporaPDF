@@ -167,6 +167,7 @@ HFONT GetMenuFont();
 HFONT CreateSimpleFont(HDC hdc, const char* fontName, int fontSize);
 HFONT GetDefaultGuiFont(bool bold = false, bool italic = false);
 HFONT GetDefaultGuiFontOfSize(int size);
+HFONT GetFontVariant(HFONT font, bool bold, bool italic);
 HFONT GetUserGuiFont(const char* fontName, int size);
 int GetSizeOfDefaultGuiFont();
 void DeleteCreatedFonts();
